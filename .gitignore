@@ -1,0 +1,13 @@
+.env
+.venv312/
+data/
+output/
+_archive/
+__pycache__/
+*.pyc
+.pytest_cache/
+.pytest_tmp*/
+assets/kokoro/
+*.db
+*.db-wal
+*.db-shm
