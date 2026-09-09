@@ -1,0 +1,157 @@
+"""Phase 3: 100% Halal sound design (ambience + SFX) and two-pass -14 LUFS loudnorm."""
+
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+from app.voice import get_ffmpeg_exe
+
+
+def generate_halal_assets(work_dir: Path, niche: str, duration: float) -> dict[str, Path]:
+    """Generate ambience bed and crisp non-musical SFX purely via FFmpeg."""
+    sfx_dir = work_dir / "sfx"
+    sfx_dir.mkdir(parents=True, exist_ok=True)
+    ffmpeg = get_ffmpeg_exe()
+
+    amb = sfx_dir / f"{niche}_ambience.wav"
+    thud = sfx_dir / "impact_thud.wav"
+    whoosh = sfx_dir / "air_whoosh.wav"
+
+    fade_out_st = max(0.3, duration - 0.5)
+    if niche == "football":
+        # Distant stadium crowd murmur (filtered pink/brown noise, zero chants/drums)
+        amb_af = (
+            f"bandpass=f=420:w=520,tremolo=f=0.35:d=0.25,"
+            f"afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.2f}:d=0.5"
+        )
+        noise_color = "pink"
+    else:
+        # Deep cosmic wind / air rumble
+        amb_af = (
+            f"lowpass=f=220,highpass=f=38,tremolo=f=0.25:d=0.35,"
+            f"afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.2f}:d=0.5"
+        )
+        noise_color = "brown"
+
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-f", "lavfi",
+            "-i", f"anoisesrc=d={duration:.2f}:c={noise_color}:r=48000:a=0.35",
+            "-ac", "2", "-af", amb_af, str(amb),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-f", "lavfi",
+            "-i", "anoisesrc=d=0.40:c=brown:r=48000:a=0.85",
+            "-ac", "2", "-af", "lowpass=f=140,afade=t=in:st=0:d=0.01,afade=t=out:st=0.04:d=0.35",
+            str(thud),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-f", "lavfi",
+            "-i", "anoisesrc=d=0.32:c=pink:r=48000:a=0.75",
+            "-ac", "2", "-af", "bandpass=f=950:w=700,afade=t=in:st=0:d=0.10,afade=t=out:st=0.12:d=0.20",
+            str(whoosh),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    return {"ambience": amb, "thud": thud, "whoosh": whoosh}
+
+
+def two_pass_loudnorm(input_wav: Path, output_wav: Path) -> Path:
+    """Apply two-pass FFmpeg loudnorm targeting -14 LUFS and -1.5 dBTP, 48kHz stereo."""
+    ffmpeg = get_ffmpeg_exe()
+    target = "I=-14:TP=-1.5:LRA=11"
+
+    # Pass 1: Measure
+    p1 = subprocess.run(
+        [
+            ffmpeg, "-y", "-i", str(input_wav),
+            "-af", f"loudnorm={target}:print_format=json",
+            "-f", "null", "-",
+        ],
+        capture_output=True, text=True, check=True,
+    )
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", p1.stderr, re.DOTALL)
+    if not m:
+        raise RuntimeError(f"loudnorm pass 1 JSON not found in FFmpeg output: {p1.stderr[-400:]}")
+    stats = json.loads(m.group(0))
+
+    # Pass 2: Linear normalization
+    ln_filter = (
+        f"loudnorm={target}:"
+        f"measured_I={stats['input_i']}:"
+        f"measured_TP={stats['input_tp']}:"
+        f"measured_LRA={stats['input_lra']}:"
+        f"measured_thresh={stats['input_thresh']}:"
+        f"offset={stats['target_offset']}:"
+        "linear=true"
+    )
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-i", str(input_wav),
+            "-af", ln_filter,
+            "-ar", "48000", "-ac", "2",
+            str(output_wav),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    return output_wav
+
+
+def mix_halal_soundtrack(
+    voice_wav: Path,
+    work_dir: Path,
+    *,
+    niche: str,
+    duration: float,
+    scene_starts: list[float],
+) -> Path:
+    """
+    Mix voice (0 dB reference), ambience (-22 dB), and visual-event SFX,
+    then normalize with two-pass loudnorm (-14 LUFS, -1.5 dBTP).
+    """
+    ffmpeg = get_ffmpeg_exe()
+    assets = generate_halal_assets(work_dir, niche, duration)
+    raw_mix = work_dir / "sound_raw_mix.wav"
+    norm_mix = work_dir / "sound_final_norm.wav"
+
+    inputs = [
+        ffmpeg, "-y",
+        "-i", str(voice_wav),           # 0: voice
+        "-i", str(assets["ambience"]),  # 1: ambience (-22 dB)
+        "-i", str(assets["thud"]),      # 2: thud
+        "-i", str(assets["whoosh"]),    # 3: whoosh
+    ]
+
+    filters = [
+        "[0]aformat=sample_rates=48000:channel_layouts=stereo,volume=0dB[v]",
+        "[1]aformat=sample_rates=48000:channel_layouts=stereo,volume=-22dB[amb]",
+        "[2]adelay=50|50,volume=-6dB[th0]",
+    ]
+    labels = ["[v]", "[amb]", "[th0]"]
+
+    for idx, st in enumerate(scene_starts[1:], start=1):
+        ms = max(0, int(st * 1000))
+        lbl = f"wh{idx}"
+        filters.append(f"[3]adelay={ms}|{ms},volume=-8dB[{lbl}]")
+        labels.append(f"[{lbl}]")
+
+    fc = (
+        "; ".join(filters)
+        + f"; {''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=first[mix]"
+    )
+    subprocess.run(
+        inputs + ["-filter_complex", fc, "-map", "[mix]", "-ar", "48000", "-ac", "2", str(raw_mix)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    return two_pass_loudnorm(raw_mix, norm_mix)
