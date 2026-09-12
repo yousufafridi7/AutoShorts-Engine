@@ -1,0 +1,412 @@
+"""Phase 5: SQLite-backed resumable video worker and nightly batch scheduler."""
+
+import json
+import sqlite3
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from app.config import Settings, get_settings
+from app.db import (
+    VALID_NICHES,
+    create_video_job,
+    get_connection,
+    init_db,
+    reserve_next_verified_fact,
+)
+from app.planner import plan_script
+from app.renderer import render_video_mp4
+from app.sound import mix_halal_soundtrack
+from app.voice import synthesize_script
+
+MAX_RETRIES = 2
+TARGET_UNSCHEDULED_STOCK = 28
+NIGHTLY_BATCH_LIMIT = 8
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _load_json(raw: str | None, default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
+def _build_render_payload(
+    niche: str,
+    script_json: dict[str, Any],
+    voice_result: dict[str, Any],
+    settings: Settings,
+) -> dict[str, Any]:
+    """Assemble the deterministic stage.html payload from script + real voice timings."""
+    seg_timings = voice_result["segment_timings"]
+    raw_scenes = script_json.get("scenes", [])
+    has_hook = bool((script_json.get("hook") or "").strip())
+
+    # Segment 0 is hook (if present); subsequent segments map to scenes
+    scene_offset = 1 if has_hook else 0
+    render_scenes: list[dict[str, Any]] = []
+
+    if has_hook and seg_timings:
+        hook_timing = seg_timings[0]
+        first_scene = raw_scenes[0] if raw_scenes else {}
+        render_scenes.append({
+            "layout": "kinetic_headline",
+            "start": hook_timing["start"],
+            "end": hook_timing["end"],
+            "params": {
+                "kicker": f"{niche.upper()} FACT",
+                "headline": script_json.get("hook", ""),
+                "subtext": first_scene.get("parameters", {}).get("kicker", ""),
+            },
+        })
+
+    for idx, sc in enumerate(raw_scenes):
+        seg_idx = idx + scene_offset
+        if seg_idx < len(seg_timings):
+            st = seg_timings[seg_idx]["start"]
+            en = seg_timings[seg_idx]["end"]
+        else:
+            last_end = render_scenes[-1]["end"] if render_scenes else 0.0
+            st, en = last_end, last_end + 3.0
+
+        render_scenes.append({
+            "layout": sc.get("layout", "kinetic_headline"),
+            "start": st,
+            "end": en,
+            "params": sc.get("parameters", {}),
+        })
+
+    return {
+        "niche": niche,
+        "duration": float(voice_result["duration_sec"]),
+        "scenes": render_scenes,
+        "words": voice_result["words"],
+        "safeZones": {
+            "top": settings.safe_top_px,
+            "bottom": settings.safe_bottom_px,
+            "right": settings.safe_right_px,
+        },
+        "showSafeZones": False,
+    }
+
+
+def process_video_job(
+    conn: sqlite3.Connection,
+    video_id: int,
+    settings: Settings | None = None,
+    *,
+    planner_fn: Callable[[sqlite3.Connection, int], dict[str, Any]] = plan_script,
+    voice_fn: Callable[..., dict[str, Any]] = synthesize_script,
+    sound_fn: Callable[..., Path] = mix_halal_soundtrack,
+    render_fn: Callable[..., Path] = render_video_mp4,
+) -> dict[str, Any]:
+    """
+    Execute resumable stages for a single video job:
+    queued -> scripted -> voiced -> rendered -> pending_review.
+    Returns status dict {status, stage, error}.
+    """
+    cfg = settings or get_settings()
+    row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Video {video_id} not found")
+
+    video = dict(row)
+    status = video["status"]
+    niche = video["niche"]
+    work_dir = cfg.output_dir / f"video_{video_id}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    file_paths: dict[str, Any] = _load_json(video.get("file_paths"), {})
+
+    try:
+        # Stage 1: Script planning
+        if status == "queued":
+            plan_res = planner_fn(conn, video["fact_id"])
+            if not plan_res.get("success"):
+                if plan_res.get("rate_limited"):
+                    conn.execute(
+                        "UPDATE videos SET error = ?, updated_at = ? WHERE id = ?",
+                        (plan_res.get("error"), _now_iso(), video_id),
+                    )
+                    conn.commit()
+                    return {"status": "queued", "stage": "queued", "deferred": True, "error": plan_res.get("error")}
+                raise RuntimeError(plan_res.get("error") or "Script planning failed")
+
+            script_json = plan_res["script_json"]
+            hashtags = script_json.get("hashtags", [])
+            hashtags_str = " ".join(f"#{h.lstrip('#')}" for h in hashtags) if isinstance(hashtags, list) else str(hashtags)
+
+            conn.execute(
+                """
+                UPDATE videos
+                SET story_format = ?, lead_layout = ?, script_json = ?,
+                    title = ?, description = ?, hashtags = ?,
+                    status = 'scripted', current_stage = 'scripted',
+                    error = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    plan_res["story_format"],
+                    plan_res["lead_layout"],
+                    json.dumps(script_json),
+                    script_json.get("title", ""),
+                    script_json.get("description", ""),
+                    hashtags_str,
+                    _now_iso(),
+                    video_id,
+                ),
+            )
+            conn.commit()
+            status = "scripted"
+            video["script_json"] = json.dumps(script_json)
+
+        # Stage 2: Voice synthesis + word timings
+        if status == "scripted":
+            script_json = _load_json(video.get("script_json"), {})
+            voice_res = voice_fn(
+                script_json,
+                work_dir,
+                voice_preset=cfg.default_voice,
+                speed=cfg.default_voice_speed,
+            )
+            timings_path = work_dir / "voice_timings.json"
+            timings_path.write_text(
+                json.dumps({
+                    "duration_sec": voice_res["duration_sec"],
+                    "words": voice_res["words"],
+                    "segment_timings": voice_res["segment_timings"],
+                }),
+                encoding="utf-8",
+            )
+            file_paths.update({
+                "voice_raw": str(voice_res["raw_wav"]),
+                "voice_mastered": str(voice_res["mastered_wav"]),
+                "voice_timings": str(timings_path),
+            })
+            conn.execute(
+                """
+                UPDATE videos
+                SET file_paths = ?, status = 'voiced', current_stage = 'voiced',
+                    error = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (json.dumps(file_paths), _now_iso(), video_id),
+            )
+            conn.commit()
+            status = "voiced"
+
+        # Stage 3: Sound mix + deterministic render -> pending_review
+        if status == "voiced":
+            script_json = _load_json(video.get("script_json"), {})
+            timings_path = Path(file_paths["voice_timings"])
+            voice_res = json.loads(timings_path.read_text(encoding="utf-8"))
+            mastered_wav = Path(file_paths["voice_mastered"])
+
+            payload = _build_render_payload(niche, script_json, voice_res, cfg)
+            scene_starts = [s["start"] for s in payload["scenes"]]
+
+            final_audio = sound_fn(
+                mastered_wav,
+                work_dir,
+                niche=niche,
+                duration=payload["duration"],
+                scene_starts=scene_starts,
+            )
+            output_mp4 = work_dir / f"video_{video_id}.mp4"
+            render_fn(payload, final_audio, output_mp4)
+
+            file_paths.update({
+                "final_audio": str(final_audio),
+                "mp4": str(output_mp4),
+            })
+            conn.execute(
+                """
+                UPDATE videos
+                SET file_paths = ?, status = 'pending_review', current_stage = 'rendered',
+                    error = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (json.dumps(file_paths), _now_iso(), video_id),
+            )
+            conn.commit()
+            return {"status": "pending_review", "stage": "rendered", "error": None}
+
+        return {"status": status, "stage": video["current_stage"], "error": None}
+
+    except Exception as exc:
+        retries = int(video.get("retry_count") or 0) + 1
+        new_status = "failed" if retries > MAX_RETRIES else status
+        conn.execute(
+            """
+            UPDATE videos
+            SET status = ?, retry_count = ?, error = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (new_status, retries, str(exc)[:500], _now_iso(), video_id),
+        )
+        conn.commit()
+        return {"status": new_status, "stage": status, "error": str(exc)}
+
+
+def rerender_with_personal_take(
+    conn: sqlite3.Connection,
+    video_id: int,
+    take_text: str,
+    settings: Settings | None = None,
+    *,
+    voice_fn: Callable[..., dict[str, Any]] = synthesize_script,
+    sound_fn: Callable[..., Path] = mix_halal_soundtrack,
+    render_fn: Callable[..., Path] = render_video_mp4,
+) -> dict[str, Any]:
+    """
+    Save an optional personal take, append it as the final narrated scene,
+    re-render audio + video, and return the video to pending_review.
+    """
+    cfg = settings or get_settings()
+    row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Video {video_id} not found")
+
+    clean_take = take_text.strip()
+    if not clean_take:
+        raise ValueError("Personal take text cannot be empty")
+
+    script_json = _load_json(row["script_json"], {})
+    scenes = [s for s in script_json.get("scenes", []) if not s.get("is_personal_take")]
+    scenes.append({
+        "layout": "kinetic_headline",
+        "narration": clean_take,
+        "is_personal_take": True,
+        "parameters": {
+            "kicker": "PERSONAL TAKE",
+            "headline": clean_take[:72],
+            "subtext": "",
+        },
+        "sound_events": [{"type": "whoosh", "trigger": "scene_start"}],
+    })
+    script_json["scenes"] = scenes
+
+    conn.execute(
+        """
+        UPDATE videos
+        SET personal_take = ?, script_json = ?, status = 'scripted',
+            current_stage = 'scripted', error = NULL, updated_at = ?
+        WHERE id = ?
+        """,
+        (clean_take, json.dumps(script_json), _now_iso(), video_id),
+    )
+    conn.commit()
+
+    return process_video_job(
+        conn,
+        video_id,
+        cfg,
+        voice_fn=voice_fn,
+        sound_fn=sound_fn,
+        render_fn=render_fn,
+    )
+
+
+def count_unscheduled_stock(conn: sqlite3.Connection) -> int:
+    """Count active/ready videos not yet scheduled on both platforms."""
+    row = conn.execute(
+        """
+        SELECT COUNT(*) FROM videos
+        WHERE status IN ('queued', 'scripted', 'voiced', 'rendered', 'pending_review', 'approved', 'downloaded')
+          AND (scheduled_youtube = 0 OR scheduled_facebook = 0)
+        """
+    ).fetchone()
+    return int(row[0])
+
+
+def run_nightly_batch(
+    conn: sqlite3.Connection,
+    settings: Settings | None = None,
+    *,
+    max_new_jobs: int = NIGHTLY_BATCH_LIMIT,
+    target_stock: int = TARGET_UNSCHEDULED_STOCK,
+    planner_fn: Callable[[sqlite3.Connection, int], dict[str, Any]] = plan_script,
+    voice_fn: Callable[..., dict[str, Any]] = synthesize_script,
+    sound_fn: Callable[..., Path] = mix_halal_soundtrack,
+    render_fn: Callable[..., Path] = render_video_mp4,
+) -> dict[str, Any]:
+    """
+    Queue up to max_new_jobs (balanced across niches) until unscheduled stock
+    reaches target_stock, then process pending jobs one at a time.
+    """
+    cfg = settings or get_settings()
+    stock = count_unscheduled_stock(conn)
+    needed = max(0, min(max_new_jobs, target_stock - stock))
+
+    created_ids: list[int] = []
+    per_niche_target = max(1, needed // len(VALID_NICHES)) if needed > 0 else 0
+
+    for niche in VALID_NICHES:
+        for _ in range(per_niche_target):
+            if len(created_ids) >= needed:
+                break
+            fact = reserve_next_verified_fact(conn, niche)
+            if fact is None:
+                break
+            vid_id = create_video_job(conn, fact["id"], niche)
+            created_ids.append(vid_id)
+    conn.commit()
+
+    # Process queued/in-progress jobs one at a time
+    pending_rows = conn.execute(
+        """
+        SELECT id FROM videos
+        WHERE status IN ('queued', 'scripted', 'voiced')
+        ORDER BY id ASC
+        """
+    ).fetchall()
+
+    results = []
+    for r in pending_rows:
+        res = process_video_job(
+            conn,
+            r["id"],
+            cfg,
+            planner_fn=planner_fn,
+            voice_fn=voice_fn,
+            sound_fn=sound_fn,
+            render_fn=render_fn,
+        )
+        results.append({"video_id": r["id"], **res})
+        if res.get("deferred"):
+            break
+
+    return {
+        "initial_stock": stock,
+        "created_jobs": created_ids,
+        "processed": results,
+    }
+
+
+def main() -> None:
+    """Worker polling loop."""
+    settings = get_settings()
+    init_db(settings.db_path)
+    print(f"[Worker] Started with DB at {settings.db_path}")
+    while True:
+        with get_connection(settings.db_path) as conn:
+            pending = conn.execute(
+                "SELECT id FROM videos WHERE status IN ('queued', 'scripted', 'voiced') ORDER BY id ASC LIMIT 1"
+            ).fetchone()
+            if pending:
+                res = process_video_job(conn, pending["id"], settings)
+                print(f"[Worker] Processed video {pending['id']}: {res['status']}")
+                if res.get("deferred"):
+                    time.sleep(300)
+                    continue
+        time.sleep(15)
+
+
+if __name__ == "__main__":
+    main()
