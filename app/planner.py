@@ -1,0 +1,583 @@
+"""Phase 4: Gemini-powered script planner with rotation, fact-checking, and structured JSON output."""
+
+import json
+import re
+import sqlite3
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.config import get_settings
+from app.db import get_connection
+
+# ---------------------------------------------------------------------------
+# Story formats & layout declarations
+# ---------------------------------------------------------------------------
+
+STORY_FORMATS = [
+    "myth_vs_fact",
+    "countdown",
+    "what_if",
+    "head_to_head",
+    "mystery_reveal",
+    "timeline",
+    "deep_dive",
+    "common_mistake",
+]
+
+# Each layout declares which data fields it NEEDS from a fact record
+LAYOUT_DECLARATIONS = {
+    # Shared layouts
+    "kinetic_headline": {"needs": [], "niches": ["space", "football"]},
+    "ranked_list": {"needs": ["key_numbers"], "niches": ["space", "football"]},
+    "vs_split": {"needs": ["named_entities"], "niches": ["space", "football"]},
+    "image_parallax": {"needs": [], "niches": ["space", "football"]},
+    # Space-only layouts
+    "planet_reveal": {"needs": ["named_entities"], "niches": ["space"]},
+    "scale_bar_counter": {"needs": ["key_numbers"], "niches": ["space"]},
+    "solar_orbit_swallow": {"needs": ["key_numbers"], "niches": ["space"]},
+    "timeline_warp": {"needs": ["key_numbers"], "niches": ["space"]},
+    # Football-only layouts
+    "tactical_pitch_arrow": {"needs": ["named_entities"], "niches": ["football"]},
+    "player_stat_card": {"needs": ["key_numbers", "named_entities"], "niches": ["football"]},
+    "trophy_spotlight": {"needs": ["named_entities"], "niches": ["football"]},
+    "score_timeline": {"needs": ["key_numbers"], "niches": ["football"]},
+}
+
+# Format ↔ preferred layouts affinity (which layouts work best with which formats)
+FORMAT_LAYOUT_AFFINITY = {
+    "myth_vs_fact": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow"],
+    "countdown": ["ranked_list", "scale_bar_counter", "score_timeline", "timeline_warp"],
+    "what_if": ["kinetic_headline", "planet_reveal", "scale_bar_counter", "tactical_pitch_arrow"],
+    "head_to_head": ["vs_split", "player_stat_card", "scale_bar_counter"],
+    "mystery_reveal": ["kinetic_headline", "planet_reveal", "image_parallax", "trophy_spotlight"],
+    "timeline": ["timeline_warp", "score_timeline", "ranked_list"],
+    "deep_dive": ["scale_bar_counter", "image_parallax", "kinetic_headline", "player_stat_card"],
+    "common_mistake": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow"],
+}
+
+# ---------------------------------------------------------------------------
+# Pydantic models for structured Gemini output
+# ---------------------------------------------------------------------------
+
+class SoundEvent(BaseModel):
+    type: str = Field(description="SFX type: 'whoosh', 'thud', or 'reveal'")
+    trigger: str = Field(description="When to trigger: 'scene_start', 'counter_tick', 'reveal'")
+
+
+class ScriptScene(BaseModel):
+    layout: str = Field(description="Layout ID from the available layouts list")
+    narration: str = Field(description="Narration text for this scene (25-60 words)")
+    parameters: dict[str, Any] = Field(description="Layout-specific parameters (headline, subtext, target_value, unit, etc.)")
+    sound_events: list[SoundEvent] = Field(default_factory=list, description="SFX triggers for this scene")
+
+
+class ScriptJSON(BaseModel):
+    hook: str = Field(description="Opening hook narration (8-15 words, attention-grabbing)")
+    scenes: list[ScriptScene] = Field(description="2-4 scenes, each with layout, narration, and parameters")
+    title: str = Field(description="YouTube Shorts title (max 80 chars)")
+    description: str = Field(description="YouTube description with source credit (max 300 chars)")
+    hashtags: list[str] = Field(description="3-5 relevant hashtags without # prefix")
+
+
+# ---------------------------------------------------------------------------
+# Rotation logic
+# ---------------------------------------------------------------------------
+
+def _get_recent_pairs(conn: sqlite3.Connection, niche: str, limit: int = 60) -> list[tuple[str, str]]:
+    """Get the last N (story_format, lead_layout) pairs used for a niche."""
+    rows = conn.execute(
+        """
+        SELECT story_format, lead_layout FROM videos
+        WHERE niche = ? AND story_format IS NOT NULL AND lead_layout IS NOT NULL
+              AND status NOT IN ('failed', 'rejected')
+        ORDER BY created_at DESC
+        LIMIT ?
+        """,
+        (niche, limit),
+    ).fetchall()
+    return [(r["story_format"], r["lead_layout"]) for r in rows]
+
+
+def _get_last_format(conn: sqlite3.Connection, niche: str) -> str | None:
+    """Get the story format of the most recent video for a niche."""
+    row = conn.execute(
+        """
+        SELECT story_format FROM videos
+        WHERE niche = ? AND story_format IS NOT NULL
+              AND status NOT IN ('failed', 'rejected')
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (niche,),
+    ).fetchone()
+    return row["story_format"] if row else None
+
+
+def _layout_fits_fact(layout_id: str, fact: dict[str, Any]) -> bool:
+    """Check if a layout's data requirements are met by the fact record."""
+    decl = LAYOUT_DECLARATIONS.get(layout_id)
+    if not decl:
+        return False
+    for need in decl["needs"]:
+        fact_data = fact.get(need)
+        if isinstance(fact_data, str):
+            try:
+                fact_data = json.loads(fact_data)
+            except (json.JSONDecodeError, TypeError):
+                fact_data = []
+        if not fact_data:
+            return False
+    return True
+
+
+def pick_format_layout(
+    conn: sqlite3.Connection,
+    niche: str,
+    fact: dict[str, Any],
+) -> tuple[str, str] | None:
+    """
+    Pick the least-recently-used (story_format, lead_layout) pair that:
+    1. The layout can show this fact (data requirements met)
+    2. The layout supports this niche
+    3. The pair hasn't appeared in the last 60 videos for this niche
+    4. Avoids same format twice in a row (soft rule, pair rule wins)
+    Returns (story_format, lead_layout) or None if no valid pair exists.
+    """
+    recent_pairs = _get_recent_pairs(conn, niche, 60)
+    recent_set = set(recent_pairs)
+    last_format = _get_last_format(conn, niche)
+
+    # Count usage of each pair for LRU ordering
+    pair_last_use: dict[tuple[str, str], int] = {}
+    for idx, pair in enumerate(recent_pairs):
+        if pair not in pair_last_use:
+            pair_last_use[pair] = idx  # lower index = more recent
+
+    # Build all valid candidates across all formats and niche-compatible layouts
+    candidates: list[tuple[int, str, str]] = []
+    for fmt in STORY_FORMATS:
+        affinities = set(FORMAT_LAYOUT_AFFINITY.get(fmt, []))
+        for layout_id, decl in LAYOUT_DECLARATIONS.items():
+            if niche not in decl["niches"]:
+                continue
+            if not _layout_fits_fact(layout_id, fact):
+                continue
+            pair = (fmt, layout_id)
+            if pair in recent_set:
+                continue
+            # Score: higher = less recently used (better)
+            recency = pair_last_use.get(pair, 999)
+            affinity_bonus = 10 if layout_id in affinities else 0
+            # Penalize same format as last video (soft rule)
+            penalty = -50 if (fmt == last_format) else 0
+            score = recency + affinity_bonus + penalty
+            candidates.append((score, fmt, layout_id))
+
+    if not candidates:
+        return None
+
+    # Sort by score descending (least recently used first)
+    candidates.sort(key=lambda x: -x[0])
+    return (candidates[0][1], candidates[0][2])
+
+
+# ---------------------------------------------------------------------------
+# Gemini API calls
+# ---------------------------------------------------------------------------
+
+def _get_gemini_client():
+    """Create and return a google.genai Client."""
+    from google import genai
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        raise ValueError("GEMINI_API_KEY not set in .env")
+    return genai.Client(api_key=settings.gemini_api_key)
+
+
+def _build_writer_prompt(fact: dict[str, Any], story_format: str, lead_layout: str, niche: str) -> str:
+    """Build the prompt for the Gemini writer model."""
+    # Parse JSON fields
+    key_numbers = fact.get("key_numbers", "[]")
+    if isinstance(key_numbers, str):
+        key_numbers = json.loads(key_numbers)
+    named_entities = fact.get("named_entities", "[]")
+    if isinstance(named_entities, str):
+        named_entities = json.loads(named_entities)
+
+    available_layouts = [
+        lid for lid, decl in LAYOUT_DECLARATIONS.items()
+        if niche in decl["niches"]
+    ]
+
+    return f"""You are a scriptwriter for short vertical fact videos (YouTube Shorts / Reels).
+Write a script for a {niche} facts channel in the "{story_format}" format.
+
+FACT RECORD:
+- Title: {fact['title']}
+- Claim: {fact['claim_text']}
+- Key Numbers: {json.dumps(key_numbers)}
+- Named Entities: {json.dumps(named_entities)}
+- Source: {fact['source_name']} ({fact['source_url']})
+
+RULES:
+1. Use ONLY facts from the record above. Do NOT invent any numbers, names, or claims.
+2. Every number and proper noun in narration and on-screen text MUST exist in the fact record.
+3. The lead/primary layout MUST be "{lead_layout}".
+4. Available layouts for scenes: {json.dumps(available_layouts)}
+5. Target total narration: 25-40 seconds when spoken at normal pace (~2.8 words/sec).
+6. Hook: 8-15 words, grabs attention immediately.
+7. Each scene needs: layout ID, narration text (25-60 words), layout parameters, and optional sound events.
+8. Layout parameters vary by layout:
+   - kinetic_headline: kicker (short label), headline (main text), subtext (optional detail)
+   - scale_bar_counter: label, target_value (number), unit, subtext, fill_percent (0-100)
+   - ranked_list: items (list of {{rank, label, value}})
+   - vs_split: left_label, right_label, left_value, right_value, comparison
+   - tactical_pitch_arrow: headline, subtext
+   - player_stat_card: name, stats (list of {{label, value}})
+   - trophy_spotlight: trophy_name, year, winner, subtext
+   - score_timeline: events (list of {{time, team, score}})
+   - planet_reveal: planet_name, fact_text, scale_value
+   - solar_orbit_swallow: body_name, comparison_text, scale_factor
+   - timeline_warp: events (list of {{year, event}})
+   - image_parallax: headline, subtext
+9. Title: max 80 chars, engaging for Shorts.
+10. Description: include "Source: {fact['source_name']}" credit, max 300 chars.
+11. 3-5 hashtags relevant to the topic (without # prefix).
+12. Sound events: whoosh on scene transitions, thud on reveals, reveal on counter completions.
+13. This is a HALAL channel: NO music references, NO inappropriate content.
+"""
+
+
+def generate_script(
+    fact: dict[str, Any],
+    story_format: str,
+    lead_layout: str,
+    niche: str,
+) -> ScriptJSON:
+    """Call Gemini writer model to generate structured script JSON."""
+    from google.genai import types
+
+    client = _get_gemini_client()
+    settings = get_settings()
+    prompt = _build_writer_prompt(fact, story_format, lead_layout, niche)
+
+    response = client.models.generate_content(
+        model=settings.gemini_writer_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ScriptJSON,
+            temperature=0.7,
+        ),
+    )
+
+    if response.parsed:
+        return response.parsed
+
+    # Fallback: parse text manually
+    return ScriptJSON.model_validate_json(response.text)
+
+
+# ---------------------------------------------------------------------------
+# Fact checks (code-level and model-level)
+# ---------------------------------------------------------------------------
+
+def _normalize_number(s: str) -> set[str]:
+    """
+    Convert a number into multiple string representations for matching.
+    E.g., 1300000 → {"1300000", "1,300,000", "1.3 million", "1.3m"}
+    """
+    representations: set[str] = set()
+    s = str(s).strip()
+    representations.add(s)
+
+    # Try parsing as a number
+    cleaned = s.replace(",", "").replace(" ", "")
+    # Remove trailing units like 'km', 'kg', etc.
+    num_match = re.match(r'^([+-]?\d+\.?\d*)', cleaned)
+    if not num_match:
+        return representations
+
+    num_str = num_match.group(1)
+    try:
+        num = float(num_str)
+    except ValueError:
+        return representations
+
+    # Integer representation
+    if num == int(num):
+        representations.add(str(int(num)))
+        representations.add(f"{int(num):,}")
+    else:
+        representations.add(f"{num:.1f}")
+        representations.add(f"{num:.2f}")
+        representations.add(str(num))
+
+    # Million/billion/trillion representations
+    abs_num = abs(num)
+    sign = "-" if num < 0 else ""
+    if abs_num >= 1_000_000_000_000:
+        t = abs_num / 1_000_000_000_000
+        for fmt in [f"{sign}{t:.1f} trillion", f"{sign}{t:.1f}t", f"{sign}{t:.0f} trillion"]:
+            representations.add(fmt)
+    if abs_num >= 1_000_000_000:
+        b = abs_num / 1_000_000_000
+        for fmt in [f"{sign}{b:.1f} billion", f"{sign}{b:.1f}b", f"{sign}{b:.0f} billion"]:
+            representations.add(fmt)
+    if abs_num >= 1_000_000:
+        m = abs_num / 1_000_000
+        for fmt in [f"{sign}{m:.1f} million", f"{sign}{m:.1f}m", f"{sign}{m:.0f} million"]:
+            representations.add(fmt)
+    if abs_num >= 1_000:
+        k = abs_num / 1_000
+        for fmt in [f"{sign}{k:.1f} thousand", f"{sign}{k:.1f}k", f"{sign}{k:.0f} thousand",
+                     f"{sign}{k:.0f}k"]:
+            representations.add(fmt)
+
+    return {r.lower() for r in representations}
+
+
+def _extract_all_text(script: ScriptJSON) -> str:
+    """Extract all narration and on-screen text from the script."""
+    parts = [script.hook]
+    for scene in script.scenes:
+        parts.append(scene.narration)
+        for key, val in scene.parameters.items():
+            if isinstance(val, str):
+                parts.append(val)
+            elif isinstance(val, list):
+                for item in val:
+                    if isinstance(item, dict):
+                        for v in item.values():
+                            parts.append(str(v))
+                    else:
+                        parts.append(str(item))
+    parts.append(script.title)
+    parts.append(script.description)
+    return " ".join(parts)
+
+
+def check_numbers_and_entities(script: ScriptJSON, fact: dict[str, Any]) -> list[str]:
+    """
+    Check 1 (code): every number and proper noun in narration/on-screen text
+    must exist in the fact record. Returns list of violations.
+    """
+    violations: list[str] = []
+
+    # Parse fact data
+    key_numbers_raw = fact.get("key_numbers", "[]")
+    if isinstance(key_numbers_raw, str):
+        key_numbers_raw = json.loads(key_numbers_raw)
+
+    named_entities_raw = fact.get("named_entities", "[]")
+    if isinstance(named_entities_raw, str):
+        named_entities_raw = json.loads(named_entities_raw)
+
+    claim_text = fact.get("claim_text", "")
+    title = fact.get("title", "")
+    source_name = fact.get("source_name", "")
+
+    # Build allowed number representations
+    allowed_numbers: set[str] = set()
+    for num in key_numbers_raw:
+        allowed_numbers.update(_normalize_number(num))
+
+    # Build allowed entity names (case-insensitive)
+    allowed_entities: set[str] = set()
+    for ent in named_entities_raw:
+        allowed_entities.add(str(ent).lower().strip())
+    # Also allow words from claim_text, title, source_name
+    for text in [claim_text, title, source_name]:
+        for word in text.split():
+            if word[0:1].isupper() and len(word) > 1:
+                allowed_entities.add(word.lower().strip(".,!?;:\"'"))
+
+    # Extract script text
+    all_text = _extract_all_text(script)
+
+    # Check numbers: find all numbers in script text
+    script_numbers = re.findall(r'\b\d[\d,]*\.?\d*\b', all_text)
+    for sn in script_numbers:
+        sn_normalized = _normalize_number(sn)
+        if not sn_normalized.intersection(allowed_numbers):
+            # Check if the number is in claim_text or title directly
+            if sn not in claim_text and sn not in title:
+                violations.append(f"Number '{sn}' not found in fact record")
+
+    # Check proper nouns: find capitalized multi-letter words in narration
+    narration_text = script.hook + " " + " ".join(s.narration for s in script.scenes)
+    proper_nouns = re.findall(r'\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b', narration_text)
+    # Common English words that start with capital at sentence start
+    common_starts = {
+        "the", "a", "an", "this", "that", "these", "it", "its", "but", "and",
+        "or", "so", "yet", "for", "if", "when", "while", "did", "do", "does",
+        "was", "were", "has", "have", "had", "can", "could", "will", "would",
+        "should", "may", "might", "just", "only", "even", "ever", "never",
+        "not", "no", "yes", "here", "there", "where", "how", "what", "why",
+        "who", "each", "every", "some", "most", "many", "few", "all", "both",
+        "over", "under", "between", "about", "around", "through", "during",
+        "before", "after", "since", "until", "into", "out", "up", "down",
+        "back", "once", "today", "now", "then", "still", "also", "too",
+        "imagine", "think", "look", "see", "watch", "picture", "guess",
+        "believe", "know", "say", "tell", "hear", "listen", "meet", "find",
+        "get", "got", "make", "made", "take", "took", "come", "came", "go",
+        "went", "fact", "myth", "truth", "question", "answer", "source",
+        "credit", "hashtag", "shorts", "reels", "video", "channel",
+    }
+
+    for pn in proper_nouns:
+        # Strip leading common words like "The Great Red Spot" -> "Great Red Spot"
+        words = pn.split()
+        while words and words[0].lower() in common_starts:
+            words.pop(0)
+        if not words:
+            continue
+        pn_clean = " ".join(words)
+        pn_lower = pn_clean.lower()
+        if pn_lower in allowed_entities:
+            continue
+        # Check if it's a substring of any allowed entity
+        if any(pn_lower in ent for ent in allowed_entities):
+            continue
+        # Check if it appears in claim_text or title
+        if pn_lower in claim_text.lower() or pn_lower in title.lower():
+            continue
+        violations.append(f"Proper noun '{pn_clean}' not found in fact record")
+
+    return violations
+
+
+def check_claims_with_model(script: ScriptJSON, fact: dict[str, Any]) -> list[str]:
+    """
+    Check 2 (model call): every claim in the script must follow from the fact record.
+    Uses the checker model (Flash-Lite). Returns list of violations.
+    """
+    from google.genai import types
+
+    client = _get_gemini_client()
+    settings = get_settings()
+
+    prompt = f"""You are a strict fact-checker. Check if EVERY claim in the script below follows logically from the fact record. Report ONLY claims that are NOT supported by the fact record.
+
+FACT RECORD:
+- Title: {fact.get('title', '')}
+- Claim: {fact.get('claim_text', '')}
+- Key Numbers: {fact.get('key_numbers', '[]')}
+- Named Entities: {fact.get('named_entities', '[]')}
+- Source: {fact.get('source_name', '')}
+
+SCRIPT TO CHECK:
+Hook: {script.hook}
+{chr(10).join(f'Scene {i+1}: {s.narration}' for i, s in enumerate(script.scenes))}
+Title: {script.title}
+Description: {script.description}
+
+If ALL claims are supported by the fact record, respond with an empty list.
+If any claim is NOT supported, list each unsupported claim as a string.
+"""
+
+    class CheckResult(BaseModel):
+        violations: list[str] = Field(description="List of unsupported claims. Empty if all claims check out.")
+
+    response = client.models.generate_content(
+        model=settings.gemini_checker_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=CheckResult,
+            temperature=0.1,
+        ),
+    )
+
+    if response.parsed:
+        return response.parsed.violations
+    result = CheckResult.model_validate_json(response.text)
+    return result.violations
+
+
+# ---------------------------------------------------------------------------
+# Main planner entry point
+# ---------------------------------------------------------------------------
+
+def plan_script(
+    conn: sqlite3.Connection,
+    fact_id: int,
+    *,
+    max_retries: int = 1,
+) -> dict[str, Any]:
+    """
+    Full planning pipeline for a single fact:
+    1. Pick (story_format, lead_layout) pair using rotation rules
+    2. Generate script via Gemini writer model
+    3. Code check: numbers and entities
+    4. Model check: claims verification
+    5. Return script JSON or error details
+
+    Returns dict with keys: success, script_json, story_format, lead_layout, error
+    """
+    # Load fact
+    row = conn.execute("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone()
+    if not row:
+        return {"success": False, "error": f"Fact {fact_id} not found"}
+
+    fact = dict(row)
+    niche = fact["niche"]
+
+    # Pick format/layout pair
+    pair = pick_format_layout(conn, niche, fact)
+    if pair is None:
+        return {
+            "success": False,
+            "error": "No valid (story_format, lead_layout) pair available. All pairs exhausted in rotation window.",
+        }
+
+    story_format, lead_layout = pair
+    last_error = None
+
+    for attempt in range(max_retries + 1):
+        try:
+            # Step 1: Generate script
+            script = generate_script(fact, story_format, lead_layout, niche)
+
+            # Step 2: Code check - numbers and entities
+            code_violations = check_numbers_and_entities(script, fact)
+            if code_violations:
+                last_error = f"Code check failed: {'; '.join(code_violations)}"
+                continue
+
+            # Step 3: Model check - claims verification
+            model_violations = check_claims_with_model(script, fact)
+            if model_violations:
+                last_error = f"Model check failed: {'; '.join(model_violations)}"
+                continue
+
+            # All checks passed
+            return {
+                "success": True,
+                "script_json": script.model_dump(),
+                "story_format": story_format,
+                "lead_layout": lead_layout,
+                "error": None,
+            }
+
+        except Exception as exc:
+            error_str = str(exc)
+            # Handle rate limiting (429)
+            if "429" in error_str or "RESOURCE_EXHAUSTED" in error_str:
+                return {
+                    "success": False,
+                    "error": f"Rate limited (429). Defer this job. Details: {error_str[:200]}",
+                    "rate_limited": True,
+                }
+            last_error = f"Attempt {attempt + 1} error: {error_str[:300]}"
+
+    return {
+        "success": False,
+        "story_format": story_format,
+        "lead_layout": lead_layout,
+        "error": last_error,
+    }
