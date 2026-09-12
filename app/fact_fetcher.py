@@ -1,0 +1,265 @@
+"""Phase 4: Auto-discover draft facts from NASA API and Wikipedia REST API."""
+
+import json
+import re
+import sqlite3
+import time
+from typing import Any
+from urllib.request import urlopen, Request
+from urllib.error import HTTPError, URLError
+from app.db import insert_fact
+
+
+USER_AGENT = "AutoShorts-Engine/1.0 (educational fact videos; contact@autoshorts.dev)"
+_HEADERS = {"User-Agent": USER_AGENT}
+
+
+def _fetch_json(url: str, timeout: int = 15) -> Any:
+    """Fetch JSON from URL with User-Agent header."""
+    req = Request(url, headers=_HEADERS)
+    with urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# NASA APOD (Astronomy Picture of the Day) — free, no key required
+# ---------------------------------------------------------------------------
+
+def fetch_nasa_apod_facts(count: int = 5, api_key: str = "DEMO_KEY") -> list[dict[str, Any]]:
+    """
+    Fetch recent Astronomy Picture of the Day entries from NASA.
+    Uses DEMO_KEY (30 req/hr, 50 req/day) which is enough for draft discovery.
+    Returns list of draft fact dicts ready for insert.
+    """
+    url = f"https://api.nasa.gov/planetary/apod?count={count}&api_key={api_key}"
+    try:
+        data = _fetch_json(url, timeout=20)
+    except (HTTPError, URLError, json.JSONDecodeError) as exc:
+        return [{"error": str(exc)}]
+
+    facts = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        title = entry.get("title", "").strip()
+        explanation = entry.get("explanation", "").strip()
+        date = entry.get("date", "")
+        if not title or not explanation:
+            continue
+
+        # Extract numbers from explanation
+        numbers = re.findall(r'\b\d[\d,]*\.?\d*\b', explanation)
+        # Filter to interesting numbers (> 2 digits or decimal)
+        key_numbers = [n for n in numbers if len(n.replace(",", "").replace(".", "")) > 2][:5]
+
+        # Extract capitalized proper nouns (simple heuristic)
+        words = explanation.split()
+        entities = []
+        for w in words:
+            clean = w.strip(".,!?;:\"'()")
+            if clean and clean[0].isupper() and len(clean) > 2 and clean not in {
+                "The", "This", "That", "These", "Those", "And", "But", "For",
+                "Its", "Each", "Some", "Many", "All", "One", "Two", "Three",
+            }:
+                if clean not in entities:
+                    entities.append(clean)
+        entities = entities[:8]
+
+        facts.append({
+            "niche": "space",
+            "title": title[:200],
+            "claim_text": explanation[:500],
+            "key_numbers": key_numbers,
+            "named_entities": entities,
+            "source_name": "NASA APOD",
+            "source_url": f"https://apod.nasa.gov/apod/ap{date.replace('-', '')[2:]}.html" if date else "https://apod.nasa.gov/",
+        })
+
+    return facts
+
+
+# ---------------------------------------------------------------------------
+# Wikipedia REST API — free, no key required
+# ---------------------------------------------------------------------------
+
+def _wiki_search(query: str, limit: int = 5) -> list[dict[str, str]]:
+    """Search Wikipedia and return list of {title, description, pageid}."""
+    url = f"https://en.wikipedia.org/api/rest_v1/page/related/{query.replace(' ', '_')}"
+    try:
+        data = _fetch_json(url, timeout=15)
+        pages = data.get("pages", [])
+        results = []
+        for p in pages[:limit]:
+            results.append({
+                "title": p.get("title", ""),
+                "description": p.get("description", ""),
+                "pageid": str(p.get("pageid", "")),
+            })
+        return results
+    except Exception:
+        return []
+
+
+def _wiki_extract(title: str) -> str:
+    """Get plain-text extract of a Wikipedia article."""
+    safe_title = title.replace(" ", "_")
+    url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{safe_title}"
+    try:
+        data = _fetch_json(url, timeout=15)
+        return data.get("extract", "")
+    except Exception:
+        return ""
+
+
+def fetch_space_wiki_facts(topics: list[str] | None = None, per_topic: int = 3) -> list[dict[str, Any]]:
+    """Fetch space-related facts from Wikipedia."""
+    if topics is None:
+        topics = [
+            "Solar System", "Black hole", "Neutron star", "Exoplanet",
+            "Mars exploration", "Jupiter", "Saturn rings", "Milky Way",
+            "Space station", "Apollo program",
+        ]
+
+    facts = []
+    for topic in topics:
+        related = _wiki_search(topic, limit=per_topic)
+        for page in related:
+            if not page["title"]:
+                continue
+            extract = _wiki_extract(page["title"])
+            if not extract or len(extract) < 50:
+                continue
+
+            # Extract numbers
+            numbers = re.findall(r'\b\d[\d,]*\.?\d*\b', extract)
+            key_numbers = [n for n in numbers if len(n.replace(",", "").replace(".", "")) > 2][:5]
+
+            # Extract entities
+            words = extract.split()
+            entities = []
+            for w in words:
+                clean = w.strip(".,!?;:\"'()")
+                if clean and clean[0].isupper() and len(clean) > 2 and clean not in {
+                    "The", "This", "That", "These", "Those", "And", "But", "For",
+                    "Its", "Each", "Some", "Many",
+                }:
+                    if clean not in entities:
+                        entities.append(clean)
+            entities = entities[:8]
+
+            facts.append({
+                "niche": "space",
+                "title": page["title"][:200],
+                "claim_text": extract[:500],
+                "key_numbers": key_numbers,
+                "named_entities": entities,
+                "source_name": "Wikipedia",
+                "source_url": f"https://en.wikipedia.org/wiki/{page['title'].replace(' ', '_')}",
+            })
+        time.sleep(0.5)  # Be polite to Wikipedia
+
+    return facts
+
+
+def fetch_football_wiki_facts(topics: list[str] | None = None, per_topic: int = 3) -> list[dict[str, Any]]:
+    """Fetch historical football facts from Wikipedia (no current/live data)."""
+    if topics is None:
+        topics = [
+            "1966 FIFA World Cup", "1970 FIFA World Cup Final",
+            "Pelé", "Diego Maradona", "1950 FIFA World Cup",
+            "Hand of God goal", "Miracle of Bern",
+            "History of association football",
+            "UEFA Champions League records", "FIFA World Cup records",
+        ]
+
+    facts = []
+    for topic in topics:
+        related = _wiki_search(topic, limit=per_topic)
+        for page in related:
+            if not page["title"]:
+                continue
+            extract = _wiki_extract(page["title"])
+            if not extract or len(extract) < 50:
+                continue
+
+            numbers = re.findall(r'\b\d[\d,]*\.?\d*\b', extract)
+            key_numbers = [n for n in numbers if len(n.replace(",", "").replace(".", "")) > 2][:5]
+
+            words = extract.split()
+            entities = []
+            for w in words:
+                clean = w.strip(".,!?;:\"'()")
+                if clean and clean[0].isupper() and len(clean) > 2 and clean not in {
+                    "The", "This", "That", "These", "Those", "And", "But", "For",
+                    "Its", "Each", "Some", "Many",
+                }:
+                    if clean not in entities:
+                        entities.append(clean)
+            entities = entities[:8]
+
+            facts.append({
+                "niche": "football",
+                "title": page["title"][:200],
+                "claim_text": extract[:500],
+                "key_numbers": key_numbers,
+                "named_entities": entities,
+                "source_name": "Wikipedia",
+                "source_url": f"https://en.wikipedia.org/wiki/{page['title'].replace(' ', '_')}",
+            })
+        time.sleep(0.5)
+
+    return facts
+
+
+# ---------------------------------------------------------------------------
+# Bulk import helper
+# ---------------------------------------------------------------------------
+
+def import_discovered_facts(
+    conn: sqlite3.Connection,
+    facts: list[dict[str, Any]],
+    *,
+    skip_errors: bool = True,
+) -> dict[str, Any]:
+    """
+    Insert discovered facts as 'draft' status.
+    Returns {inserted: int, skipped: int, errors: list[str]}.
+    """
+    inserted = 0
+    skipped = 0
+    errors: list[str] = []
+
+    for f in facts:
+        if "error" in f:
+            errors.append(f["error"])
+            continue
+        try:
+            # Check for duplicate by title + niche
+            existing = conn.execute(
+                "SELECT id FROM facts WHERE niche = ? AND title = ?",
+                (f["niche"], f["title"]),
+            ).fetchone()
+            if existing:
+                skipped += 1
+                continue
+
+            insert_fact(
+                conn,
+                niche=f["niche"],
+                title=f["title"],
+                claim_text=f["claim_text"],
+                key_numbers=f.get("key_numbers", []),
+                named_entities=f.get("named_entities", []),
+                source_name=f["source_name"],
+                source_url=f["source_url"],
+                status="draft",
+            )
+            inserted += 1
+        except Exception as exc:
+            if skip_errors:
+                errors.append(f"Failed to insert '{f.get('title', '?')}': {exc}")
+            else:
+                raise
+
+    conn.commit()
+    return {"inserted": inserted, "skipped": skipped, "errors": errors}
