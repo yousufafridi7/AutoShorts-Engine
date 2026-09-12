@@ -1,0 +1,634 @@
+"""Phase 5: Flask Review Dashboard with auth, CSRF, rate-limiting, and weekly export."""
+
+import csv
+import functools
+import io
+import json
+import secrets
+import time
+import zipfile
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from flask import (
+    Flask,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
+
+from app.config import Settings, get_settings
+from app.db import (
+    VALID_NICHES,
+    approve_video,
+    authenticate_user,
+    get_analytics_comparison,
+    get_connection,
+    init_db,
+    insert_fact,
+    reject_video,
+    upsert_analytics,
+)
+from app.fact_fetcher import (
+    fetch_football_wiki_facts,
+    fetch_nasa_apod_facts,
+    fetch_space_wiki_facts,
+    import_discovered_facts,
+)
+from app.importer import import_facts_csv
+from app.worker import (
+    count_unscheduled_stock,
+    rerender_with_personal_take,
+    run_nightly_batch,
+)
+
+DAILY_POST_RATE = 4  # 2 space + 2 football
+LOW_FACT_THRESHOLD = 28
+LOGIN_WINDOW_SEC = 300
+LOGIN_MAX_ATTEMPTS = 8
+
+
+def create_app(settings: Settings | None = None) -> Flask:
+    """Create and configure the Flask application."""
+    cfg = settings or get_settings()
+    init_db(cfg.db_path)
+
+    flask_app = Flask(__name__, template_folder="templates")
+    flask_app.config["SECRET_KEY"] = cfg.secret_key
+    flask_app.config["SESSION_COOKIE_HTTPONLY"] = True
+    flask_app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    if cfg.flask_env == "production":
+        flask_app.config["SESSION_COOKIE_SECURE"] = True
+
+    login_attempts: dict[str, list[float]] = defaultdict(list)
+
+    def _get_csrf_token() -> str:
+        if "csrf_token" not in session:
+            session["csrf_token"] = secrets.token_hex(32)
+        return session["csrf_token"]
+
+    @flask_app.context_processor
+    def inject_globals() -> dict[str, Any]:
+        return {
+            "csrf_token": _get_csrf_token,
+            "current_user": session.get("username"),
+            "current_role": session.get("role"),
+        }
+
+    @flask_app.before_request
+    def check_csrf() -> None:
+        if request.method in ("POST", "PUT", "DELETE"):
+            expected = session.get("csrf_token")
+            submitted = request.form.get("csrf_token") or request.headers.get("X-CSRFToken")
+            if not expected or not submitted or not secrets.compare_digest(expected, submitted):
+                abort(400, description="Invalid or missing CSRF token")
+
+    def login_required(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            if not session.get("user_id"):
+                return redirect(url_for("login"))
+            return fn(*args, **kwargs)
+        return wrapper
+
+    def owner_required(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            if not session.get("user_id"):
+                return redirect(url_for("login"))
+            if session.get("role") != "owner":
+                abort(403, description="Owner role required")
+            return fn(*args, **kwargs)
+        return wrapper
+
+    # -----------------------------------------------------------------------
+    # Health & Auth
+    # -----------------------------------------------------------------------
+
+    @flask_app.get("/health")
+    def health():
+        with get_connection(cfg.db_path) as conn:
+            fact_count = conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
+            video_count = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
+        return jsonify({"status": "ok", "facts": fact_count, "videos": video_count})
+
+    @flask_app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            ip = request.remote_addr or "unknown"
+            now = time.time()
+            recent = [t for t in login_attempts[ip] if now - t < LOGIN_WINDOW_SEC]
+            login_attempts[ip] = recent
+            if len(recent) >= LOGIN_MAX_ATTEMPTS:
+                return render_template("login.html", error="Too many login attempts. Try again later."), 429
+
+            username = request.form.get("username", "")
+            password = request.form.get("password", "")
+            with get_connection(cfg.db_path) as conn:
+                user = authenticate_user(conn, username, password)
+
+            if user is None:
+                login_attempts[ip].append(now)
+                return render_template("login.html", error="Invalid username or password."), 401
+
+            login_attempts.pop(ip, None)
+            session["user_id"] = user["id"]
+            session["username"] = user["username"]
+            session["role"] = user["role"]
+            return redirect(url_for("dashboard"))
+
+        return render_template("login.html", error=None)
+
+    @flask_app.post("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    # -----------------------------------------------------------------------
+    # Dashboard
+    # -----------------------------------------------------------------------
+
+    @flask_app.get("/")
+    @login_required
+    def dashboard():
+        status_filter = request.args.get("status", "pending_review")
+        with get_connection(cfg.db_path) as conn:
+            # Buffer days left: approved/downloaded unscheduled videos / 4 per day
+            ready_unscheduled = conn.execute(
+                """
+                SELECT COUNT(*) FROM videos
+                WHERE status IN ('approved', 'downloaded')
+                  AND (scheduled_youtube = 0 OR scheduled_facebook = 0)
+                """
+            ).fetchone()[0]
+            buffer_days = round(ready_unscheduled / float(DAILY_POST_RATE), 1)
+            total_stock = count_unscheduled_stock(conn)
+
+            # Verified unused facts count per niche
+            verified_counts = {}
+            low_fact_warnings = []
+            for niche in VALID_NICHES:
+                cnt = conn.execute(
+                    "SELECT COUNT(*) FROM facts WHERE niche = ? AND status = 'verified'",
+                    (niche,),
+                ).fetchone()[0]
+                verified_counts[niche] = cnt
+                if cnt < LOW_FACT_THRESHOLD:
+                    low_fact_warnings.append(f"{niche.title()} has only {cnt} verified unused facts (target: {LOW_FACT_THRESHOLD}).")
+
+            # Status counts
+            counts_rows = conn.execute(
+                "SELECT status, COUNT(*) as cnt FROM videos GROUP BY status"
+            ).fetchall()
+            status_counts = {r["status"]: r["cnt"] for r in counts_rows}
+
+            # Failed jobs
+            failed_videos = conn.execute(
+                """
+                SELECT v.*, f.title AS fact_title
+                FROM videos v JOIN facts f ON f.id = v.fact_id
+                WHERE v.status = 'failed'
+                ORDER BY v.updated_at DESC
+                """
+            ).fetchall()
+
+            # Filtered videos
+            if status_filter == "all":
+                videos = conn.execute(
+                    """
+                    SELECT v.*, f.title AS fact_title
+                    FROM videos v JOIN facts f ON f.id = v.fact_id
+                    ORDER BY v.id DESC LIMIT 100
+                    """
+                ).fetchall()
+            else:
+                videos = conn.execute(
+                    """
+                    SELECT v.*, f.title AS fact_title
+                    FROM videos v JOIN facts f ON f.id = v.fact_id
+                    WHERE v.status = ?
+                    ORDER BY v.id DESC LIMIT 100
+                    """,
+                    (status_filter,),
+                ).fetchall()
+
+        return render_template(
+            "dashboard.html",
+            buffer_days=buffer_days,
+            ready_unscheduled=ready_unscheduled,
+            total_stock=total_stock,
+            verified_counts=verified_counts,
+            low_fact_warnings=low_fact_warnings,
+            status_counts=status_counts,
+            status_filter=status_filter,
+            failed_videos=failed_videos,
+            videos=videos,
+        )
+
+    @flask_app.post("/batch/run")
+    @owner_required
+    def trigger_batch():
+        with get_connection(cfg.db_path) as conn:
+            res = run_nightly_batch(conn, cfg)
+        flash(f"Batch queued {len(res['created_jobs'])} new job(s), processed {len(res['processed'])}.", "success")
+        return redirect(url_for("dashboard"))
+
+    @flask_app.post("/videos/<int:video_id>/retry")
+    @owner_required
+    def retry_video(video_id: int):
+        with get_connection(cfg.db_path) as conn:
+            row = conn.execute("SELECT current_stage FROM videos WHERE id = ?", (video_id,)).fetchone()
+            if not row:
+                abort(404)
+            stage = row["current_stage"] or "queued"
+            conn.execute(
+                "UPDATE videos SET status = ?, retry_count = 0, error = NULL WHERE id = ?",
+                (stage, video_id),
+            )
+            conn.commit()
+        flash(f"Video #{video_id} reset to '{stage}' for retry.", "success")
+        return redirect(url_for("dashboard"))
+
+    # -----------------------------------------------------------------------
+    # Video Review, Personal Take, Approve/Reject, Schedule
+    # -----------------------------------------------------------------------
+
+    @flask_app.get("/videos/<int:video_id>")
+    @login_required
+    def review_video(video_id: int):
+        with get_connection(cfg.db_path) as conn:
+            video = conn.execute(
+                """
+                SELECT v.*, f.title AS fact_title, f.claim_text, f.source_name, f.source_url,
+                       f.key_numbers, f.named_entities
+                FROM videos v JOIN facts f ON f.id = v.fact_id
+                WHERE v.id = ?
+                """,
+                (video_id,),
+            ).fetchone()
+            if video is None:
+                abort(404)
+
+        script = json.loads(video["script_json"]) if video["script_json"] else {}
+        file_paths = json.loads(video["file_paths"]) if video["file_paths"] else {}
+        has_mp4 = bool(file_paths.get("mp4") and Path(file_paths["mp4"]).exists())
+        return render_template(
+            "review.html",
+            video=video,
+            script=script,
+            has_mp4=has_mp4,
+        )
+
+    @flask_app.get("/media/<int:video_id>")
+    @login_required
+    def serve_video_media(video_id: int):
+        with get_connection(cfg.db_path) as conn:
+            row = conn.execute("SELECT file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
+        if not row:
+            abort(404)
+        file_paths = json.loads(row["file_paths"] or "{}")
+        mp4_str = file_paths.get("mp4")
+        if not mp4_str:
+            abort(404)
+        mp4_path = Path(mp4_str).resolve()
+        if not mp4_path.exists():
+            abort(404)
+        return send_file(mp4_path, mimetype="video/mp4")
+
+    @flask_app.post("/videos/<int:video_id>/take")
+    @login_required
+    def save_personal_take(video_id: int):
+        take_text = request.form.get("personal_take", "").strip()
+        if not take_text:
+            flash("Personal take cannot be empty.", "error")
+            return redirect(url_for("review_video", video_id=video_id))
+
+        with get_connection(cfg.db_path) as conn:
+            res = rerender_with_personal_take(conn, video_id, take_text, cfg)
+        if res.get("error"):
+            flash(f"Re-render error: {res['error']}", "error")
+        else:
+            flash("Personal take saved and video re-rendered!", "success")
+        return redirect(url_for("review_video", video_id=video_id))
+
+    @flask_app.post("/videos/<int:video_id>/approve")
+    @login_required
+    def approve_video_route(video_id: int):
+        with get_connection(cfg.db_path) as conn:
+            approve_video(conn, video_id)
+            conn.commit()
+        flash(f"Video #{video_id} approved!", "success")
+        return redirect(url_for("review_video", video_id=video_id))
+
+    @flask_app.post("/videos/<int:video_id>/reject")
+    @login_required
+    def reject_video_route(video_id: int):
+        reason = request.form.get("reason", "").strip() or "Rejected in review"
+        with get_connection(cfg.db_path) as conn:
+            reject_video(conn, video_id, reason)
+            conn.commit()
+        flash(f"Video #{video_id} rejected; fact returned to verified.", "info")
+        return redirect(url_for("dashboard"))
+
+    @flask_app.post("/videos/<int:video_id>/schedule")
+    @login_required
+    def mark_scheduled_route(video_id: int):
+        yt = 1 if request.form.get("scheduled_youtube") == "1" else 0
+        fb = 1 if request.form.get("scheduled_facebook") == "1" else 0
+        with get_connection(cfg.db_path) as conn:
+            row = conn.execute("SELECT status FROM videos WHERE id = ?", (video_id,)).fetchone()
+            if not row:
+                abort(404)
+            new_status = "scheduled" if (yt and fb) else row["status"]
+            conn.execute(
+                """
+                UPDATE videos
+                SET scheduled_youtube = ?, scheduled_facebook = ?, status = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (yt, fb, new_status, datetime.now(timezone.utc).isoformat(), video_id),
+            )
+            conn.commit()
+        flash("Schedule flags updated.", "success")
+        return redirect(url_for("review_video", video_id=video_id))
+
+    # -----------------------------------------------------------------------
+    # Weekly ZIP + CSV Download
+    # -----------------------------------------------------------------------
+
+    @flask_app.post("/download/weekly")
+    @login_required
+    def download_weekly():
+        with get_connection(cfg.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT v.*, f.source_name, f.source_url
+                FROM videos v JOIN facts f ON f.id = v.fact_id
+                WHERE v.status = 'approved'
+                ORDER BY v.niche, v.id ASC
+                """
+            ).fetchall()
+
+            if not rows:
+                flash("No approved videos ready for download.", "info")
+                return redirect(url_for("dashboard"))
+
+            mem_zip = io.BytesIO()
+            csv_buf = io.StringIO()
+            writer = csv.writer(csv_buf)
+            writer.writerow([
+                "video_id", "niche", "filename", "title", "description", "hashtags", "suggested_date",
+            ])
+
+            start_date = datetime.now(timezone.utc).date() + timedelta(days=1)
+            niche_counters: dict[str, int] = defaultdict(int)
+            downloaded_ids: list[int] = []
+
+            with zipfile.ZipFile(mem_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for row in rows:
+                    file_paths = json.loads(row["file_paths"] or "{}")
+                    mp4_str = file_paths.get("mp4")
+                    mp4_path = Path(mp4_str) if mp4_str else None
+                    filename = f"{row['niche']}_video_{row['id']}.mp4"
+
+                    if mp4_path and mp4_path.exists():
+                        zf.write(mp4_path, arcname=filename)
+
+                    idx = niche_counters[row["niche"]]
+                    niche_counters[row["niche"]] += 1
+                    suggested_date = (start_date + timedelta(days=idx // 2)).isoformat()
+
+                    desc = (row["description"] or "").strip()
+                    credit = f"Source: {row['source_name']} ({row['source_url']})"
+                    if row["source_name"] not in desc:
+                        desc = f"{desc}\n\n{credit}".strip()
+
+                    writer.writerow([
+                        row["id"],
+                        row["niche"],
+                        filename,
+                        row["title"] or "",
+                        desc,
+                        row["hashtags"] or "",
+                        suggested_date,
+                    ])
+                    downloaded_ids.append(row["id"])
+
+                zf.writestr("schedule.csv", csv_buf.getvalue())
+
+            now_iso = datetime.now(timezone.utc).isoformat()
+            for vid_id in downloaded_ids:
+                conn.execute(
+                    "UPDATE videos SET status = 'downloaded', updated_at = ? WHERE id = ?",
+                    (now_iso, vid_id),
+                )
+            conn.commit()
+
+        mem_zip.seek(0)
+        return send_file(
+            mem_zip,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=f"autoshorts_weekly_{datetime.now(timezone.utc).strftime('%Y%m%d')}.zip",
+        )
+
+    # -----------------------------------------------------------------------
+    # Facts Management (Add, CSV Import, 1-Click Auto-Discover, Verify)
+    # -----------------------------------------------------------------------
+
+    @flask_app.get("/facts")
+    @login_required
+    def facts_page():
+        niche_filter = request.args.get("niche", "all")
+        status_filter = request.args.get("status", "all")
+        query = "SELECT * FROM facts WHERE 1=1"
+        params: list[Any] = []
+        if niche_filter in VALID_NICHES:
+            query += " AND niche = ?"
+            params.append(niche_filter)
+        if status_filter != "all":
+            query += " AND status = ?"
+            params.append(status_filter)
+        query += " ORDER BY id DESC LIMIT 150"
+
+        with get_connection(cfg.db_path) as conn:
+            facts = conn.execute(query, params).fetchall()
+
+        return render_template(
+            "facts.html",
+            facts=facts,
+            niche_filter=niche_filter,
+            status_filter=status_filter,
+        )
+
+    @flask_app.post("/facts/add")
+    @owner_required
+    def add_fact_route():
+        niche = request.form.get("niche", "").strip().lower()
+        title = request.form.get("title", "").strip()
+        claim_text = request.form.get("claim_text", "").strip()
+        source_name = request.form.get("source_name", "").strip()
+        source_url = request.form.get("source_url", "").strip()
+        key_numbers_raw = request.form.get("key_numbers", "[]").strip() or "[]"
+        named_entities_raw = request.form.get("named_entities", "[]").strip() or "[]"
+        mark_verified = request.form.get("mark_verified") == "1"
+
+        try:
+            key_numbers = json.loads(key_numbers_raw) if key_numbers_raw.startswith("[") else [
+                x.strip() for x in key_numbers_raw.split(",") if x.strip()
+            ]
+            named_entities = json.loads(named_entities_raw) if named_entities_raw.startswith("[") else [
+                x.strip() for x in named_entities_raw.split(",") if x.strip()
+            ]
+            with get_connection(cfg.db_path) as conn:
+                insert_fact(
+                    conn,
+                    niche=niche,
+                    title=title,
+                    claim_text=claim_text,
+                    key_numbers=key_numbers,
+                    named_entities=named_entities,
+                    source_name=source_name,
+                    source_url=source_url,
+                    status="verified" if mark_verified else "draft",
+                    verified_by=session.get("username") if mark_verified else None,
+                )
+                conn.commit()
+            flash("Fact added!", "success")
+        except Exception as exc:
+            flash(f"Error adding fact: {exc}", "error")
+        return redirect(url_for("facts_page"))
+
+    @flask_app.post("/facts/import")
+    @owner_required
+    def import_csv_route():
+        f = request.files.get("csv_file")
+        if not f or not f.filename:
+            flash("No CSV file selected.", "error")
+            return redirect(url_for("facts_page"))
+
+        tmp_csv = cfg.output_dir / f"import_{secrets.token_hex(6)}.csv"
+        tmp_csv.parent.mkdir(parents=True, exist_ok=True)
+        f.save(tmp_csv)
+        try:
+            with get_connection(cfg.db_path) as conn:
+                res = import_facts_csv(conn, tmp_csv, default_status="draft")
+            flash(f"Imported {res['inserted']} facts ({len(res['errors'])} errors).", "success")
+        except Exception as exc:
+            flash(f"CSV import failed: {exc}", "error")
+        finally:
+            if tmp_csv.exists():
+                tmp_csv.unlink()
+        return redirect(url_for("facts_page"))
+
+    @flask_app.post("/facts/discover")
+    @owner_required
+    def discover_facts_route():
+        niche = request.form.get("niche", "space")
+        if niche == "football":
+            discovered = fetch_football_wiki_facts(per_topic=2)
+        else:
+            discovered = fetch_nasa_apod_facts(count=5) + fetch_space_wiki_facts(per_topic=1)
+
+        with get_connection(cfg.db_path) as conn:
+            res = import_discovered_facts(conn, discovered)
+        flash(f"Discovered {res['inserted']} draft facts ({res['skipped']} duplicates skipped).", "success")
+        return redirect(url_for("facts_page", niche=niche, status="draft"))
+
+    @flask_app.post("/facts/<int:fact_id>/verify")
+    @owner_required
+    def verify_fact_route(fact_id: int):
+        now = datetime.now(timezone.utc).isoformat()
+        with get_connection(cfg.db_path) as conn:
+            conn.execute(
+                "UPDATE facts SET status = 'verified', verified_by = ?, verified_at = ? WHERE id = ?",
+                (session.get("username"), now, fact_id),
+            )
+            conn.commit()
+        flash(f"Fact #{fact_id} verified.", "success")
+        return redirect(request.referrer or url_for("facts_page"))
+
+    @flask_app.post("/facts/<int:fact_id>/reject")
+    @owner_required
+    def reject_fact_route(fact_id: int):
+        with get_connection(cfg.db_path) as conn:
+            conn.execute("UPDATE facts SET status = 'rejected' WHERE id = ?", (fact_id,))
+            conn.commit()
+        flash(f"Fact #{fact_id} rejected.", "info")
+        return redirect(request.referrer or url_for("facts_page"))
+
+    # -----------------------------------------------------------------------
+    # Analytics (Phase 8)
+    # -----------------------------------------------------------------------
+
+    @flask_app.get("/analytics")
+    @login_required
+    def analytics_page():
+        with get_connection(cfg.db_path) as conn:
+            comparison = get_analytics_comparison(conn)
+        return render_template("analytics.html", comparison=comparison)
+
+    @flask_app.post("/analytics/add")
+    @owner_required
+    def add_analytics_route():
+        try:
+            video_id = int(request.form["video_id"])
+            platform = request.form["platform"]
+            views = int(request.form["views"])
+            avg_pct_viewed = float(request.form["avg_pct_viewed"])
+            with get_connection(cfg.db_path) as conn:
+                upsert_analytics(
+                    conn,
+                    video_id=video_id,
+                    platform=platform,
+                    views=views,
+                    avg_pct_viewed=avg_pct_viewed,
+                )
+                conn.commit()
+            flash("Analytics metric saved!", "success")
+        except (KeyError, ValueError) as exc:
+            flash(f"Error saving metric: {exc}", "error")
+        return redirect(url_for("analytics_page"))
+
+    @flask_app.post("/analytics/import-csv")
+    @owner_required
+    def import_analytics_csv_route():
+        f = request.files.get("csv_file")
+        if not f or not f.filename:
+            flash("No CSV file selected.", "error")
+            return redirect(url_for("analytics_page"))
+        try:
+            stream = io.StringIO(f.stream.read().decode("utf-8-sig"))
+            reader = csv.DictReader(stream)
+            count = 0
+            with get_connection(cfg.db_path) as conn:
+                for row in reader:
+                    upsert_analytics(
+                        conn,
+                        video_id=int(row["video_id"]),
+                        platform=row["platform"].strip().lower(),
+                        views=int(row["views"]),
+                        avg_pct_viewed=float(row["avg_pct_viewed"]),
+                    )
+                    count += 1
+                conn.commit()
+            flash(f"Imported {count} analytics rows.", "success")
+        except Exception as exc:
+            flash(f"CSV import failed: {exc}", "error")
+        return redirect(url_for("analytics_page"))
+
+    return flask_app
+
+
+if __name__ == "__main__":
+    app = create_app()
+    app.run(host="0.0.0.0", port=5000)
