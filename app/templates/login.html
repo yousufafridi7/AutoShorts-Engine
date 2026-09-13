@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}LOGIN // AUTOSHORT ENGINE{% endblock %}
+{% block content %}
+<div style="max-width:440px; margin:48px auto;">
+  <div style="margin-bottom:18px;">
+    <span style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:var(--primary); letter-spacing:2px;">RESTRICTED ACCESS // TERMINAL 01</span>
+    <h1 style="font-family:var(--font-poster); font-size:56px; line-height:0.9; text-transform:uppercase; margin-top:6px;">AUTOSHORT <span style="color:var(--primary);">ENGINE</span></h1>
+  </div>
+  <div class="card">
+    {% if error %}
+      <div class="flash error">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('login') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Operator Username
+        <input type="text" name="username" required autofocus>
+      </label>
+      <label>Password
+        <input type="password" name="password" required>
+      </label>
+      <button type="submit" class="btn btn-gold" style="width:100%; padding:13px;">AUTHENTICATE &rarr;</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
