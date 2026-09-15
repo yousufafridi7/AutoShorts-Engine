@@ -1,0 +1,4 @@
+# Replace {$DOMAIN_NAME} in .env when deploying on Oracle Cloud
+{$DOMAIN_NAME:localhost} {
+    reverse_proxy web:5000
+}
