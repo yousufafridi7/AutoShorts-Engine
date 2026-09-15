@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}REVIEW #{{ video.id }} // AUTOSHORT ENGINE{% endblock %}
+{% block content %}
+<p style="margin-bottom:16px;"><a href="{{ url_for('dashboard') }}">&larr; BACK TO DASHBOARD</a></p>
+
+<div style="display:grid; grid-template-columns: 380px 1fr; gap:24px; align-items:start;">
+  <div class="card">
+    <h3 style="font-size:22px; margin-bottom:12px;">PREVIEW // #{{ video.id }}</h3>
+    {% if has_mp4 %}
+      <video controls style="width:100%; border:2px solid var(--charcoal); background:#000;" src="{{ url_for('serve_video_media', video_id=video.id) }}"></video>
+    {% else %}
+      <p style="font-family:var(--font-mono); font-size:12px; color:var(--muted);">NOT RENDERED YET [{{ video.status }}]</p>
+    {% endif %}
+
+    <hr style="border:none; border-top:2px solid var(--charcoal); margin:18px 0;">
+    <form method="post" action="{{ url_for('mark_scheduled_route', video_id=video.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" name="scheduled_youtube" value="1" style="width:auto;" {% if video.scheduled_youtube %}checked{% endif %}>
+        SCHEDULED ON YOUTUBE SHORTS
+      </label>
+      <label style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" name="scheduled_facebook" value="1" style="width:auto;" {% if video.scheduled_facebook %}checked{% endif %}>
+        SCHEDULED ON FACEBOOK REELS
+      </label>
+      <button type="submit" class="btn btn-muted" style="width:100%;">SAVE SCHEDULE FLAGS</button>
+    </form>
+  </div>
+
+  <div>
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <span class="badge">{{ video.niche }} &bull; {{ video.status }}</span>
+        <span style="font-family:var(--font-mono); font-size:12px; color:var(--muted);">{{ video.story_format }} / {{ video.lead_layout }}</span>
+      </div>
+      <h2 style="font-size:32px; margin-bottom:8px;">{{ video.title or video.fact_title }}</h2>
+      <p style="color:var(--muted); margin-bottom:8px;">{{ video.description }}</p>
+      <p style="font-family:var(--font-mono); font-size:12px; color:var(--primary);">{{ video.hashtags }}</p>
+
+      <div style="background:var(--bg); padding:14px; border:2px solid var(--charcoal); margin-top:14px;">
+        <div style="font-family:var(--font-mono); font-size:11px; font-weight:700; margin-bottom:4px;">VERIFIED FACT RECORD</div>
+        <div>{{ video.claim_text }}</div>
+        <div style="font-family:var(--font-mono); font-size:11px; margin-top:6px;">SOURCE: <a href="{{ video.source_url }}" target="_blank" rel="noopener">{{ video.source_name }}</a></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:20px; margin-bottom:10px;">SCRIPT SCENES</h3>
+      {% if script %}
+        <p style="margin-bottom:12px;"><strong>HOOK:</strong> {{ script.get('hook', '') }}</p>
+        {% for sc in script.get('scenes', []) %}
+          <div style="padding:10px 14px; border-left:4px solid var(--primary); margin-bottom:10px; background:var(--bg);">
+            <div style="font-family:var(--font-mono); font-size:11px; font-weight:700; color:var(--primary);">{{ sc.layout }} {% if sc.is_personal_take %}[PERSONAL TAKE]{% endif %}</div>
+            <div>{{ sc.narration }}</div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p style="font-family:var(--font-mono); font-size:12px; color:var(--muted);">NO SCRIPT GENERATED YET.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:20px; margin-bottom:10px;">PERSONAL TAKE (OPTIONAL)</h3>
+      <form method="post" action="{{ url_for('save_personal_take', video_id=video.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>ADD SPOKEN CLOSING TAKE (RE-RENDERS VIDEO):
+          <textarea name="personal_take" rows="2" placeholder="e.g. Honestly, that scale is hard to even picture.">{{ video.personal_take or '' }}</textarea>
+        </label>
+        <button type="submit" class="btn">SAVE TAKE &amp; RE-RENDER</button>
+      </form>
+    </div>
+
+    <div class="card" style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
+      <form method="post" action="{{ url_for('approve_video_route', video_id=video.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-green">APPROVE VIDEO</button>
+      </form>
+
+      <form method="post" action="{{ url_for('reject_video_route', video_id=video.id) }}" style="flex:1; display:flex; gap:10px; align-items:flex-end;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label style="flex:1; margin:0;">REJECTION REASON
+          <input type="text" name="reason" placeholder="Reason (fact returns to verified)" required>
+        </label>
+        <button type="submit" class="btn btn-red">REJECT</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
