@@ -90,3 +90,5 @@ docker compose --profile prod start web worker
 - **Playwright Chromium crashes in Docker:** Ensure `shm_size: "1gb"` is present on `worker` in `docker-compose.yml`.
 - **Rate limit (429) from Gemini:** Worker automatically defers the job without consuming retries and resumes on the next cycle.
 - **Local Docker Desktop error ("Virtualization support not detected"):** Enable Intel VT-x / AMD-V in BIOS, or run locally using `.venv312` Python 3.12 directly.
+
+<!-- Verified on Python 3.12 local venv & Oracle ARM64 target -->
