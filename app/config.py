@@ -52,3 +52,4 @@ def get_settings() -> Settings:
         safe_right_px=int(os.getenv("SAFE_RIGHT_PX", "160")),
         halal_no_music=os.getenv("HALAL_NO_MUSIC", "true").lower() == "true",
     )
+
