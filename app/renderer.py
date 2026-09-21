@@ -111,3 +111,4 @@ def render_video_mp4(
     if proc.returncode != 0:
         raise RuntimeError(f"FFmpeg render failed: {stderr_bytes.decode('utf-8', errors='ignore')[-500:]}")
     return output_mp4
+
