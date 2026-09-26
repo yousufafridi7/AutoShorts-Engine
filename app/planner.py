@@ -129,7 +129,7 @@ class ScriptScene(BaseModel):
 
 class ScriptJSON(BaseModel):
     hook: str = Field(description="Opening hook narration (8-15 words, attention-grabbing)")
-    scenes: list[ScriptScene] = Field(description="2-4 scenes, each with layout, narration, and parameters")
+    scenes: list[ScriptScene] = Field(description="3-5 scenes, each with layout, narration, and parameters")
     title: str = Field(description="YouTube Shorts title (max 80 chars)")
     description: str = Field(description="YouTube description with source credit (max 300 chars)")
     hashtags: list[str] = Field(description="3-5 relevant hashtags without # prefix")
@@ -284,9 +284,9 @@ RULES:
 2. Every number and proper noun in narration and on-screen text MUST exist in the fact record.
 3. The lead/primary layout MUST be "{lead_layout}".
 4. Available layouts for scenes: {json.dumps(available_layouts)}
-5. Target total narration: 25-40 seconds when spoken at normal pace (~2.8 words/sec).
-6. Hook: 8-15 words, grabs attention immediately.
-7. Each scene needs: layout ID, narration text (25-60 words), layout parameters, and optional sound events.
+5. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
+6. Hook: 8-16 words, grabs attention immediately.
+7. Each scene needs: layout ID, narration text (30-55 words), layout parameters, and optional sound events.
 8. Layout parameters vary by layout:
    - kinetic_headline: kicker (short label), headline (main text), subtext (optional detail)
    - scale_bar_counter: label, target_value (number), unit, subtext, fill_percent (0-100)
