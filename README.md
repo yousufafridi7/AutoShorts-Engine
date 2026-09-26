@@ -92,3 +92,4 @@ docker compose --profile prod start web worker
 - **Local Docker Desktop error ("Virtualization support not detected"):** Enable Intel VT-x / AMD-V in BIOS, or run locally using `.venv312` Python 3.12 directly.
 
 <!-- Verified on Python 3.12 local venv & Oracle ARM64 target -->
+<!-- Split Cloud Mode: Render web + GitHub Actions renderer -->
