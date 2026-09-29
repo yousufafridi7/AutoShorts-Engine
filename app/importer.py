@@ -91,3 +91,4 @@ def import_facts_csv(
 
     conn.commit()
     return {"inserted": inserted, "errors": errors}
+
