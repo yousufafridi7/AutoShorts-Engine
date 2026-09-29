@@ -267,3 +267,4 @@ def import_discovered_facts(
 
     conn.commit()
     return {"inserted": inserted, "skipped": skipped, "errors": errors}
+
