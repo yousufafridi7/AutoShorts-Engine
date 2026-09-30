@@ -259,3 +259,4 @@ def test_full_dashboard_flow_take_approve_and_weekly_zip(tmp_path: Path):
         assert final_row["scheduled_youtube"] == 1
         assert final_row["scheduled_facebook"] == 1
         assert final_row["scheduled_tiktok"] == 1
+
