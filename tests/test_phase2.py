@@ -66,3 +66,4 @@ def test_kokoro_synthesize_script_multi_chunk_sync(tmp_path: Path):
         assert curr["start"] >= prev["start"] - 0.01
         assert curr["end"] >= curr["start"]
     assert words[-1]["end"] > segs[2]["start"]
+
