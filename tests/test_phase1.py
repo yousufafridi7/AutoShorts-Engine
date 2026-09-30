@@ -104,3 +104,4 @@ def test_health_endpoint(tmp_path: Path, monkeypatch):
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.get_json() == {"status": "ok", "facts": 0, "videos": 0}
+
