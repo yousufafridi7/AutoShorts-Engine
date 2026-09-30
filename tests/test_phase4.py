@@ -233,3 +233,4 @@ def test_pick_format_layout_basic(db_conn: sqlite3.Connection):
     assert story_format in STORY_FORMATS
     assert lead_layout in LAYOUT_DECLARATIONS
     assert "space" in LAYOUT_DECLARATIONS[lead_layout]["niches"]
+
