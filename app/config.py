@@ -53,3 +53,4 @@ def get_settings() -> Settings:
         halal_no_music=os.getenv("HALAL_NO_MUSIC", "true").lower() == "true",
     )
 
+
