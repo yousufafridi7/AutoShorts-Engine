@@ -137,3 +137,4 @@ def test_full_phase3_render_and_ffprobe_specs(tmp_path: Path):
         assert "30 fps" in res.stderr
         assert "aac" in res.stderr
         assert "48000 Hz, stereo" in res.stderr
+
