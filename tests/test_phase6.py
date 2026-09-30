@@ -114,3 +114,4 @@ def test_variety_coverage_over_120_videos_per_niche(tmp_path: Path):
             for start in range(len(used_pairs) - 59):
                 win = used_pairs[start:start + 60]
                 assert len(set(win)) == 60
+
