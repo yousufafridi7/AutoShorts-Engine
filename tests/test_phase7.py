@@ -51,3 +51,4 @@ def test_deployment_files_present_and_configured():
     assert "reverse_proxy web:5000" in caddy
     assert "rclone" in backup_sh
     assert "80" in readme and "443" in readme
+
