@@ -236,3 +236,4 @@ def test_analytics_csv_import(flask_client, db_path: Path):
             (v2,),
         ).fetchone()
         assert row2["views"] == 1200
+
