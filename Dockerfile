@@ -27,3 +27,4 @@ COPY . .
 RUN mkdir -p /app/data /app/output /app/assets
 
 CMD ["sh", "-c", "gunicorn 'app.web:create_app()' --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 4 --timeout 120"]
+
