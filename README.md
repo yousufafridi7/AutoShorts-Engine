@@ -93,3 +93,4 @@ docker compose --profile prod start web worker
 
 <!-- Verified on Python 3.12 local venv & Oracle ARM64 target -->
 <!-- Split Cloud Mode: Render web + GitHub Actions renderer -->
+<!-- Target short duration: 40-80 seconds -->
