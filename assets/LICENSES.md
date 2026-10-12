@@ -9,3 +9,4 @@ Every external asset (fonts, images, diagrams, sound effects) used in AutoShorts
 <!-- All generated assets audited for copyright & Halal compliance -->
 <!-- TikTok 1-click upload helper uses official Studio link only -->
 <!-- Verified Oct 2026 -->
+<!-- Audited Oct 12, 2026 -->
