@@ -353,3 +353,4 @@ def get_analytics_comparison(conn: sqlite3.Connection) -> dict[str, list[dict[st
     ]
     return {"by_format": by_format, "by_layout": by_layout}
 
+
