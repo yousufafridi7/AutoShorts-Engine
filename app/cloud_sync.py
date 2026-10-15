@@ -154,3 +154,4 @@ def trigger_github_render_workflow() -> tuple[bool, str]:
         return True, "GitHub Actions render workflow triggered! Videos will appear in ~3-5 minutes."
     return False, f"GitHub dispatch failed ({r.status_code}): {r.text[:200]}"
 
+
