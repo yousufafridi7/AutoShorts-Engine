@@ -78,3 +78,4 @@
 1. **Visual Repetitiveness:** Mitigated by building 6–8 distinct parameterized scene templates per niche + dynamic color palettes + varied camera transitions.
 2. **Audio Dryness Without Music:** Mitigated by layered ambience beds + micro-SFX on every visual state change.
 3. **Render Speed on CPU:** Keep resolution `1080x1920 @ 30fps` (sufficient for Shorts/Reels, 2× faster than 60fps) and reuse a single browser instance across all frames.
+
