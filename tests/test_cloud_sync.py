@@ -27,3 +27,4 @@ def test_trigger_github_render_workflow(monkeypatch):
     assert "nightly-render.yml/dispatches" in post_mock.call_args[0][0]
 
 
+
