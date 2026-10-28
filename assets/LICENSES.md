@@ -11,3 +11,4 @@ Every external asset (fonts, images, diagrams, sound effects) used in AutoShorts
 <!-- Verified Oct 2026 -->
 <!-- Audited Oct 12, 2026 -->
 
+
