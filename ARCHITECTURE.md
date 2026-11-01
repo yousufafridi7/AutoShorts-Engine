@@ -80,3 +80,4 @@
 3. **Render Speed on CPU:** Keep resolution `1080x1920 @ 30fps` (sufficient for Shorts/Reels, 2× faster than 60fps) and reuse a single browser instance across all frames.
 
 
+
