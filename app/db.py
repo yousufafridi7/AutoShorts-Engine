@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-VALID_NICHES = ("space", "football")
+from app.channels import ALL_NICHES
+
+VALID_NICHES = ALL_NICHES
+_NICHE_CHECK_SQL = ", ".join(f"'{n}'" for n in VALID_NICHES)
 FACT_STATUSES = ("draft", "verified", "reserved", "used", "rejected")
 VIDEO_STATUSES = (
     "queued",
@@ -27,7 +30,7 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS facts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    niche TEXT NOT NULL CHECK (niche IN ('space', 'football')),
+    niche TEXT NOT NULL CHECK (niche IN ('space', 'football', 'dark_anime', 'geopolitics_jh', 'sarcastic_cartoon', 'internet_drama')),
     title TEXT NOT NULL,
     claim_text TEXT NOT NULL,
     key_numbers TEXT NOT NULL DEFAULT '[]',
@@ -43,7 +46,7 @@ CREATE TABLE IF NOT EXISTS facts (
 CREATE TABLE IF NOT EXISTS videos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     fact_id INTEGER NOT NULL REFERENCES facts(id),
-    niche TEXT NOT NULL CHECK (niche IN ('space', 'football')),
+    niche TEXT NOT NULL CHECK (niche IN ('space', 'football', 'dark_anime', 'geopolitics_jh', 'sarcastic_cartoon', 'internet_drama')),
     story_format TEXT,
     lead_layout TEXT,
     script_json TEXT,
@@ -105,6 +108,97 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_niche_check_constraints(conn: sqlite3.Connection) -> None:
+    """Safely migrate legacy 2-niche SQLite DBs to support all 6 English channels."""
+    facts_ddl_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='facts'"
+    ).fetchone()
+    videos_ddl_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='videos'"
+    ).fetchone()
+    needs_facts = bool(facts_ddl_row and "'dark_anime'" not in (facts_ddl_row["sql"] or ""))
+    needs_videos = bool(videos_ddl_row and "'dark_anime'" not in (videos_ddl_row["sql"] or ""))
+    if not needs_facts and not needs_videos:
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF;")
+    try:
+        conn.execute("BEGIN TRANSACTION;")
+        if needs_facts:
+            conn.execute(f"""
+                CREATE TABLE facts_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    niche TEXT NOT NULL CHECK (niche IN ({_NICHE_CHECK_SQL})),
+                    title TEXT NOT NULL,
+                    claim_text TEXT NOT NULL,
+                    key_numbers TEXT NOT NULL DEFAULT '[]',
+                    named_entities TEXT NOT NULL DEFAULT '[]',
+                    source_name TEXT NOT NULL,
+                    source_url TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'verified', 'reserved', 'used', 'rejected')),
+                    verified_by TEXT,
+                    verified_at TEXT,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            old_cols = [r["name"] for r in conn.execute("PRAGMA table_info(facts)").fetchall()]
+            col_list = ", ".join(old_cols)
+            conn.execute(f"INSERT INTO facts_new ({col_list}) SELECT {col_list} FROM facts")
+            conn.execute("DROP TABLE facts")
+            conn.execute("ALTER TABLE facts_new RENAME TO facts")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_facts_niche_status ON facts(niche, status)")
+
+        if needs_videos:
+            conn.execute(f"""
+                CREATE TABLE videos_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fact_id INTEGER NOT NULL REFERENCES facts(id),
+                    niche TEXT NOT NULL CHECK (niche IN ({_NICHE_CHECK_SQL})),
+                    story_format TEXT,
+                    lead_layout TEXT,
+                    script_json TEXT,
+                    personal_take TEXT,
+                    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN (
+                        'queued', 'scripted', 'voiced', 'rendered', 'pending_review',
+                        'approved', 'downloaded', 'scheduled', 'failed', 'rejected'
+                    )),
+                    current_stage TEXT NOT NULL DEFAULT 'queued',
+                    error TEXT,
+                    retry_count INTEGER NOT NULL DEFAULT 0,
+                    file_paths TEXT NOT NULL DEFAULT '{{}}',
+                    title TEXT,
+                    description TEXT,
+                    hashtags TEXT,
+                    rejection_reason TEXT,
+                    feedback_note TEXT,
+                    scheduled_youtube INTEGER NOT NULL DEFAULT 0,
+                    scheduled_facebook INTEGER NOT NULL DEFAULT 0,
+                    scheduled_tiktok INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+            new_cols = {r["name"] for r in conn.execute("PRAGMA table_info(videos_new)").fetchall()}
+            old_cols = [
+                r["name"]
+                for r in conn.execute("PRAGMA table_info(videos)").fetchall()
+                if r["name"] in new_cols
+            ]
+            col_list = ", ".join(old_cols)
+            conn.execute(f"INSERT INTO videos_new ({col_list}) SELECT {col_list} FROM videos")
+            conn.execute("DROP TABLE videos")
+            conn.execute("ALTER TABLE videos_new RENAME TO videos")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_videos_status ON videos(status)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_videos_niche_created ON videos(niche, created_at)")
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+
 def init_db(db_path: Path) -> None:
     """Create tables and indexes if they do not exist, and run safe migrations."""
     with get_connection(db_path) as conn:
@@ -114,6 +208,7 @@ def init_db(db_path: Path) -> None:
             conn.execute("ALTER TABLE videos ADD COLUMN scheduled_tiktok INTEGER NOT NULL DEFAULT 0")
         if "feedback_note" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN feedback_note TEXT")
+        _migrate_niche_check_constraints(conn)
         conn.commit()
 
 
