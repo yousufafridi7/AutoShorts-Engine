@@ -34,12 +34,16 @@ def get_pipeline(lang_code: str = "a"):
 def resolve_voice(pipeline, preset: str = "am_michael"):
     """
     Resolve voice preset to either a voice name or blended tensor.
-    Default is pure 'am_michael'.
+    Default is pure 'am_michael'. Supports locked 'verlo_deep' blend.
     """
     if preset == "michael_lewis_blend":
         v1 = pipeline.load_voice("am_michael")
         v2 = pipeline.load_voice("bm_lewis")
         return 0.7 * v1 + 0.3 * v2
+    if preset in ("verlo_deep", "VERLO_Voice_B_Deeper_Kokoro"):
+        v1 = pipeline.load_voice("am_michael")
+        v2 = pipeline.load_voice("bm_george")
+        return 0.50 * v1 + 0.50 * v2
     return preset
 
 

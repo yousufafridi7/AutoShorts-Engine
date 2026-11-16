@@ -26,6 +26,27 @@ def generate_halal_assets(work_dir: Path, niche: str, duration: float) -> dict[s
             f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_st:.2f}:d=0.4"
         )
         noise_color = "pink"
+    elif niche == "dark_anime":
+        # Soft night rain / wind (100% non-musical filtered pink noise)
+        amb_af = (
+            f"highpass=f=420,lowpass=f=3200,tremolo=f=0.18:d=0.25,"
+            f"afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.2f}:d=0.5"
+        )
+        noise_color = "pink"
+    elif niche == "geopolitics_jh":
+        # Warm low archival room tone
+        amb_af = (
+            f"lowpass=f=320,highpass=f=60,tremolo=f=0.12:d=0.18,"
+            f"afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.2f}:d=0.5"
+        )
+        noise_color = "brown"
+    elif niche in ("sarcastic_cartoon", "internet_drama"):
+        # Subtle dry studio room tone (clean voice-forward broadcast)
+        amb_af = (
+            f"lowpass=f=280,highpass=f=70,volume=0.5,"
+            f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_st:.2f}:d=0.4"
+        )
+        noise_color = "brown"
     else:
         # Deep cosmic wind / air rumble
         amb_af = (
@@ -132,7 +153,14 @@ def mix_halal_soundtrack(
         "-i", str(assets["whoosh"]),    # 3: whoosh
     ]
 
-    amb_vol = "-15dB" if niche == "football" else "-20dB"
+    amb_vol_map = {
+        "football": "-15dB",
+        "dark_anime": "-21dB",
+        "geopolitics_jh": "-23dB",
+        "sarcastic_cartoon": "-28dB",
+        "internet_drama": "-26dB",
+    }
+    amb_vol = amb_vol_map.get(niche, "-20dB")
     filters = [
         "[0]aformat=sample_rates=48000:channel_layouts=stereo,volume=0dB[v]",
         f"[1]aformat=sample_rates=48000:channel_layouts=stereo,volume={amb_vol}[amb]",
