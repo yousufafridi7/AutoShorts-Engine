@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from app.channels import get_style_preset
 from app.config import Settings, get_settings
 from app.db import (
     VALID_NICHES,
@@ -132,6 +133,12 @@ def _build_render_payload(
             data_uri = fetch_player_image_data_uri(str(params["name"]))
             if data_uri:
                 params["image_data_uri"] = data_uri
+        elif layout_id == "anime_keyframe_25d" and not params.get("image_data_uri"):
+            from app.media_gen import generate_anime_keyframe_uri
+
+            params["image_data_uri"] = generate_anime_keyframe_uri(
+                str(params.get("headline") or sc.get("narration") or "dark anime scene")
+            )
 
         params["scene_3d"] = _pick_3d_scene(
             niche,
@@ -147,8 +154,14 @@ def _build_render_payload(
             "params": params,
         })
 
+    try:
+        style_preset = get_style_preset(niche)
+    except KeyError:
+        style_preset = "football_3d" if niche == "football" else "space_3d"
+
     return {
         "niche": niche,
+        "style_preset": style_preset,
         "duration": float(voice_result["duration_sec"]),
         "scenes": render_scenes,
         "words": voice_result["words"],

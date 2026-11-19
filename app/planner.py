@@ -29,12 +29,20 @@ STORY_FORMATS = [
 ]
 
 # Each layout declares which data fields it NEEDS from a fact record
+ALL_6_NICHES = [
+    "space",
+    "football",
+    "dark_anime",
+    "geopolitics_jh",
+    "sarcastic_cartoon",
+    "internet_drama",
+]
 LAYOUT_DECLARATIONS = {
     # Shared layouts
-    "kinetic_headline": {"needs": [], "niches": ["space", "football"]},
-    "ranked_list": {"needs": ["key_numbers"], "niches": ["space", "football"]},
-    "vs_split": {"needs": ["named_entities"], "niches": ["space", "football"]},
-    "image_parallax": {"needs": [], "niches": ["space", "football"]},
+    "kinetic_headline": {"needs": [], "niches": ALL_6_NICHES},
+    "ranked_list": {"needs": ["key_numbers"], "niches": ALL_6_NICHES},
+    "vs_split": {"needs": ["named_entities"], "niches": ALL_6_NICHES},
+    "image_parallax": {"needs": [], "niches": ALL_6_NICHES},
     # Space-only layouts
     "planet_reveal": {"needs": ["named_entities"], "niches": ["space"]},
     "scale_bar_counter": {"needs": ["key_numbers"], "niches": ["space"]},
@@ -47,16 +55,26 @@ LAYOUT_DECLARATIONS = {
     "score_timeline": {"needs": ["key_numbers"], "niches": ["football"]},
 }
 
+# Signature layouts for the 4 expanded English channels (kept separate so LAYOUT_DECLARATIONS stays 12 core)
+MULTICHANNEL_EXTRA_LAYOUTS = {
+    "anime_keyframe_25d": {"needs": [], "niches": ["dark_anime"]},
+    "geo_map_highlight": {"needs": [], "niches": ["geopolitics_jh"]},
+    "cartoon_panel": {"needs": [], "niches": ["sarcastic_cartoon"]},
+    "creator_card_crash": {"needs": [], "niches": ["internet_drama"]},
+}
+
+ALL_LAYOUT_DECLARATIONS = {**LAYOUT_DECLARATIONS, **MULTICHANNEL_EXTRA_LAYOUTS}
+
 # Format ↔ preferred layouts affinity (which layouts work best with which formats)
 FORMAT_LAYOUT_AFFINITY = {
-    "myth_vs_fact": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow"],
-    "countdown": ["ranked_list", "scale_bar_counter", "score_timeline", "timeline_warp"],
-    "what_if": ["kinetic_headline", "planet_reveal", "scale_bar_counter", "tactical_pitch_arrow"],
-    "head_to_head": ["vs_split", "player_stat_card", "scale_bar_counter"],
-    "mystery_reveal": ["kinetic_headline", "planet_reveal", "image_parallax", "trophy_spotlight"],
-    "timeline": ["timeline_warp", "score_timeline", "ranked_list"],
-    "deep_dive": ["scale_bar_counter", "image_parallax", "kinetic_headline", "player_stat_card", "tactical_pitch_arrow"],
-    "common_mistake": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow"],
+    "myth_vs_fact": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow", "geo_map_highlight", "cartoon_panel"],
+    "countdown": ["ranked_list", "scale_bar_counter", "score_timeline", "timeline_warp", "anime_keyframe_25d"],
+    "what_if": ["kinetic_headline", "planet_reveal", "scale_bar_counter", "tactical_pitch_arrow", "anime_keyframe_25d", "geo_map_highlight"],
+    "head_to_head": ["vs_split", "player_stat_card", "scale_bar_counter", "creator_card_crash"],
+    "mystery_reveal": ["kinetic_headline", "planet_reveal", "image_parallax", "trophy_spotlight", "anime_keyframe_25d", "creator_card_crash"],
+    "timeline": ["timeline_warp", "score_timeline", "ranked_list", "geo_map_highlight"],
+    "deep_dive": ["scale_bar_counter", "image_parallax", "kinetic_headline", "player_stat_card", "tactical_pitch_arrow", "geo_map_highlight", "creator_card_crash"],
+    "common_mistake": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow", "cartoon_panel"],
 }
 
 # ---------------------------------------------------------------------------
@@ -239,7 +257,7 @@ def _get_last_format(conn: sqlite3.Connection, niche: str) -> str | None:
 
 def _layout_fits_fact(layout_id: str, fact: dict[str, Any]) -> bool:
     """Check if a layout's data requirements are met by the fact record."""
-    decl = LAYOUT_DECLARATIONS.get(layout_id)
+    decl = ALL_LAYOUT_DECLARATIONS.get(layout_id)
     if not decl:
         return False
     for need in decl["needs"]:
@@ -281,7 +299,7 @@ def pick_format_layout(
     candidates: list[tuple[int, str, str]] = []
     for fmt in STORY_FORMATS:
         affinities = set(FORMAT_LAYOUT_AFFINITY.get(fmt, []))
-        for layout_id, decl in LAYOUT_DECLARATIONS.items():
+        for layout_id, decl in ALL_LAYOUT_DECLARATIONS.items():
             if niche not in decl["niches"]:
                 continue
             if not _layout_fits_fact(layout_id, fact):
@@ -406,7 +424,7 @@ def _build_writer_prompt(
         named_entities = json.loads(named_entities)
 
     available_layouts = [
-        lid for lid, decl in LAYOUT_DECLARATIONS.items()
+        lid for lid, decl in ALL_LAYOUT_DECLARATIONS.items()
         if niche in decl["niches"]
     ]
     hook_instruction = (
@@ -462,6 +480,10 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
    - solar_orbit_swallow: body_name, comparison_text, scale_factor
    - timeline_warp: events (list of {{year, event}})
    - image_parallax: headline, subtext
+   - anime_keyframe_25d: kicker, headline, subtext
+   - geo_map_highlight: kicker, headline, subtext
+   - cartoon_panel: headline (deadpan sarcastic punchline), subtext
+   - creator_card_crash: kicker, headline (quoted line), subtext
 9. Title: max 80 chars, engaging for Shorts.
 10. Description: include "Source: {fact['source_name']}" credit, max 300 chars.
 11. 3-5 hashtags relevant to the topic (without # prefix).

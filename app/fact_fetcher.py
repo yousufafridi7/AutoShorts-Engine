@@ -246,16 +246,35 @@ def generate_viral_ideas(niche: str, count: int = 6) -> list[dict[str, Any]]:
     if not keys:
         return []
 
-    niche_guide = (
-        "SPACE & COSMOS: Focus on generational 'What-If' scenarios, absurd cosmic scale comparisons, "
-        "mind-bending astrophysics theories (time dilation, rogue planets, black hole spaghettification, "
-        "heat death, cosmic voids), and paradoxical space facts. Ground every idea in real astrophysics numbers."
-        if niche == "space"
-        else
-        "FOOTBALL HISTORY & STORIES: Focus on generational 'What-If' scenarios, absurd statistical comparisons, "
-        "rule-changing moments (e.g. back-pass rule, 1966 cards, goal-line tech), and unbelievable historical "
-        "World Cup / Champions League stories. Use ONLY real historical facts (no live/2026 stats, no club crests)."
-    )
+    niche_guides = {
+        "space": (
+            "SPACE & COSMOS: Focus on generational 'What-If' scenarios, absurd cosmic scale comparisons, "
+            "mind-bending astrophysics theories (time dilation, rogue planets, black hole spaghettification, "
+            "heat death, cosmic voids), and paradoxical space facts. Ground every idea in real astrophysics numbers."
+        ),
+        "football": (
+            "FOOTBALL HISTORY & STORIES: Focus on generational 'What-If' scenarios, absurd statistical comparisons, "
+            "rule-changing moments (e.g. back-pass rule, 1966 cards, goal-line tech), and unbelievable historical "
+            "World Cup / Champions League stories. Use ONLY real historical facts (no live/2026 stats, no club crests)."
+        ),
+        "dark_anime": (
+            "DARK ANIME & MANGA LORE: Focus on grim behind-the-scenes studio production truths, banned episodes, "
+            "psychological twists, and real historical events that inspired dark manga/anime worlds."
+        ),
+        "geopolitics_jh": (
+            "GEOPOLITICS & ECONOMICS (JOHNNY HARRIS STYLE): Focus on strange borders, chokepoints, maritime straits, "
+            "treaties, and economic decisions that reshaped real maps. Ground every claim in verifiable history."
+        ),
+        "sarcastic_cartoon": (
+            "SARCASTIC CARTOON STORYTIME: Focus on absurd real-life historical blunders, ironic corporate fails, "
+            "and bizarre everyday logic gaps told with sharp, deadpan sarcasm while staying factual."
+        ),
+        "internet_drama": (
+            "INTERNET & CREATOR DOWNFALLS (SUNNYV2 STYLE): Focus on documented rises and falls of internet platforms, "
+            "viral hoaxes, creator controversies, and gaming/tech scandals backed by public record."
+        ),
+    }
+    niche_guide = niche_guides.get(niche, niche_guides["space"])
 
     prompt = f"""Generate {count} TOP-NOTCH viral YouTube Shorts / Reels video ideas for a {niche} channel.
 {niche_guide}
