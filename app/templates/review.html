@@ -89,6 +89,11 @@
           <button type="submit" class="btn btn-green" style="padding:14px 26px; font-size:13px;">&#10003; APPROVE TO AYAN'S BATCH</button>
         </form>
 
+        <form method="post" action="{{ url_for('auto_schedule_video_route', video_id=video.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-gold" style="padding:14px 22px; font-size:13px;">&#9889; APPROVE &amp; AUTO-SCHEDULE (YT/FB)</button>
+        </form>
+
         <form method="post" action="{{ url_for('disregard_video_route', video_id=video.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="reason" value="Disregarded by owner">

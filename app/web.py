@@ -25,6 +25,8 @@ from flask import (
     url_for,
 )
 
+from app.auto_publish import auto_schedule_video, get_oauth_status
+from app.channels import CHANNELS
 from app.cloud_sync import (
     ensure_video_local,
     is_cloud_sync_enabled,
@@ -213,7 +215,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         default_status = "approved" if session.get("role") == "reviewer" else "pending_review"
         status_filter = request.args.get("status", default_status)
         niche_filter = request.args.get("niche", "all").strip().lower()
-        if niche_filter not in ("all", "space", "football"):
+        if niche_filter != "all" and niche_filter not in VALID_NICHES:
             niche_filter = "all"
         with get_connection(cfg.db_path) as conn:
             # Buffer days left: approved/downloaded unscheduled videos / 4 per day
@@ -257,7 +259,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             ).fetchall()
 
             # Per-niche counts for current status tab
-            niche_counts = {"space": 0, "football": 0}
+            niche_counts = {n: 0 for n in VALID_NICHES}
             if status_filter == "approved":
                 nc_rows = conn.execute(
                     "SELECT niche, COUNT(*) AS cnt FROM videos WHERE status IN ('approved', 'downloaded') GROUP BY niche"
@@ -273,7 +275,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 ).fetchall()
             for r in nc_rows:
                 niche_counts[r["niche"]] = r["cnt"]
-            niche_counts["all"] = niche_counts["space"] + niche_counts["football"]
+            niche_counts["all"] = sum(niche_counts[n] for n in VALID_NICHES)
 
             # Filtered videos (status + niche toggle)
             where_clauses = []
@@ -283,7 +285,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             elif status_filter != "all":
                 where_clauses.append("v.status = ?")
                 params.append(status_filter)
-            if niche_filter in ("space", "football"):
+            if niche_filter in VALID_NICHES:
                 where_clauses.append("v.niche = ?")
                 params.append(niche_filter)
             where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
@@ -310,6 +312,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             niche_counts=niche_counts,
             revision_videos=revision_videos,
             videos=videos,
+            all_niches=VALID_NICHES,
+            channels_meta=CHANNELS,
         )
 
     @flask_app.post("/batch/run")
@@ -432,6 +436,35 @@ def create_app(settings: Settings | None = None) -> Flask:
         _sync_up()
         flash(f"Video #{video_id} approved and moved to Ayan's Batch!", "success")
         return redirect(url_for("dashboard", status="pending_review"))
+
+    @flask_app.post("/videos/<int:video_id>/auto-schedule")
+    @login_required
+    def auto_schedule_video_route(video_id: int):
+        with get_connection(cfg.db_path) as conn:
+            row = conn.execute("SELECT id, niche, status FROM videos WHERE id = ?", (video_id,)).fetchone()
+            if row is None:
+                abort(404)
+            if row["status"] == "pending_review":
+                approve_video(conn, video_id)
+                conn.commit()
+            niche = row["niche"]
+            oauth = get_oauth_status(niche)
+            if not oauth["oauth_ready"]:
+                _sync_up()
+                pref = CHANNELS[niche]["oauth_env_prefix"]
+                flash(
+                    f"Video #{video_id} approved to Ayan's Batch. Connect OAuth Tokens in Env "
+                    f"(YT_REFRESH_TOKEN_{pref} / FB_PAGE_TOKEN_{pref}) to enable direct auto-scheduling.",
+                    "info",
+                )
+                return redirect(url_for("review_video", video_id=video_id))
+            res = auto_schedule_video(conn, video_id)
+        _sync_up()
+        if res.get("ok"):
+            flash(f"Video #{video_id} auto-scheduled for {res['publish_at']}!", "success")
+        else:
+            flash(f"Video #{video_id} approved, but auto-schedule reported errors: {res.get('results')}", "error")
+        return redirect(url_for("review_video", video_id=video_id))
 
     @flask_app.post("/videos/batch-approve")
     @owner_required
@@ -565,10 +598,10 @@ def create_app(settings: Settings | None = None) -> Flask:
     @login_required
     def download_weekly():
         niche_param = (request.form.get("niche") or request.args.get("niche") or "all").strip().lower()
-        if niche_param not in ("all", "space", "football"):
+        if niche_param != "all" and niche_param not in VALID_NICHES:
             niche_param = "all"
         with get_connection(cfg.db_path) as conn:
-            if niche_param in ("space", "football"):
+            if niche_param in VALID_NICHES:
                 rows = conn.execute(
                     """
                     SELECT v.*, f.title AS fact_title, f.source_name, f.source_url
@@ -708,6 +741,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             facts=facts,
             niche_filter=niche_filter,
             status_filter=status_filter,
+            all_niches=VALID_NICHES,
         )
 
     @flask_app.post("/facts/add")

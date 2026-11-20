@@ -45,8 +45,9 @@
       <div class="grid">
         <label>Niche
           <select name="niche">
-            <option value="space">space</option>
-            <option value="football">football</option>
+            {% for n in (all_niches or ('space', 'football')) %}
+            <option value="{{ n }}">{{ n }}</option>
+            {% endfor %}
           </select>
         </label>
         <label>Idea / Title <input type="text" name="title" required></label>

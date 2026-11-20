@@ -25,7 +25,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="niche" value="{{ niche_filter }}">
       <button type="submit" class="btn btn-gold" style="width:100%;">
-        {% if niche_filter in ('space', 'football') %}DOWNLOAD {{ niche_filter|upper }} ZIP + CSV{% else %}DOWNLOAD WEEKLY ZIP + CSV{% endif %}
+        {% if niche_filter != 'all' %}DOWNLOAD {{ niche_filter|upper }} ZIP + CSV{% else %}DOWNLOAD WEEKLY ZIP + CSV{% endif %}
       </button>
     </form>
     {% if current_role == 'owner' %}
@@ -75,8 +75,9 @@
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:16px;">
     <span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">CHANNEL:</span>
     <a href="{{ url_for('dashboard', status=status_filter, niche='all') }}" class="badge" style="{% if niche_filter == 'all' %}background:var(--gold); color:#111;{% endif %}">ALL ({{ niche_counts.get('all', 0) }})</a>
-    <a href="{{ url_for('dashboard', status=status_filter, niche='space') }}" class="badge" style="{% if niche_filter == 'space' %}background:var(--gold); color:#111;{% endif %}">SPACE ({{ niche_counts.get('space', 0) }})</a>
-    <a href="{{ url_for('dashboard', status=status_filter, niche='football') }}" class="badge" style="{% if niche_filter == 'football' %}background:var(--gold); color:#111;{% endif %}">FOOTBALL ({{ niche_counts.get('football', 0) }})</a>
+    {% for n in (all_niches or ('space', 'football')) %}
+    <a href="{{ url_for('dashboard', status=status_filter, niche=n) }}" class="badge" style="{% if niche_filter == n %}background:var(--gold); color:#111;{% endif %}">{{ n|replace('_', ' ')|upper }} ({{ niche_counts.get(n, 0) }})</a>
+    {% endfor %}
   </div>
 
   {% if current_role == 'reviewer' and status_filter == 'approved' %}
