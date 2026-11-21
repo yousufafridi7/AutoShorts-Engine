@@ -1,0 +1,240 @@
+"""Phase 9: 6-channel English Shorts, legacy SQLite migration, media fallback, and auto-publish."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from app.auto_publish import auto_schedule_video, get_oauth_status
+from app.channels import ALL_NICHES, CHANNELS, get_style_preset
+from app.config import Settings
+from app.db import (
+    VALID_NICHES,
+    create_user,
+    create_video_job,
+    get_connection,
+    init_db,
+    insert_fact,
+)
+from app.media_gen import generate_anime_keyframe_uri
+from app.planner import pick_format_layout
+from app.web import create_app
+
+
+def _make_settings(tmp_path: Path) -> Settings:
+    return Settings(
+        flask_env="testing",
+        secret_key="test-secret-key-phase9",
+        db_path=tmp_path / "autoshorts.db",
+        output_dir=tmp_path / "output",
+        assets_dir=tmp_path / "assets",
+        gemini_api_key="",
+        gemini_writer_model="gemini-3.5-flash",
+        gemini_checker_model="gemini-3.5-flash-lite",
+        default_voice="am_michael",
+        default_voice_speed=1.06,
+        safe_top_px=250,
+        safe_bottom_px=450,
+        safe_right_px=160,
+        halal_no_music=True,
+    )
+
+
+def _extract_csrf(html: str) -> str:
+    m = re.search(r'name="csrf_token"\s+value="([^"]+)"', html)
+    assert m, "CSRF token not found"
+    return m.group(1)
+
+
+def test_six_english_channels_and_validation(tmp_path: Path) -> None:
+    assert VALID_NICHES == ALL_NICHES
+    assert set(VALID_NICHES) == {
+        "space",
+        "football",
+        "dark_anime",
+        "geopolitics_jh",
+        "sarcastic_cartoon",
+        "internet_drama",
+    }
+    assert get_style_preset("dark_anime") == "anime_25d"
+    assert get_style_preset("geopolitics_jh") == "johnny_harris"
+    assert get_style_preset("sarcastic_cartoon") == "cartoon_sarcastic"
+    assert get_style_preset("internet_drama") == "sunnyv2_kinetic"
+
+    db_path = tmp_path / "six.db"
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        for niche in VALID_NICHES:
+            fid = insert_fact(
+                conn,
+                niche=niche,
+                title=f"Sample {niche}",
+                claim_text=f"Verified sample claim for {niche} with 1999 date.",
+                key_numbers=["1999"],
+                named_entities=[niche.title()],
+                source_name="Archive",
+                source_url="https://example.com/fact",
+                status="verified",
+                verified_by="tester",
+            )
+            vid = create_video_job(conn, fid, niche)
+            assert vid > 0
+            pair = pick_format_layout(
+                conn,
+                niche,
+                {
+                    "key_numbers": ["1999"],
+                    "named_entities": [niche.title()],
+                },
+            )
+            assert pair is not None
+
+        with pytest.raises(ValueError):
+            insert_fact(
+                conn,
+                niche="invalid_channel",
+                title="Bad",
+                claim_text="Bad",
+                key_numbers=[],
+                named_entities=[],
+                source_name="Bad",
+                source_url="https://example.com",
+            )
+        conn.commit()
+
+
+def test_legacy_two_niche_db_migration_preserves_rows(tmp_path: Path) -> None:
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(
+        """
+        CREATE TABLE facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            niche TEXT NOT NULL CHECK (niche IN ('space', 'football')),
+            title TEXT NOT NULL,
+            claim_text TEXT NOT NULL,
+            key_numbers TEXT NOT NULL DEFAULT '[]',
+            named_entities TEXT NOT NULL DEFAULT '[]',
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'verified', 'reserved', 'used', 'rejected')),
+            verified_by TEXT,
+            verified_at TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE videos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fact_id INTEGER NOT NULL REFERENCES facts(id),
+            niche TEXT NOT NULL CHECK (niche IN ('space', 'football')),
+            story_format TEXT,
+            lead_layout TEXT,
+            script_json TEXT,
+            personal_take TEXT,
+            status TEXT NOT NULL DEFAULT 'queued',
+            current_stage TEXT NOT NULL DEFAULT 'queued',
+            error TEXT,
+            retry_count INTEGER NOT NULL DEFAULT 0,
+            file_paths TEXT NOT NULL DEFAULT '{}',
+            title TEXT,
+            description TEXT,
+            hashtags TEXT,
+            rejection_reason TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        INSERT INTO facts (id, niche, title, claim_text, source_name, source_url, status, created_at)
+        VALUES (7, 'space', 'Legacy Star', 'Old row kept.', 'NASA', 'https://nasa.gov/', 'verified', '2026-01-01T00:00:00Z');
+        INSERT INTO videos (id, fact_id, niche, status, created_at, updated_at)
+        VALUES (42, 7, 'space', 'approved', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    init_db(db_path)
+
+    with get_connection(db_path) as mig:
+        old_fact = mig.execute("SELECT id, title, niche FROM facts WHERE id = 7").fetchone()
+        assert old_fact["title"] == "Legacy Star"
+        old_video = mig.execute("SELECT id, fact_id, status FROM videos WHERE id = 42").fetchone()
+        assert old_video["fact_id"] == 7
+        assert old_video["status"] == "approved"
+
+        for new_niche in ("dark_anime", "geopolitics_jh", "sarcastic_cartoon", "internet_drama"):
+            fid = insert_fact(
+                mig,
+                niche=new_niche,
+                title=f"New {new_niche}",
+                claim_text="Migrated schema works.",
+                key_numbers=["2026"],
+                named_entities=["Test"],
+                source_name="Archive",
+                source_url="https://example.com",
+                status="verified",
+            )
+            assert fid > 7
+        mig.commit()
+
+
+def test_media_gen_offline_svg_fallback() -> None:
+    uri = generate_anime_keyframe_uri("lone samurai in neon rain", account_id="", api_token="")
+    assert uri.startswith("data:image/svg+xml;base64,")
+
+
+def test_auto_publish_dry_run_and_missing_oauth_dashboard(tmp_path: Path, monkeypatch) -> None:
+    for pref in [c["oauth_env_prefix"] for c in CHANNELS.values()]:
+        monkeypatch.delenv(f"YT_REFRESH_TOKEN_{pref}", raising=False)
+        monkeypatch.delenv(f"FB_PAGE_TOKEN_{pref}", raising=False)
+    monkeypatch.delenv("YT_CLIENT_ID", raising=False)
+    monkeypatch.delenv("YT_CLIENT_SECRET", raising=False)
+
+    assert get_oauth_status("dark_anime")["oauth_ready"] is False
+
+    cfg = _make_settings(tmp_path)
+    init_db(cfg.db_path)
+    with get_connection(cfg.db_path) as conn:
+        create_user(conn, "yousuf", "pass1234", role="owner")
+        fid = insert_fact(
+            conn,
+            niche="internet_drama",
+            title="Creator Crash",
+            claim_text="Views fell 99% after controversy in 2024.",
+            key_numbers=["99", "2024"],
+            named_entities=["Creator"],
+            source_name="Archive",
+            source_url="https://example.com",
+            status="verified",
+        )
+        vid = create_video_job(conn, fid, "internet_drama")
+        conn.execute(
+            "UPDATE videos SET status = 'pending_review', title = 'Creator Downfall' WHERE id = ?",
+            (vid,),
+        )
+        conn.commit()
+
+        dry = auto_schedule_video(conn, vid, dry_run=True)
+        assert dry["ok"] is True
+        assert dry["dry_run"] is True
+        assert "youtube" in dry["results"] and "facebook" in dry["results"]
+
+    app = create_app(cfg)
+    client = app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post("/login", data={"csrf_token": csrf, "username": "yousuf", "password": "pass1234"})
+
+    dash_html = client.get("/").get_data(as_text=True)
+    for label in ("SPACE", "FOOTBALL", "DARK ANIME", "GEOPOLITICS", "SARCASTIC CARTOON", "INTERNET DRAMA"):
+        assert label in dash_html
+
+    csrf = _extract_csrf(dash_html)
+    resp = client.post(f"/videos/{vid}/auto-schedule", data={"csrf_token": csrf}, follow_redirects=True)
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Connect OAuth Tokens in Env" in body
+
+    with get_connection(cfg.db_path) as conn:
+        st = conn.execute("SELECT status FROM videos WHERE id = ?", (vid,)).fetchone()["status"]
+        assert st == "approved"
