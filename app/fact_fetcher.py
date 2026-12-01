@@ -5,6 +5,7 @@ import re
 import sqlite3
 import time
 from typing import Any
+from urllib.parse import quote
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
 from app.db import insert_fact
@@ -83,16 +84,19 @@ def fetch_nasa_apod_facts(count: int = 5, api_key: str = "DEMO_KEY") -> list[dic
 # ---------------------------------------------------------------------------
 
 def _wiki_search(query: str, limit: int = 5) -> list[dict[str, str]]:
-    """Search Wikipedia and return list of {title, description, pageid}."""
-    url = f"https://en.wikipedia.org/api/rest_v1/page/related/{query.replace(' ', '_')}"
+    """Search Wikipedia via official MediaWiki Action API and return {title, description, pageid}."""
+    url = (
+        "https://en.wikipedia.org/w/api.php"
+        f"?action=query&list=search&srsearch={quote(query)}&srlimit={limit}&format=json"
+    )
     try:
         data = _fetch_json(url, timeout=15)
-        pages = data.get("pages", [])
+        pages = data.get("query", {}).get("search", [])
         results = []
         for p in pages[:limit]:
             results.append({
                 "title": p.get("title", ""),
-                "description": p.get("description", ""),
+                "description": "",
                 "pageid": str(p.get("pageid", "")),
             })
         return results
@@ -102,7 +106,7 @@ def _wiki_search(query: str, limit: int = 5) -> list[dict[str, str]]:
 
 def _wiki_extract(title: str) -> str:
     """Get plain-text extract of a Wikipedia article."""
-    safe_title = title.replace(" ", "_")
+    safe_title = quote(title.replace(" ", "_"))
     url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{safe_title}"
     try:
         data = _fetch_json(url, timeout=15)
