@@ -1,0 +1,50 @@
+name: Nightly Video Render
+
+on:
+  schedule:
+    # 21:00 UTC = 02:00 AM PKT daily
+    - cron: "0 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render-batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install system dependencies (ffmpeg, espeak-ng)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg espeak-ng
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Playwright Chromium
+        run: |
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Run nightly batch (sync DB, plan, voice, render, upload MP4s)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_STORAGE_REPO: ${{ github.repository }}
+          GH_STORAGE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DB_PATH: /tmp/autoshorts.db
+          OUTPUT_DIR: /tmp/output
+        run: |
+          python -m app.cli run-batch
