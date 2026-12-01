@@ -1,10 +1,12 @@
 """CLI utilities for user management, safe SQLite backups, and manual batch runs."""
 
 import argparse
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.cloud_sync import is_cloud_sync_enabled, sync_db_down, sync_db_up, sync_video_up
 from app.config import get_settings
 from app.db import create_user, get_connection, init_db
 from app.worker import run_nightly_batch
@@ -39,6 +41,8 @@ def main() -> None:
 
     args = parser.parse_args()
     settings = get_settings()
+    if is_cloud_sync_enabled():
+        sync_db_down(settings.db_path)
     init_db(settings.db_path)
 
     if args.command == "create-user":
@@ -54,6 +58,16 @@ def main() -> None:
     elif args.command == "run-batch":
         with get_connection(settings.db_path) as conn:
             res = run_nightly_batch(conn, settings)
+            if is_cloud_sync_enabled():
+                rows = conn.execute(
+                    "SELECT id, file_paths FROM videos WHERE status = 'pending_review'"
+                ).fetchall()
+                for r in rows:
+                    fp = json.loads(r["file_paths"] or "{}")
+                    if fp.get("mp4"):
+                        sync_video_up(Path(fp["mp4"]), r["id"])
+        if is_cloud_sync_enabled():
+            sync_db_up(settings.db_path)
         print(f"Batch complete: created={len(res['created_jobs'])}, processed={len(res['processed'])}")
 
 

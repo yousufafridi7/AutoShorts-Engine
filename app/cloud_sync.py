@@ -1,0 +1,155 @@
+"""Optional GitHub Releases storage sync for split Render (web) + GitHub Actions (render) mode."""
+
+import os
+from pathlib import Path
+from typing import Any
+
+import requests
+
+RELEASE_TAG = "storage-v1"
+WORKFLOW_FILE = "nightly-render.yml"
+
+
+def is_cloud_sync_enabled() -> bool:
+    """Return True when both GH_STORAGE_REPO and GH_STORAGE_TOKEN are configured."""
+    return bool(os.getenv("GH_STORAGE_REPO", "").strip() and os.getenv("GH_STORAGE_TOKEN", "").strip())
+
+
+def _cfg() -> tuple[str, dict[str, str]]:
+    repo = os.getenv("GH_STORAGE_REPO", "").strip()
+    token = os.getenv("GH_STORAGE_TOKEN", "").strip()
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    return repo, headers
+
+
+def _get_or_create_release() -> dict[str, Any]:
+    repo, headers = _cfg()
+    r = requests.get(
+        f"https://api.github.com/repos/{repo}/releases/tags/{RELEASE_TAG}",
+        headers=headers,
+        timeout=20,
+    )
+    if r.status_code == 200:
+        return r.json()
+    if r.status_code == 404:
+        cr = requests.post(
+            f"https://api.github.com/repos/{repo}/releases",
+            headers=headers,
+            json={
+                "tag_name": RELEASE_TAG,
+                "name": "AutoShorts Cloud Storage",
+                "body": "Automated SQLite DB and rendered MP4 storage for Render + GitHub Actions.",
+                "draft": False,
+                "prerelease": True,
+            },
+            timeout=20,
+        )
+        cr.raise_for_status()
+        return cr.json()
+    r.raise_for_status()
+    return {}
+
+
+def _download_asset(asset_name: str, dest_path: Path) -> bool:
+    if not is_cloud_sync_enabled():
+        return False
+    repo, headers = _cfg()
+    rel = _get_or_create_release()
+    asset = next((a for a in rel.get("assets", []) if a["name"] == asset_name), None)
+    if not asset:
+        return False
+
+    dl_headers = {**headers, "Accept": "application/octet-stream"}
+    r = requests.get(asset["url"], headers=dl_headers, stream=True, timeout=60)
+    r.raise_for_status()
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dest_path.with_suffix(dest_path.suffix + ".tmp")
+    with open(tmp_path, "wb") as f:
+        for chunk in r.iter_content(chunk_size=65536):
+            if chunk:
+                f.write(chunk)
+    tmp_path.replace(dest_path)
+    return True
+
+
+def _upload_asset(asset_name: str, src_path: Path, content_type: str = "application/octet-stream") -> None:
+    if not is_cloud_sync_enabled() or not src_path.exists():
+        return
+    repo, headers = _cfg()
+    rel = _get_or_create_release()
+
+    # Delete existing asset with same name before re-uploading
+    existing = next((a for a in rel.get("assets", []) if a["name"] == asset_name), None)
+    if existing:
+        requests.delete(
+            f"https://api.github.com/repos/{repo}/releases/assets/{existing['id']}",
+            headers=headers,
+            timeout=20,
+        )
+
+    upload_url = rel["upload_url"].split("{")[0]
+    up_headers = {**headers, "Content-Type": content_type}
+    with open(src_path, "rb") as f:
+        r = requests.post(
+            f"{upload_url}?name={asset_name}",
+            headers=up_headers,
+            data=f,
+            timeout=120,
+        )
+    r.raise_for_status()
+
+
+def sync_db_down(db_path: Path) -> bool:
+    """Download autoshorts.db from GitHub storage release if present."""
+    try:
+        return _download_asset("autoshorts.db", db_path)
+    except Exception as exc:
+        print(f"[cloud_sync] sync_db_down skipped: {exc}")
+        return False
+
+
+def sync_db_up(db_path: Path) -> None:
+    """Upload autoshorts.db to GitHub storage release."""
+    try:
+        _upload_asset("autoshorts.db", db_path, "application/x-sqlite3")
+    except Exception as exc:
+        print(f"[cloud_sync] sync_db_up warning: {exc}")
+
+
+def sync_video_up(mp4_path: Path, video_id: int) -> None:
+    """Upload rendered video_<id>.mp4 to GitHub storage release."""
+    try:
+        _upload_asset(f"video_{video_id}.mp4", mp4_path, "video/mp4")
+    except Exception as exc:
+        print(f"[cloud_sync] sync_video_up warning: {exc}")
+
+
+def ensure_video_local(mp4_path: Path, video_id: int) -> bool:
+    """Ensure video_<id>.mp4 exists locally, downloading from GitHub storage if needed."""
+    if mp4_path.exists():
+        return True
+    try:
+        return _download_asset(f"video_{video_id}.mp4", mp4_path)
+    except Exception as exc:
+        print(f"[cloud_sync] ensure_video_local warning: {exc}")
+        return False
+
+
+def trigger_github_render_workflow() -> tuple[bool, str]:
+    """Trigger the GitHub Actions nightly-render workflow remotely."""
+    if not is_cloud_sync_enabled():
+        return False, "Cloud sync not configured"
+    repo, headers = _cfg()
+    r = requests.post(
+        f"https://api.github.com/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/dispatches",
+        headers=headers,
+        json={"ref": "main"},
+        timeout=20,
+    )
+    if r.status_code in (200, 204):
+        return True, "GitHub Actions render workflow triggered! Videos will appear in ~3-5 minutes."
+    return False, f"GitHub dispatch failed ({r.status_code}): {r.text[:200]}"

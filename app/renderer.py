@@ -5,7 +5,10 @@ import json
 import subprocess
 from pathlib import Path
 from typing import Any
-from playwright.sync_api import sync_playwright
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # Lightweight web-only deployment (Render)
+    sync_playwright = None
 from app.voice import get_ffmpeg_exe
 
 STAGE_HTML = Path(__file__).resolve().parent / "render_templates" / "stage.html"

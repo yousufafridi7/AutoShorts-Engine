@@ -25,6 +25,13 @@ from flask import (
     url_for,
 )
 
+from app.cloud_sync import (
+    ensure_video_local,
+    is_cloud_sync_enabled,
+    sync_db_down,
+    sync_db_up,
+    trigger_github_render_workflow,
+)
 from app.config import Settings, get_settings
 from app.db import (
     VALID_NICHES,
@@ -59,7 +66,13 @@ LOGIN_MAX_ATTEMPTS = 8
 def create_app(settings: Settings | None = None) -> Flask:
     """Create and configure the Flask application."""
     cfg = settings or get_settings()
+    if is_cloud_sync_enabled() and not cfg.db_path.exists():
+        sync_db_down(cfg.db_path)
     init_db(cfg.db_path)
+
+    def _sync_up() -> None:
+        if is_cloud_sync_enabled():
+            sync_db_up(cfg.db_path)
 
     flask_app = Flask(__name__, template_folder="templates")
     flask_app.config["SECRET_KEY"] = cfg.secret_key
@@ -236,6 +249,10 @@ def create_app(settings: Settings | None = None) -> Flask:
     @flask_app.post("/batch/run")
     @owner_required
     def trigger_batch():
+        if is_cloud_sync_enabled():
+            ok, msg = trigger_github_render_workflow()
+            flash(msg, "success" if ok else "error")
+            return redirect(url_for("dashboard"))
         with get_connection(cfg.db_path) as conn:
             res = run_nightly_batch(conn, cfg)
         flash(f"Batch queued {len(res['created_jobs'])} new job(s), processed {len(res['processed'])}.", "success")
@@ -279,7 +296,13 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         script = json.loads(video["script_json"]) if video["script_json"] else {}
         file_paths = json.loads(video["file_paths"]) if video["file_paths"] else {}
-        has_mp4 = bool(file_paths.get("mp4") and Path(file_paths["mp4"]).exists())
+        mp4_str = file_paths.get("mp4")
+        has_mp4 = False
+        if mp4_str:
+            mp4_p = Path(mp4_str)
+            if not mp4_p.exists() and is_cloud_sync_enabled():
+                ensure_video_local(mp4_p, video_id)
+            has_mp4 = mp4_p.exists()
         return render_template(
             "review.html",
             video=video,
@@ -299,6 +322,8 @@ def create_app(settings: Settings | None = None) -> Flask:
         if not mp4_str:
             abort(404)
         mp4_path = Path(mp4_str).resolve()
+        if not mp4_path.exists() and is_cloud_sync_enabled():
+            ensure_video_local(mp4_path, video_id)
         if not mp4_path.exists():
             abort(404)
         return send_file(mp4_path, mimetype="video/mp4")
@@ -325,6 +350,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         with get_connection(cfg.db_path) as conn:
             approve_video(conn, video_id)
             conn.commit()
+        _sync_up()
         flash(f"Video #{video_id} approved!", "success")
         return redirect(url_for("review_video", video_id=video_id))
 
@@ -335,6 +361,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         with get_connection(cfg.db_path) as conn:
             reject_video(conn, video_id, reason)
             conn.commit()
+        _sync_up()
         flash(f"Video #{video_id} rejected; fact returned to verified.", "info")
         return redirect(url_for("dashboard"))
 
@@ -358,6 +385,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 (yt, fb, new_status, datetime.now(timezone.utc).isoformat(), video_id),
             )
             conn.commit()
+        _sync_up()
         flash("Schedule flags updated.", "success")
         return redirect(url_for("review_video", video_id=video_id))
 
@@ -400,6 +428,8 @@ def create_app(settings: Settings | None = None) -> Flask:
                     mp4_path = Path(mp4_str) if mp4_str else None
                     filename = f"{row['niche']}_video_{row['id']}.mp4"
 
+                    if mp4_path and not mp4_path.exists() and is_cloud_sync_enabled():
+                        ensure_video_local(mp4_path, row["id"])
                     if mp4_path and mp4_path.exists():
                         zf.write(mp4_path, arcname=filename)
 
@@ -433,6 +463,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 )
             conn.commit()
 
+        _sync_up()
         mem_zip.seek(0)
         return send_file(
             mem_zip,
@@ -503,6 +534,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     verified_by=session.get("username") if mark_verified else None,
                 )
                 conn.commit()
+            _sync_up()
             flash("Fact added!", "success")
         except Exception as exc:
             flash(f"Error adding fact: {exc}", "error")
@@ -522,6 +554,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         try:
             with get_connection(cfg.db_path) as conn:
                 res = import_facts_csv(conn, tmp_csv, default_status="draft")
+            _sync_up()
             flash(f"Imported {res['inserted']} facts ({len(res['errors'])} errors).", "success")
         except Exception as exc:
             flash(f"CSV import failed: {exc}", "error")
@@ -541,6 +574,7 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         with get_connection(cfg.db_path) as conn:
             res = import_discovered_facts(conn, discovered)
+        _sync_up()
         flash(f"Discovered {res['inserted']} draft facts ({res['skipped']} duplicates skipped).", "success")
         return redirect(url_for("facts_page", niche=niche, status="draft"))
 
@@ -554,6 +588,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 (session.get("username"), now, fact_id),
             )
             conn.commit()
+        _sync_up()
         flash(f"Fact #{fact_id} verified.", "success")
         return redirect(request.referrer or url_for("facts_page"))
 
@@ -574,6 +609,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     (session.get("username"), now),
                 )
             conn.commit()
+        _sync_up()
         flash(f"Verified {cur.rowcount} draft fact(s).", "success")
         return redirect(request.referrer or url_for("facts_page"))
 
@@ -583,6 +619,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         with get_connection(cfg.db_path) as conn:
             conn.execute("UPDATE facts SET status = 'rejected' WHERE id = ?", (fact_id,))
             conn.commit()
+        _sync_up()
         flash(f"Fact #{fact_id} rejected.", "info")
         return redirect(request.referrer or url_for("facts_page"))
 
@@ -614,6 +651,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     avg_pct_viewed=avg_pct_viewed,
                 )
                 conn.commit()
+            _sync_up()
             flash("Analytics metric saved!", "success")
         except (KeyError, ValueError) as exc:
             flash(f"Error saving metric: {exc}", "error")
@@ -641,6 +679,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     )
                     count += 1
                 conn.commit()
+            _sync_up()
             flash(f"Imported {count} analytics rows.", "success")
         except Exception as exc:
             flash(f"CSV import failed: {exc}", "error")
