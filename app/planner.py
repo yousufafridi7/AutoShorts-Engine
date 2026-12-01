@@ -68,10 +68,62 @@ class SoundEvent(BaseModel):
     trigger: str = Field(description="When to trigger: 'scene_start', 'counter_tick', 'reveal'")
 
 
+class RankedItem(BaseModel):
+    rank: int | None = None
+    label: str
+    value: str
+
+
+class TimelineEvent(BaseModel):
+    year: str
+    event: str
+
+
+class StatItem(BaseModel):
+    label: str
+    value: str
+
+
+class ScoreEvent(BaseModel):
+    time: str
+    team: str
+    score: str
+
+
+class SceneParameters(BaseModel):
+    """Typed layout parameters for all 12 layouts (no additionalProperties for Gemini Dev API)."""
+    kicker: str | None = None
+    headline: str | None = None
+    subtext: str | None = None
+    label: str | None = None
+    target_value: float | None = None
+    unit: str | None = None
+    fill_percent: float | None = None
+    items: list[RankedItem] | None = None
+    left_label: str | None = None
+    right_label: str | None = None
+    left_value: str | None = None
+    right_value: str | None = None
+    comparison: str | None = None
+    planet_name: str | None = None
+    fact_text: str | None = None
+    scale_value: str | None = None
+    body_name: str | None = None
+    comparison_text: str | None = None
+    scale_factor: str | None = None
+    events: list[TimelineEvent] | None = None
+    score_events: list[ScoreEvent] | None = None
+    name: str | None = None
+    stats: list[StatItem] | None = None
+    trophy_name: str | None = None
+    year: str | None = None
+    winner: str | None = None
+
+
 class ScriptScene(BaseModel):
     layout: str = Field(description="Layout ID from the available layouts list")
     narration: str = Field(description="Narration text for this scene (25-60 words)")
-    parameters: dict[str, Any] = Field(description="Layout-specific parameters (headline, subtext, target_value, unit, etc.)")
+    parameters: SceneParameters = Field(description="Layout-specific parameters")
     sound_events: list[SoundEvent] = Field(default_factory=list, description="SFX triggers for this scene")
 
 
@@ -192,10 +244,14 @@ def pick_format_layout(
 def _get_gemini_client():
     """Create and return a google.genai Client."""
     from google import genai
+    from google.genai import types
     settings = get_settings()
     if not settings.gemini_api_key:
         raise ValueError("GEMINI_API_KEY not set in .env")
-    return genai.Client(api_key=settings.gemini_api_key)
+    return genai.Client(
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(api_version="v1beta"),
+    )
 
 
 def _build_writer_prompt(fact: dict[str, Any], story_format: str, lead_layout: str, niche: str) -> str:
@@ -346,7 +402,12 @@ def _extract_all_text(script: ScriptJSON) -> str:
     parts = [script.hook]
     for scene in script.scenes:
         parts.append(scene.narration)
-        for key, val in scene.parameters.items():
+        params_dict = (
+            scene.parameters
+            if isinstance(scene.parameters, dict)
+            else scene.parameters.model_dump(exclude_none=True)
+        )
+        for key, val in params_dict.items():
             if isinstance(val, str):
                 parts.append(val)
             elif isinstance(val, list):
@@ -558,7 +619,7 @@ def plan_script(
             # All checks passed
             return {
                 "success": True,
-                "script_json": script.model_dump(),
+                "script_json": script.model_dump(exclude_none=True),
                 "story_format": story_format,
                 "lead_layout": lead_layout,
                 "error": None,
@@ -566,11 +627,16 @@ def plan_script(
 
         except Exception as exc:
             error_str = str(exc)
-            # Handle rate limiting (429)
-            if "429" in error_str or "RESOURCE_EXHAUSTED" in error_str:
+            # Handle transient rate limiting / high-demand (429 / 503)
+            if (
+                "429" in error_str
+                or "RESOURCE_EXHAUSTED" in error_str
+                or "503" in error_str
+                or "UNAVAILABLE" in error_str
+            ):
                 return {
                     "success": False,
-                    "error": f"Rate limited (429). Defer this job. Details: {error_str[:200]}",
+                    "error": f"Rate limited / unavailable. Defer this job. Details: {error_str[:200]}",
                     "rate_limited": True,
                 }
             last_error = f"Attempt {attempt + 1} error: {error_str[:300]}"
