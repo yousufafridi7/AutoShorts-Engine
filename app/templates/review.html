@@ -3,11 +3,17 @@
 {% block content %}
 <p style="margin-bottom:16px;"><a href="{{ url_for('dashboard') }}">&larr; BACK TO DASHBOARD</a></p>
 
+{% set caption_text = ((video.title or video.fact_title or '') ~ '\n\n' ~ (video.description or '') ~ '\n\n' ~ (video.hashtags or '')) | trim %}
+
 <div style="display:grid; grid-template-columns: 380px 1fr; gap:24px; align-items:start;">
   <div class="card">
     <h3 style="font-size:22px; margin-bottom:12px;">PREVIEW // #{{ video.id }}</h3>
     {% if has_mp4 %}
       <video controls style="width:100%; border:2px solid var(--charcoal); background:#000;" src="{{ url_for('serve_video_media', video_id=video.id) }}"></video>
+      <div style="display:flex; gap:8px; margin-top:12px;">
+        <a class="btn btn-gold" style="flex:1;" href="{{ url_for('serve_video_media', video_id=video.id, download=1) }}">&#8595; DOWNLOAD MP4</a>
+        <button type="button" class="btn btn-muted" data-caption="{{ caption_text }}" onclick="copyCaption(this)">COPY CAPTION</button>
+      </div>
     {% else %}
       <p style="font-family:var(--font-mono); font-size:12px; color:var(--muted);">NOT RENDERED YET [{{ video.status }}]</p>
     {% endif %}
@@ -29,10 +35,28 @@
       </div>
     </div>
 
+    {% if video.status in ('approved', 'downloaded', 'scheduled') %}
+    <div class="card">
+      <h3 style="font-size:20px; margin-bottom:12px;">1-CLICK POST (COPIES CAPTION + OPENS STUDIO + MARKS POSTED)</h3>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="btn {% if video.scheduled_youtube %}btn-green{% endif %}" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ video.id }}, 'youtube', 'https://studio.youtube.com/')">
+          {% if video.scheduled_youtube %}&#10003; POSTED {% else %}POST {% endif %}YOUTUBE SHORTS
+        </button>
+        <button type="button" class="btn {% if video.scheduled_facebook %}btn-green{% endif %}" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ video.id }}, 'facebook', 'https://business.facebook.com/latest/reels_composer')">
+          {% if video.scheduled_facebook %}&#10003; POSTED {% else %}POST {% endif %}FACEBOOK REELS
+        </button>
+        <button type="button" class="btn {% if video.scheduled_tiktok %}btn-green{% endif %}" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ video.id }}, 'tiktok', 'https://www.tiktok.com/tiktokstudio/upload')">
+          {% if video.scheduled_tiktok %}&#10003; POSTED {% else %}POST {% endif %}TIKTOK
+        </button>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if current_role == 'owner' or video.status == 'pending_review' %}
     <div class="card" style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
       <form method="post" action="{{ url_for('approve_video_route', video_id=video.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-green" style="padding:14px 26px; font-size:13px;">APPROVE VIDEO</button>
+        <button type="submit" class="btn btn-green" style="padding:14px 26px; font-size:13px;">APPROVE TO AYAN'S BATCH</button>
       </form>
 
       <form method="post" action="{{ url_for('reject_video_route', video_id=video.id) }}" style="flex:1; display:flex; gap:10px; align-items:flex-end;">
@@ -43,10 +67,12 @@
         <button type="submit" class="btn btn-red">REJECT</button>
       </form>
     </div>
+    {% endif %}
 
     <details class="card" style="cursor:pointer;">
       <summary style="font-family:var(--font-poster); font-size:18px; text-transform:uppercase; list-style:none;">+ PERSONAL TAKE / SCRIPT / SCHEDULE FLAGS</summary>
       <div style="margin-top:16px; cursor:default;">
+        {% if current_role == 'owner' %}
         <form method="post" action="{{ url_for('save_personal_take', video_id=video.id) }}" style="margin-bottom:20px; padding-bottom:16px; border-bottom:2px solid var(--border);">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label>ADD SPOKEN CLOSING TAKE (RE-RENDERS VIDEO):
@@ -54,16 +80,21 @@
           </label>
           <button type="submit" class="btn">SAVE TAKE &amp; RE-RENDER</button>
         </form>
+        {% endif %}
 
         <form method="post" action="{{ url_for('mark_scheduled_route', video_id=video.id) }}" style="margin-bottom:20px; padding-bottom:16px; border-bottom:2px solid var(--border);">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label style="display:flex; align-items:center; gap:8px;">
             <input type="checkbox" name="scheduled_youtube" value="1" style="width:auto;" {% if video.scheduled_youtube %}checked{% endif %}>
-            SCHEDULED ON YOUTUBE SHORTS
+            POSTED ON YOUTUBE SHORTS
           </label>
           <label style="display:flex; align-items:center; gap:8px;">
             <input type="checkbox" name="scheduled_facebook" value="1" style="width:auto;" {% if video.scheduled_facebook %}checked{% endif %}>
-            SCHEDULED ON FACEBOOK REELS
+            POSTED ON FACEBOOK REELS
+          </label>
+          <label style="display:flex; align-items:center; gap:8px;">
+            <input type="checkbox" name="scheduled_tiktok" value="1" style="width:auto;" {% if video.scheduled_tiktok %}checked{% endif %}>
+            POSTED ON TIKTOK
           </label>
           <button type="submit" class="btn btn-muted">SAVE SCHEDULE FLAGS</button>
         </form>
@@ -82,4 +113,37 @@
     </details>
   </div>
 </div>
+
+<script>
+const CSRF_TOKEN = "{{ csrf_token() }}";
+function copyCaption(btn) {
+  const txt = btn.getAttribute("data-caption") || "";
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(txt);
+  }
+  const orig = btn.textContent;
+  btn.textContent = "COPIED!";
+  setTimeout(() => { btn.textContent = orig; }, 1200);
+}
+async function oneClickPost(btn, videoId, platform, uploadUrl) {
+  const txt = btn.getAttribute("data-caption") || "";
+  if (navigator.clipboard && txt) {
+    try { await navigator.clipboard.writeText(txt); } catch (e) {}
+  }
+  window.open(uploadUrl, "_blank", "noopener");
+  try {
+    const res = await fetch(`/videos/${videoId}/post/${platform}`, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": CSRF_TOKEN,
+        "X-Requested-With": "fetch"
+      }
+    });
+    if (res.ok) {
+      btn.classList.add("btn-green");
+      btn.textContent = "✓ POSTED " + platform.toUpperCase();
+    }
+  } catch (e) {}
+}
+</script>
 {% endblock %}

@@ -238,15 +238,24 @@ def test_full_dashboard_flow_take_approve_and_weekly_zip(tmp_path: Path):
         assert rows[0]["title"] == "Test Video Title"
         assert "NASA" in rows[0]["description"]
 
-    # Mark scheduled on both YT & FB
+    # Mark scheduled on YT, FB & TikTok
     r_sched = client.post(
         f"/videos/{vid_id}/schedule",
-        data={"csrf_token": csrf, "scheduled_youtube": "1", "scheduled_facebook": "1"},
+        data={
+            "csrf_token": csrf,
+            "scheduled_youtube": "1",
+            "scheduled_facebook": "1",
+            "scheduled_tiktok": "1",
+        },
     )
     assert r_sched.status_code == 302
 
     with get_connection(cfg.db_path) as conn:
-        final_row = conn.execute("SELECT status, scheduled_youtube, scheduled_facebook FROM videos WHERE id = ?", (vid_id,)).fetchone()
+        final_row = conn.execute(
+            "SELECT status, scheduled_youtube, scheduled_facebook, scheduled_tiktok FROM videos WHERE id = ?",
+            (vid_id,),
+        ).fetchone()
         assert final_row["status"] == "scheduled"
         assert final_row["scheduled_youtube"] == 1
         assert final_row["scheduled_facebook"] == 1
+        assert final_row["scheduled_tiktok"] == 1

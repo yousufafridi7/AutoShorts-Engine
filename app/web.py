@@ -172,14 +172,15 @@ def create_app(settings: Settings | None = None) -> Flask:
     @flask_app.get("/")
     @login_required
     def dashboard():
-        status_filter = request.args.get("status", "pending_review")
+        default_status = "approved" if session.get("role") == "reviewer" else "pending_review"
+        status_filter = request.args.get("status", default_status)
         with get_connection(cfg.db_path) as conn:
             # Buffer days left: approved/downloaded unscheduled videos / 4 per day
             ready_unscheduled = conn.execute(
                 """
                 SELECT COUNT(*) FROM videos
                 WHERE status IN ('approved', 'downloaded')
-                  AND (scheduled_youtube = 0 OR scheduled_facebook = 0)
+                  AND (scheduled_youtube = 0 OR scheduled_facebook = 0 OR scheduled_tiktok = 0)
                 """
             ).fetchone()[0]
             buffer_days = round(ready_unscheduled / float(DAILY_POST_RATE), 1)
@@ -314,7 +315,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     @login_required
     def serve_video_media(video_id: int):
         with get_connection(cfg.db_path) as conn:
-            row = conn.execute("SELECT file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
+            row = conn.execute("SELECT niche, file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
         if not row:
             abort(404)
         file_paths = json.loads(row["file_paths"] or "{}")
@@ -326,7 +327,13 @@ def create_app(settings: Settings | None = None) -> Flask:
             ensure_video_local(mp4_path, video_id)
         if not mp4_path.exists():
             abort(404)
-        return send_file(mp4_path, mimetype="video/mp4")
+        as_dl = request.args.get("download") == "1"
+        return send_file(
+            mp4_path,
+            mimetype="video/mp4",
+            as_attachment=as_dl,
+            download_name=f"{row['niche']}_video_{video_id}.mp4",
+        )
 
     @flask_app.post("/videos/<int:video_id>/take")
     @login_required
@@ -370,24 +377,62 @@ def create_app(settings: Settings | None = None) -> Flask:
     def mark_scheduled_route(video_id: int):
         yt = 1 if request.form.get("scheduled_youtube") == "1" else 0
         fb = 1 if request.form.get("scheduled_facebook") == "1" else 0
+        tt = 1 if request.form.get("scheduled_tiktok") == "1" else 0
         with get_connection(cfg.db_path) as conn:
             row = conn.execute("SELECT status FROM videos WHERE id = ?", (video_id,)).fetchone()
             if not row:
                 abort(404)
-            new_status = "scheduled" if (yt and fb) else row["status"]
+            new_status = "scheduled" if (yt and fb and tt) else row["status"]
             conn.execute(
                 """
                 UPDATE videos
-                SET scheduled_youtube = ?, scheduled_facebook = ?, status = ?,
-                    updated_at = ?
+                SET scheduled_youtube = ?, scheduled_facebook = ?, scheduled_tiktok = ?,
+                    status = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (yt, fb, new_status, datetime.now(timezone.utc).isoformat(), video_id),
+                (yt, fb, tt, new_status, datetime.now(timezone.utc).isoformat(), video_id),
             )
             conn.commit()
         _sync_up()
         flash("Schedule flags updated.", "success")
         return redirect(url_for("review_video", video_id=video_id))
+
+    @flask_app.post("/videos/<int:video_id>/post/<platform>")
+    @login_required
+    def mark_platform_posted_route(video_id: int, platform: str):
+        col_map = {
+            "youtube": "scheduled_youtube",
+            "facebook": "scheduled_facebook",
+            "tiktok": "scheduled_tiktok",
+        }
+        col = col_map.get(platform.lower())
+        if not col:
+            abort(400, description="Invalid platform")
+        with get_connection(cfg.db_path) as conn:
+            row = conn.execute(
+                "SELECT status, scheduled_youtube, scheduled_facebook, scheduled_tiktok FROM videos WHERE id = ?",
+                (video_id,),
+            ).fetchone()
+            if not row:
+                abort(404)
+            flags = {
+                "scheduled_youtube": row["scheduled_youtube"],
+                "scheduled_facebook": row["scheduled_facebook"],
+                "scheduled_tiktok": row["scheduled_tiktok"],
+            }
+            flags[col] = 1
+            all_done = all(flags.values())
+            new_status = "scheduled" if all_done else row["status"]
+            conn.execute(
+                f"UPDATE videos SET {col} = 1, status = ?, updated_at = ? WHERE id = ?",
+                (new_status, datetime.now(timezone.utc).isoformat(), video_id),
+            )
+            conn.commit()
+        _sync_up()
+        if request.headers.get("X-Requested-With") == "fetch":
+            return jsonify({"ok": True, "platform": platform, "status": new_status, "all_done": all_done})
+        flash(f"Marked #{video_id} posted on {platform.title()}.", "success")
+        return redirect(request.referrer or url_for("dashboard"))
 
     # -----------------------------------------------------------------------
     # Weekly ZIP + CSV Download

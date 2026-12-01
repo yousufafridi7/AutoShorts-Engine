@@ -2,20 +2,22 @@
 {% block title %}DASHBOARD // AUTOSHORT ENGINE{% endblock %}
 {% block content %}
 
-{% for w in low_fact_warnings %}
-  <div class="warn-banner">[LOW FACT STOCK] {{ w }} <a href="{{ url_for('facts_page') }}">OPEN FACT BANK &rarr;</a></div>
-{% endfor %}
+{% if current_role == 'owner' %}
+  {% for w in low_fact_warnings %}
+    <div class="warn-banner">[LOW FACT STOCK] {{ w }} <a href="{{ url_for('facts_page') }}">OPEN FACT BANK &rarr;</a></div>
+  {% endfor %}
+{% endif %}
 
 <div class="grid">
   <div class="card">
     <div class="stat-label">Buffer Days Left</div>
     <div class="stat-num accent">{{ buffer_days }}D</div>
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">{{ ready_unscheduled }} READY TO SCHEDULE</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">{{ ready_unscheduled }} READY TO POST</div>
   </div>
   <div class="card">
-    <div class="stat-label">Needs Review</div>
-    <div class="stat-num">{{ status_counts.get('pending_review', 0) }}</div>
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">APPROVED: {{ status_counts.get('approved', 0) }}</div>
+    <div class="stat-label">{% if current_role == 'reviewer' %}Ayan's Posting Batch{% else %}Needs Review{% endif %}</div>
+    <div class="stat-num">{% if current_role == 'reviewer' %}{{ status_counts.get('approved', 0) }}{% else %}{{ status_counts.get('pending_review', 0) }}{% endif %}</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">APPROVED: {{ status_counts.get('approved', 0) }} | POSTED: {{ status_counts.get('scheduled', 0) }}</div>
   </div>
   {% if current_role == 'owner' %}
   <div class="card">
@@ -63,26 +65,86 @@
 
 <div class="card">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
-    <h3 style="font-size:24px;">VIDEO QUEUE</h3>
+    <h3 style="font-size:24px;">{% if current_role == 'reviewer' %}POSTING QUEUE (1-CLICK){% else %}VIDEO QUEUE{% endif %}</h3>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <a href="{{ url_for('dashboard', status='pending_review') }}" class="badge" style="{% if status_filter == 'pending_review' %}background:var(--charcoal); color:#fff;{% endif %}">NEEDS REVIEW</a>
-      <a href="{{ url_for('dashboard', status='approved') }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">READY TO POST</a>
+      {% if current_role == 'owner' %}
+        <a href="{{ url_for('dashboard', status='pending_review') }}" class="badge" style="{% if status_filter == 'pending_review' %}background:var(--charcoal); color:#fff;{% endif %}">NEEDS REVIEW</a>
+        <a href="{{ url_for('dashboard', status='approved') }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">AYAN'S BATCH</a>
+      {% else %}
+        <a href="{{ url_for('dashboard', status='approved') }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">READY TO POST</a>
+      {% endif %}
+      <a href="{{ url_for('dashboard', status='scheduled') }}" class="badge" style="{% if status_filter == 'scheduled' %}background:var(--charcoal); color:#fff;{% endif %}">POSTED</a>
       <a href="{{ url_for('dashboard', status='all') }}" class="badge" style="{% if status_filter == 'all' %}background:var(--charcoal); color:#fff;{% endif %}">ALL</a>
     </div>
   </div>
   <table>
-    <tr><th>ID</th><th>Niche</th><th>Title</th><th>Status</th><th>Action</th></tr>
+    <tr><th>ID</th><th>Niche</th><th>Title</th><th>Status</th><th>1-Click Post (YT / FB / TT)</th><th>Action</th></tr>
     {% for v in videos %}
+    {% set caption_text = ((v.title or v.fact_title or '') ~ '\n\n' ~ (v.description or '') ~ '\n\n' ~ (v.hashtags or '')) | trim %}
     <tr>
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
       <td><span class="badge">{{ v.niche }}</span></td>
       <td><strong>{{ v.title or v.fact_title }}</strong></td>
       <td><span class="badge">{{ v.status }}</span></td>
-      <td><a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">WATCH &amp; REVIEW</a></td>
+      <td>
+        {% if v.status in ('approved', 'downloaded', 'scheduled') %}
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <a class="btn btn-muted" style="padding:6px 10px;" href="{{ url_for('serve_video_media', video_id=v.id, download=1) }}">&#8595; MP4</a>
+          <button type="button" class="btn btn-muted" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="copyCaption(this)">COPY</button>
+          <button type="button" class="btn {% if v.scheduled_youtube %}btn-green{% endif %}" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'youtube', 'https://studio.youtube.com/')">
+            {% if v.scheduled_youtube %}&#10003; {% endif %}YT
+          </button>
+          <button type="button" class="btn {% if v.scheduled_facebook %}btn-green{% endif %}" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'facebook', 'https://business.facebook.com/latest/reels_composer')">
+            {% if v.scheduled_facebook %}&#10003; {% endif %}FB
+          </button>
+          <button type="button" class="btn {% if v.scheduled_tiktok %}btn-green{% endif %}" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'tiktok', 'https://www.tiktok.com/tiktokstudio/upload')">
+            {% if v.scheduled_tiktok %}&#10003; {% endif %}TT
+          </button>
+        </div>
+        {% else %}
+          <span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">APPROVE FIRST</span>
+        {% endif %}
+      </td>
+      <td><a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">OPEN</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="5" style="font-family:var(--font-mono); color:var(--muted);">NOTHING IN THIS QUEUE.</td></tr>
+    <tr><td colspan="6" style="font-family:var(--font-mono); color:var(--muted);">NOTHING IN THIS QUEUE.</td></tr>
     {% endfor %}
   </table>
 </div>
+
+<script>
+const CSRF_TOKEN = "{{ csrf_token() }}";
+function copyCaption(btn) {
+  const txt = btn.getAttribute("data-caption") || "";
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(txt);
+  }
+  const orig = btn.textContent;
+  btn.textContent = "COPIED!";
+  setTimeout(() => { btn.textContent = orig; }, 1200);
+}
+async function oneClickPost(btn, videoId, platform, uploadUrl) {
+  const txt = btn.getAttribute("data-caption") || "";
+  if (navigator.clipboard && txt) {
+    try { await navigator.clipboard.writeText(txt); } catch (e) {}
+  }
+  window.open(uploadUrl, "_blank", "noopener");
+  try {
+    const res = await fetch(`/videos/${videoId}/post/${platform}`, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": CSRF_TOKEN,
+        "X-Requested-With": "fetch"
+      }
+    });
+    if (res.ok) {
+      btn.classList.add("btn-green");
+      if (!btn.textContent.includes("✓")) {
+        btn.textContent = "✓ " + btn.textContent.trim();
+      }
+    }
+  } catch (e) {}
+}
+</script>
 {% endblock %}

@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS videos (
     rejection_reason TEXT,
     scheduled_youtube INTEGER NOT NULL DEFAULT 0,
     scheduled_facebook INTEGER NOT NULL DEFAULT 0,
+    scheduled_tiktok INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -104,9 +105,13 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path) -> None:
-    """Create tables and indexes if they do not exist."""
+    """Create tables and indexes if they do not exist, and run safe migrations."""
     with get_connection(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)").fetchall()}
+        if "scheduled_tiktok" not in cols:
+            conn.execute("ALTER TABLE videos ADD COLUMN scheduled_tiktok INTEGER NOT NULL DEFAULT 0")
+            conn.commit()
 
 
 def insert_fact(
