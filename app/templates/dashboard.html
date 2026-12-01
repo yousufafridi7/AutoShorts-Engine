@@ -2,11 +2,6 @@
 {% block title %}DASHBOARD // AUTOSHORT ENGINE{% endblock %}
 {% block content %}
 
-<div class="hazard-tape">
-  <span>// HALAL ZERO-COST VIDEO FACTORY &bull; SPACE + FOOTBALL ARCHIVE</span>
-  <span>DAILY TARGET: 4 SHORTS // 100% VERIFIED FACTS</span>
-</div>
-
 {% for w in low_fact_warnings %}
   <div class="warn-banner">[LOW FACT STOCK] {{ w }} <a href="{{ url_for('facts_page') }}">OPEN FACT BANK &rarr;</a></div>
 {% endfor %}
@@ -15,18 +10,20 @@
   <div class="card">
     <div class="stat-label">Buffer Days Left</div>
     <div class="stat-num accent">{{ buffer_days }}D</div>
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">{{ ready_unscheduled }} READY UNSCHEDULED</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">{{ ready_unscheduled }} READY TO SCHEDULE</div>
   </div>
   <div class="card">
-    <div class="stat-label">Pending Review</div>
+    <div class="stat-label">Needs Review</div>
     <div class="stat-num">{{ status_counts.get('pending_review', 0) }}</div>
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">APPROVED: {{ status_counts.get('approved', 0) }} | STOCK: {{ total_stock }}/28</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">APPROVED: {{ status_counts.get('approved', 0) }}</div>
   </div>
+  {% if current_role == 'owner' %}
   <div class="card">
     <div class="stat-label">Verified Facts</div>
     <div class="stat-num">{{ verified_counts.get('space', 0) }} / {{ verified_counts.get('football', 0) }}</div>
     <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">SPACE / FOOTBALL (MIN 28)</div>
   </div>
+  {% endif %}
   <div class="card" style="display:flex; flex-direction:column; gap:10px; justify-content:center;">
     <form method="post" action="{{ url_for('download_weekly') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -35,31 +32,28 @@
     {% if current_role == 'owner' %}
     <form method="post" action="{{ url_for('trigger_batch') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn" style="width:100%;">RUN NIGHTLY BATCH</button>
+      <button type="submit" class="btn" style="width:100%;">GENERATE VIDEOS NOW</button>
     </form>
     {% endif %}
   </div>
 </div>
 
-{% if failed_videos %}
+{% if failed_videos and current_role == 'owner' %}
 <div class="card" style="border-color:var(--primary);">
   <h3 style="margin-bottom:12px; color:var(--primary);">FAILED JOBS ({{ failed_videos|length }})</h3>
   <table>
-    <tr><th>ID</th><th>Niche</th><th>Fact</th><th>Stage</th><th>Error</th><th>Action</th></tr>
+    <tr><th>ID</th><th>Niche</th><th>Fact</th><th>Error</th><th>Action</th></tr>
     {% for v in failed_videos %}
     <tr>
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
       <td><span class="badge">{{ v.niche }}</span></td>
       <td>{{ v.fact_title }}</td>
-      <td style="font-family:var(--font-mono);">{{ v.current_stage }}</td>
       <td style="color:var(--primary); font-family:var(--font-mono); font-size:12px; max-width:340px;">{{ v.error }}</td>
       <td>
-        {% if current_role == 'owner' %}
         <form method="post" action="{{ url_for('retry_video', video_id=v.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-muted">RETRY</button>
         </form>
-        {% endif %}
       </td>
     </tr>
     {% endfor %}
@@ -69,27 +63,25 @@
 
 <div class="card">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
-    <h3 style="font-size:24px;">VIDEO PIPELINE QUEUE</h3>
-    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-      {% for st in ['pending_review', 'approved', 'downloaded', 'scheduled', 'queued', 'rejected', 'all'] %}
-        <a href="{{ url_for('dashboard', status=st) }}" class="badge" style="{% if status_filter == st %}background:var(--charcoal); color:#fff;{% endif %}">{{ st }}</a>
-      {% endfor %}
+    <h3 style="font-size:24px;">VIDEO QUEUE</h3>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <a href="{{ url_for('dashboard', status='pending_review') }}" class="badge" style="{% if status_filter == 'pending_review' %}background:var(--charcoal); color:#fff;{% endif %}">NEEDS REVIEW</a>
+      <a href="{{ url_for('dashboard', status='approved') }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">READY TO POST</a>
+      <a href="{{ url_for('dashboard', status='all') }}" class="badge" style="{% if status_filter == 'all' %}background:var(--charcoal); color:#fff;{% endif %}">ALL</a>
     </div>
   </div>
   <table>
-    <tr><th>ID</th><th>Niche</th><th>Title / Fact</th><th>Format / Layout</th><th>Status</th><th>Scheduled</th><th>Action</th></tr>
+    <tr><th>ID</th><th>Niche</th><th>Title</th><th>Status</th><th>Action</th></tr>
     {% for v in videos %}
     <tr>
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
       <td><span class="badge">{{ v.niche }}</span></td>
       <td><strong>{{ v.title or v.fact_title }}</strong></td>
-      <td style="font-family:var(--font-mono); font-size:12px; color:var(--muted);">{{ v.story_format or '-' }} / {{ v.lead_layout or '-' }}</td>
       <td><span class="badge">{{ v.status }}</span></td>
-      <td style="font-family:var(--font-mono); font-size:12px;">YT: {{ 'YES' if v.scheduled_youtube else 'NO' }} | FB: {{ 'YES' if v.scheduled_facebook else 'NO' }}</td>
-      <td><a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">REVIEW</a></td>
+      <td><a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">WATCH &amp; REVIEW</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="7" style="font-family:var(--font-mono); color:var(--muted);">NO VIDEOS IN '{{ status_filter }}'.</td></tr>
+    <tr><td colspan="5" style="font-family:var(--font-mono); color:var(--muted);">NOTHING IN THIS QUEUE.</td></tr>
     {% endfor %}
   </table>
 </div>

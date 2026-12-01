@@ -557,6 +557,26 @@ def create_app(settings: Settings | None = None) -> Flask:
         flash(f"Fact #{fact_id} verified.", "success")
         return redirect(request.referrer or url_for("facts_page"))
 
+    @flask_app.post("/facts/verify-all")
+    @owner_required
+    def verify_all_facts_route():
+        niche = request.form.get("niche", "all")
+        now = datetime.now(timezone.utc).isoformat()
+        with get_connection(cfg.db_path) as conn:
+            if niche in VALID_NICHES:
+                cur = conn.execute(
+                    "UPDATE facts SET status = 'verified', verified_by = ?, verified_at = ? WHERE status = 'draft' AND niche = ?",
+                    (session.get("username"), now, niche),
+                )
+            else:
+                cur = conn.execute(
+                    "UPDATE facts SET status = 'verified', verified_by = ?, verified_at = ? WHERE status = 'draft'",
+                    (session.get("username"), now),
+                )
+            conn.commit()
+        flash(f"Verified {cur.rowcount} draft fact(s).", "success")
+        return redirect(request.referrer or url_for("facts_page"))
+
     @flask_app.post("/facts/<int:fact_id>/reject")
     @owner_required
     def reject_fact_route(fact_id: int):

@@ -3,66 +3,70 @@
 {% block content %}
 
 {% if current_role == 'owner' %}
-<div class="grid">
-  <div class="card">
-    <h3 style="font-size:20px; margin-bottom:12px;">1-CLICK AUTO-DISCOVER DRAFT FACTS</h3>
-    <div style="display:flex; gap:10px; flex-wrap:wrap;">
-      <form method="post" action="{{ url_for('discover_facts_route') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="niche" value="space">
-        <button type="submit" class="btn btn-gold">FETCH SPACE (NASA + WIKI)</button>
-      </form>
-      <form method="post" action="{{ url_for('discover_facts_route') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="niche" value="football">
-        <button type="submit" class="btn btn-green">FETCH FOOTBALL (WIKI HISTORICAL)</button>
-      </form>
-    </div>
-  </div>
-
-  <div class="card">
-    <h3 style="font-size:20px; margin-bottom:12px;">CSV IMPORT</h3>
-    <form method="post" action="{{ url_for('import_csv_route') }}" enctype="multipart/form-data">
+<div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+  <div style="display:flex; gap:10px; flex-wrap:wrap;">
+    <form method="post" action="{{ url_for('discover_facts_route') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="file" name="csv_file" accept=".csv" required style="margin-bottom:10px;">
-      <button type="submit" class="btn">UPLOAD CSV</button>
+      <input type="hidden" name="niche" value="space">
+      <button type="submit" class="btn btn-gold">FETCH SPACE FACTS</button>
+    </form>
+    <form method="post" action="{{ url_for('discover_facts_route') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="niche" value="football">
+      <button type="submit" class="btn btn-green">FETCH FOOTBALL FACTS</button>
     </form>
   </div>
-</div>
-
-<div class="card">
-  <h3 style="font-size:20px; margin-bottom:12px;">ADD FACT MANUALLY</h3>
-  <form method="post" action="{{ url_for('add_fact_route') }}">
+  <form method="post" action="{{ url_for('verify_all_facts_route') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="grid">
-      <label>Niche
-        <select name="niche">
-          <option value="space">space</option>
-          <option value="football">football</option>
-        </select>
-      </label>
-      <label>Title <input type="text" name="title" required></label>
-      <label>Source Name <input type="text" name="source_name" required></label>
-      <label>Source URL <input type="url" name="source_url" required></label>
-    </div>
-    <label>Claim Text <textarea name="claim_text" rows="2" required></textarea></label>
-    <div class="grid">
-      <label>Key Numbers (comma or JSON list) <input type="text" name="key_numbers" placeholder="1300000, 350"></label>
-      <label>Named Entities (comma or JSON list) <input type="text" name="named_entities" placeholder="Jupiter, Earth"></label>
-    </div>
-    <label style="display:flex; align-items:center; gap:8px;">
-      <input type="checkbox" name="mark_verified" value="1" style="width:auto;"> MARK AS VERIFIED IMMEDIATELY
-    </label>
-    <button type="submit" class="btn btn-gold">SAVE FACT</button>
+    <input type="hidden" name="niche" value="{{ niche_filter }}">
+    <button type="submit" class="btn">VERIFY ALL DRAFTS</button>
   </form>
 </div>
+
+<details class="card" style="cursor:pointer;">
+  <summary style="font-family:var(--font-poster); font-size:20px; text-transform:uppercase; list-style:none;">+ ADD FACT MANUALLY / IMPORT CSV</summary>
+  <div style="margin-top:18px; cursor:default;">
+    <div style="margin-bottom:20px; padding-bottom:16px; border-bottom:2px solid var(--border);">
+      <h4 style="font-family:var(--font-mono); font-size:12px; margin-bottom:8px;">CSV IMPORT</h4>
+      <form method="post" action="{{ url_for('import_csv_route') }}" enctype="multipart/form-data" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="file" name="csv_file" accept=".csv" required style="width:auto; margin:0;">
+        <button type="submit" class="btn">UPLOAD CSV</button>
+      </form>
+    </div>
+
+    <form method="post" action="{{ url_for('add_fact_route') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid">
+        <label>Niche
+          <select name="niche">
+            <option value="space">space</option>
+            <option value="football">football</option>
+          </select>
+        </label>
+        <label>Title <input type="text" name="title" required></label>
+        <label>Source Name <input type="text" name="source_name" required></label>
+        <label>Source URL <input type="url" name="source_url" required></label>
+      </div>
+      <label>Claim Text <textarea name="claim_text" rows="2" required></textarea></label>
+      <div class="grid">
+        <label>Key Numbers (comma or JSON list) <input type="text" name="key_numbers" placeholder="1300000, 350"></label>
+        <label>Named Entities (comma or JSON list) <input type="text" name="named_entities" placeholder="Jupiter, Earth"></label>
+      </div>
+      <label style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" name="mark_verified" value="1" style="width:auto;"> MARK AS VERIFIED IMMEDIATELY
+      </label>
+      <button type="submit" class="btn btn-gold">SAVE FACT</button>
+    </form>
+  </div>
+</details>
 {% endif %}
 
 <div class="card">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
     <h3 style="font-size:24px;">FACT BANK</h3>
     <div style="display:flex; gap:6px; flex-wrap:wrap;">
-      {% for st in ['all', 'draft', 'verified', 'reserved', 'used', 'rejected'] %}
+      {% for st in ['all', 'draft', 'verified', 'used'] %}
         <a href="{{ url_for('facts_page', niche=niche_filter, status=st) }}" class="badge" style="{% if status_filter == st %}background:var(--charcoal); color:#fff;{% endif %}">{{ st }}</a>
       {% endfor %}
     </div>
@@ -75,7 +79,7 @@
       <td><span class="badge">{{ f.niche }}</span></td>
       <td>
         <strong>{{ f.title }}</strong><br>
-        <small style="color:var(--muted);">{{ f.claim_text[:160] }}{% if f.claim_text|length > 160 %}...{% endif %}</small>
+        <small style="color:var(--muted);">{{ f.claim_text[:140] }}{% if f.claim_text|length > 140 %}...{% endif %}</small>
       </td>
       <td><a href="{{ f.source_url }}" target="_blank" rel="noopener">{{ f.source_name }}</a></td>
       <td><span class="badge">{{ f.status }}</span></td>
@@ -90,7 +94,7 @@
             <button type="submit" class="btn btn-red">REJECT</button>
           </form>
         {% else %}
-          -
+          <span style="font-family:var(--font-mono); color:var(--muted);">-</span>
         {% endif %}
       </td>
     </tr>
