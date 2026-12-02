@@ -2,12 +2,6 @@
 {% block title %}DASHBOARD // AUTOSHORT ENGINE{% endblock %}
 {% block content %}
 
-{% if current_role == 'owner' %}
-  {% for w in low_fact_warnings %}
-    <div class="warn-banner">[LOW IDEA STOCK] {{ w }} <a href="{{ url_for('facts_page') }}">OPEN IDEAS &amp; FACTS &rarr;</a></div>
-  {% endfor %}
-{% endif %}
-
 <div class="grid">
   <div class="card">
     <div class="stat-label">Buffer Days Left</div>
