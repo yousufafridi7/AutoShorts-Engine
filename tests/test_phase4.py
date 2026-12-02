@@ -234,3 +234,25 @@ def test_pick_format_layout_basic(db_conn: sqlite3.Connection):
     assert lead_layout in LAYOUT_DECLARATIONS
     assert "space" in LAYOUT_DECLARATIONS[lead_layout]["niches"]
 
+
+def test_hook_formulas_and_humanizer_fast_path():
+    """Verify 26 hook formulas exist and clean scripts bypass extra humanizer API calls."""
+    from app.planner import HOOK_FORMULAS, humanize_script
+
+    assert len(HOOK_FORMULAS) == 26
+    clean_script = ScriptJSON(
+        hook="The Sun fits 1.3 million Earths inside it.",
+        scenes=[
+            ScriptScene(
+                layout="kinetic_headline",
+                narration="The Sun holds 1.3 million Earths inside its volume.",
+                parameters={"kicker": "SOLAR SCALE", "headline": "1.3 MILLION EARTHS"},
+            )
+        ],
+        title="How Big Is The Sun?",
+        description="Source: NASA",
+        hashtags=["space", "sun", "science"],
+    )
+    res = humanize_script(clean_script, {"claim_text": "The Sun is 1.3 million times larger than Earth."})
+    assert res is clean_script
+

@@ -26,9 +26,9 @@ SAMPLE_SCRIPT = {
             "layout": "ranked_list",
             "parameters": {
                 "items": [
-                    {"rank": 1, "label": "THE CONTEXT", "value": "8 MIN DELAY"},
-                    {"rank": 2, "label": "THE LEAN", "value": "107K KM/H"},
-                    {"rank": 3, "label": "THE SNAPBACK", "value": "-100 °C"},
+                    {"rank": 1, "label": "LIGHT DELAY", "value": "8 MIN"},
+                    {"rank": 2, "label": "ORBITAL ESCAPE", "value": "107K KM/H"},
+                    {"rank": 3, "label": "OCEAN FREEZE", "value": "-100 °C"},
                 ],
             },
         },

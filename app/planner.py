@@ -129,11 +129,76 @@ class ScriptScene(BaseModel):
 
 
 class ScriptJSON(BaseModel):
-    hook: str = Field(description="Opening hook narration (8-15 words, attention-grabbing)")
+    hook: str = Field(description="Opening hook narration (8-16 words, attention-grabbing)")
     scenes: list[ScriptScene] = Field(description="3-5 scenes, each with layout, narration, and parameters")
     title: str = Field(description="YouTube Shorts title (max 80 chars)")
     description: str = Field(description="YouTube description with source credit (max 300 chars)")
     hashtags: list[str] = Field(description="3-5 relevant hashtags without # prefix")
+
+
+class HookCandidate(BaseModel):
+    formula_id: int = Field(description="1-26 hook formula index used")
+    hook_text: str = Field(description="8-16 word spoken opening hook")
+    score: int = Field(description="Strength score 1-10 on curiosity, clarity, and shock")
+    reason: str = Field(description="Brief reason for the score")
+
+
+class HookSelectionResult(BaseModel):
+    candidates: list[HookCandidate] = Field(description="3 hook candidates scored 1-10")
+    best_hook: str = Field(description="The highest-scoring hook (rewrite if none scored >= 8)")
+
+
+# ---------------------------------------------------------------------------
+# 26 Proven Hook Formulas + Voice Profile (Skill System)
+# ---------------------------------------------------------------------------
+
+HOOK_FORMULAS = [
+    "1. Impossible Scale: 'X is so big/fast/old that [relatable comparison].'",
+    "2. Direct Contrarian: 'Everything you learned about X is backwards.'",
+    "3. Time-Delay Shock: 'Right now, X is happening, and we won't know for Y.'",
+    "4. Hidden Rule/Constraint: 'Nobody talks about the one rule that keeps X alive.'",
+    "5. Exact Number Anchor: 'One single [number] changed [entity] forever.'",
+    "6. What-If Extinction/Vanish: 'What actually happens if X vanished right now?'",
+    "7. Underdog Anomaly: 'Statistically, X should never have happened.'",
+    "8. Silent Killer/Danger: 'The deadliest thing about X isn't what you think.'",
+    "9. Unbroken Record: 'For X years, nobody has come close to this.'",
+    "10. Two-Second Mystery: 'Look closely at X — something is missing.'",
+    "11. Tiny vs Massive: 'Something the size of X can destroy/outweigh Y.'",
+    "12. First-Time Witness: 'In [year], humans saw something that shouldn't exist.'",
+    "13. Countdown Stakes: 'Three seconds decided the fate of X.'",
+    "14. Misunderstood Hero/Villain: 'X gets blamed for Y, but the truth is weirder.'",
+    "15. Zero-to-Hundred Flip: 'In under [time], X went from nothing to unstoppable.'",
+    "16. Sensory Immersion: 'If you stood on X, you'd last less than [time].'",
+    "17. Broken Math: 'The numbers behind X literally break normal physics/records.'",
+    "18. Forgotten Turning Point: 'One quiet moment in [year] rewrote history.'",
+    "19. Direct Challenge: 'Most fans/people miss the real reason X happened.'",
+    "20. Paradox Reveal: 'The colder/smaller/slower X gets, the deadlier it becomes.'",
+    "21. Proof in Plain Sight: 'There's a clue inside X that explains everything.'",
+    "22. Outnumbered Odds: 'Against [number] odds, X pulled off the impossible.'",
+    "23. Frozen in Time: 'X hasn't changed a millimeter in [number] years.'",
+    "24. Chain Reaction: 'One tiny shift in X triggers a domino effect across Y.'",
+    "25. Secret Cost: 'Winning/surviving X came with a bizarre hidden price.'",
+    "26. Snapback Tease: 'The first part of X makes sense — the ending doesn't.'",
+]
+
+BANNED_AI_PHRASES = (
+    "buckle up",
+    "delve",
+    "tapestry",
+    "mind-blowing",
+    "let's dive in",
+    "in today's video",
+    "ever wondered",
+    "it's worth noting",
+    "picture this",
+    "here's the crazy part",
+)
+
+VOICE_PROFILE_RULES = """VOICE & HUMANIZER RULES (for natural Kokoro speech):
+- Sound like a sharp, curious human narrator talking to a friend (zero hype-bro or robotic AI tone).
+- Use short, punchy sentences (6-14 words on average) with active verbs.
+- NEVER use banned AI clichés: "buckle up", "delve", "tapestry", "mind-blowing", "let's dive in", "in today's video", "ever wondered", "it's worth noting", "picture this", "here's the crazy part".
+- Keep every number and proper noun strictly from the fact record."""
 
 
 # ---------------------------------------------------------------------------
@@ -255,7 +320,13 @@ def _get_gemini_client():
     )
 
 
-def _build_writer_prompt(fact: dict[str, Any], story_format: str, lead_layout: str, niche: str) -> str:
+def _build_writer_prompt(
+    fact: dict[str, Any],
+    story_format: str,
+    lead_layout: str,
+    niche: str,
+    winning_hook: str | None = None,
+) -> str:
     """Build the prompt for the Gemini writer model."""
     # Parse JSON fields
     key_numbers = fact.get("key_numbers", "[]")
@@ -269,6 +340,11 @@ def _build_writer_prompt(fact: dict[str, Any], story_format: str, lead_layout: s
         lid for lid, decl in LAYOUT_DECLARATIONS.items()
         if niche in decl["niches"]
     ]
+    hook_instruction = (
+        f'- Use this pre-scored winning hook verbatim (or tightly polished without adding new facts): "{winning_hook}"'
+        if winning_hook
+        else "- Hook: 8-16 words, grabs attention immediately."
+    )
 
     return f"""You are a scriptwriter for short vertical fact videos (YouTube Shorts / Reels).
 Write a script for a {niche} facts channel in the "{story_format}" format.
@@ -280,6 +356,8 @@ FACT RECORD:
 - Named Entities: {json.dumps(named_entities)}
 - Source: {fact['source_name']} ({fact['source_url']})
 
+{VOICE_PROFILE_RULES}
+
 RULES (TRIPLE HOOK RETENTION STRUCTURE):
 1. Use ONLY facts from the record above. Do NOT invent any numbers, names, or claims.
 2. Every number and proper noun in narration and on-screen text MUST exist in the fact record.
@@ -290,9 +368,10 @@ RULES (TRIPLE HOOK RETENTION STRUCTURE):
 4. The lead/primary layout MUST be "{lead_layout}".
 5. Available layouts for scenes: {json.dumps(available_layouts)}
 6. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
-7. Hook: 8-16 words, grabs attention immediately.
+7. {hook_instruction}
 8. Each scene needs: layout ID, narration text (30-55 words), layout parameters, and optional sound events.
-9. Layout parameters vary by layout:
+9. IMPORTANT: Never put framework labels like "THE CONTEXT", "THE LEAN", or "THE SNAPBACK" as on-screen text — use real topic labels!
+10. Layout parameters vary by layout:
    - kinetic_headline: kicker (short label), headline (main text), subtext (optional detail)
    - scale_bar_counter: label, target_value (number), unit, subtext, fill_percent (0-100)
    - ranked_list: items (list of {{rank, label, value}})
@@ -313,18 +392,91 @@ RULES (TRIPLE HOOK RETENTION STRUCTURE):
 """
 
 
+def generate_and_score_hooks(
+    fact: dict[str, Any],
+    story_format: str,
+    niche: str,
+) -> str:
+    """Skill: Generate 3 hooks from the 26 Hook Formulas, score 1-10, and pick best."""
+    from google.genai import types
+
+    client = _get_gemini_client()
+    settings = get_settings()
+    formulas_block = "\n".join(HOOK_FORMULAS)
+
+    prompt = f"""You are a viral short-form hook specialist for a {niche} facts channel ({story_format} format).
+FACT: {fact['title']} — {fact['claim_text']}
+Allowed Numbers: {fact.get('key_numbers', '[]')}
+Allowed Entities: {fact.get('named_entities', '[]')}
+
+{VOICE_PROFILE_RULES}
+
+26 PROVEN HOOK FORMULAS:
+{formulas_block}
+
+TASK:
+1. Write 3 distinct 8-16 word spoken opening hooks using 3 DIFFERENT formulas above.
+2. Use ONLY numbers/entities from the fact above.
+3. Score each hook 1-10 on curiosity gap, clarity, and immediate punch.
+4. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
+
+    response = client.models.generate_content(
+        model=settings.gemini_checker_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=HookSelectionResult,
+            temperature=0.7,
+        ),
+    )
+    res = response.parsed or HookSelectionResult.model_validate_json(response.text)
+    return res.best_hook.strip()
+
+
+def humanize_script(script: ScriptJSON, fact: dict[str, Any]) -> ScriptJSON:
+    """Skill: Polish narration for natural spoken rhythm & strip any banned AI clichés."""
+    from google.genai import types
+
+    full_text = (script.hook + " " + " ".join(s.narration for s in script.scenes)).lower()
+    has_cliche = any(phrase in full_text for phrase in BANNED_AI_PHRASES)
+    if not has_cliche:
+        # Fast path: still run lightweight polish only when needed or keep tight
+        return script
+
+    client = _get_gemini_client()
+    settings = get_settings()
+    prompt = f"""Rewrite ONLY the spoken narration (hook + scenes[].narration) of this script to remove any AI clichés and sound natural when spoken aloud.
+Keep ALL layouts, parameters, numbers, and proper nouns 100% identical to the fact record.
+{VOICE_PROFILE_RULES}
+
+FACT: {fact.get('claim_text', '')}
+SCRIPT JSON: {script.model_dump_json()}"""
+
+    response = client.models.generate_content(
+        model=settings.gemini_checker_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ScriptJSON,
+            temperature=0.3,
+        ),
+    )
+    return response.parsed or ScriptJSON.model_validate_json(response.text)
+
+
 def generate_script(
     fact: dict[str, Any],
     story_format: str,
     lead_layout: str,
     niche: str,
+    winning_hook: str | None = None,
 ) -> ScriptJSON:
     """Call Gemini writer model to generate structured script JSON."""
     from google.genai import types
 
     client = _get_gemini_client()
     settings = get_settings()
-    prompt = _build_writer_prompt(fact, story_format, lead_layout, niche)
+    prompt = _build_writer_prompt(fact, story_format, lead_layout, niche, winning_hook=winning_hook)
 
     response = client.models.generate_content(
         model=settings.gemini_writer_model,
@@ -606,16 +758,22 @@ def plan_script(
 
     for attempt in range(max_retries + 1):
         try:
-            # Step 1: Generate script
-            script = generate_script(fact, story_format, lead_layout, niche)
+            # Step 1: 26-Formula Hook Writer + Scorer
+            winning_hook = generate_and_score_hooks(fact, story_format, niche)
 
-            # Step 2: Code check - numbers and entities
+            # Step 2: Generate Triple-Hook 40-80s script
+            script = generate_script(fact, story_format, lead_layout, niche, winning_hook=winning_hook)
+
+            # Step 3: Humanizer & Voice-Profile Polish
+            script = humanize_script(script, fact)
+
+            # Step 4: Code check - numbers and entities
             code_violations = check_numbers_and_entities(script, fact)
             if code_violations:
                 last_error = f"Code check failed: {'; '.join(code_violations)}"
                 continue
 
-            # Step 3: Model check - claims verification
+            # Step 5: Model check - claims verification
             model_violations = check_claims_with_model(script, fact)
             if model_violations:
                 last_error = f"Model check failed: {'; '.join(model_violations)}"
