@@ -109,6 +109,7 @@ def render_video_mp4(
     finally:
         if proc.stdin and not proc.stdin.closed:
             proc.stdin.close()
+            proc.stdin = None
 
     _, stderr_bytes = proc.communicate()
     if proc.returncode != 0:

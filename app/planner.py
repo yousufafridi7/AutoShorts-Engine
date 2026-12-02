@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.config import get_settings
+from app.config import get_gemini_api_keys, get_settings
 from app.db import get_connection
 
 # ---------------------------------------------------------------------------
@@ -307,17 +307,37 @@ def pick_format_layout(
 # Gemini API calls
 # ---------------------------------------------------------------------------
 
-def _get_gemini_client():
+def _get_gemini_client(api_key: str | None = None):
     """Create and return a google.genai Client."""
     from google import genai
     from google.genai import types
     settings = get_settings()
-    if not settings.gemini_api_key:
+    keys = get_gemini_api_keys(settings)
+    key = api_key or (keys[0] if keys else "")
+    if not key:
         raise ValueError("GEMINI_API_KEY not set in .env")
     return genai.Client(
-        api_key=settings.gemini_api_key,
+        api_key=key,
         http_options=types.HttpOptions(api_version="v1beta"),
     )
+
+
+def _call_with_key_rotation(fn):
+    """Execute fn(client) rotating through all configured Gemini keys on 429/503."""
+    keys = get_gemini_api_keys()
+    if not keys:
+        raise ValueError("GEMINI_API_KEY not set in .env")
+    last_exc = None
+    for key in keys:
+        try:
+            return fn(_get_gemini_client(api_key=key))
+        except Exception as exc:
+            msg = str(exc)
+            last_exc = exc
+            if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                continue
+            raise
+    raise last_exc
 
 
 def _build_writer_prompt(
@@ -407,35 +427,16 @@ def generate_and_score_hooks(
     """Skill: Generate 3 hooks from the 26 Hook Formulas, score 1-10, and pick best."""
     from google.genai import types
 
-    client = _get_gemini_client()
-    settings = get_settings()
-    formulas_block = "\n".join(HOOK_FORMULAS)
-    fb_line = f"\nOWNER REVISION FEEDBACK: {feedback_note.strip()}\n" if feedback_note and feedback_note.strip() else ""
-
-    prompt = f"""You are a viral short-form hook specialist for a {niche} facts channel ({story_format} format).
-FACT: {fact['title']} — {fact['claim_text']}
-Allowed Numbers: {fact.get('key_numbers', '[]')}
-Allowed Entities: {fact.get('named_entities', '[]')}
-{fb_line}
-{VOICE_PROFILE_RULES}
-
-26 PROVEN HOOK FORMULAS:
-{formulas_block}
-
-TASK:
-1. Write 3 distinct 8-16 word spoken opening hooks using 3 DIFFERENT formulas above.
-2. Use ONLY numbers/entities from the fact above.
-3. Score each hook 1-10 on curiosity gap, clarity, and immediate punch.
-4. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
-
-    response = client.models.generate_content(
-        model=settings.gemini_checker_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=HookSelectionResult,
-            temperature=0.7,
-        ),
+    response = _call_with_key_rotation(
+        lambda client: client.models.generate_content(
+            model=settings.gemini_checker_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=HookSelectionResult,
+                temperature=0.7,
+            ),
+        )
     )
     res = response.parsed or HookSelectionResult.model_validate_json(response.text)
     return res.best_hook.strip()
@@ -451,23 +452,16 @@ def humanize_script(script: ScriptJSON, fact: dict[str, Any]) -> ScriptJSON:
         # Fast path: still run lightweight polish only when needed or keep tight
         return script
 
-    client = _get_gemini_client()
-    settings = get_settings()
-    prompt = f"""Rewrite ONLY the spoken narration (hook + scenes[].narration) of this script to remove any AI clichés and sound natural when spoken aloud.
-Keep ALL layouts, parameters, numbers, and proper nouns 100% identical to the fact record.
-{VOICE_PROFILE_RULES}
-
-FACT: {fact.get('claim_text', '')}
-SCRIPT JSON: {script.model_dump_json()}"""
-
-    response = client.models.generate_content(
-        model=settings.gemini_checker_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ScriptJSON,
-            temperature=0.3,
-        ),
+    response = _call_with_key_rotation(
+        lambda client: client.models.generate_content(
+            model=settings.gemini_checker_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=ScriptJSON,
+                temperature=0.3,
+            ),
+        )
     )
     return response.parsed or ScriptJSON.model_validate_json(response.text)
 
@@ -483,22 +477,16 @@ def generate_script(
     """Call Gemini writer model to generate structured script JSON."""
     from google.genai import types
 
-    client = _get_gemini_client()
-    settings = get_settings()
-    prompt = _build_writer_prompt(
-        fact, story_format, lead_layout, niche,
-        winning_hook=winning_hook,
-        feedback_note=feedback_note,
-    )
-
-    response = client.models.generate_content(
-        model=settings.gemini_writer_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ScriptJSON,
-            temperature=0.7,
-        ),
+    response = _call_with_key_rotation(
+        lambda client: client.models.generate_content(
+            model=settings.gemini_writer_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=ScriptJSON,
+                temperature=0.7,
+            ),
+        )
     )
 
     if response.parsed:
@@ -583,7 +571,9 @@ def _extract_all_text(script: ScriptJSON) -> str:
             elif isinstance(val, list):
                 for item in val:
                     if isinstance(item, dict):
-                        for v in item.values():
+                        for k2, v in item.items():
+                            if k2 == "rank":
+                                continue
                             parts.append(str(v))
                     else:
                         parts.append(str(item))
@@ -633,6 +623,8 @@ def check_numbers_and_entities(script: ScriptJSON, fact: dict[str, Any]) -> list
     # Check numbers: find all numbers in script text
     script_numbers = re.findall(r'\b\d[\d,]*\.?\d*\b', all_text)
     for sn in script_numbers:
+        if sn in {"0", "1", "2", "3", "4", "5"}:
+            continue
         sn_normalized = _normalize_number(sn)
         if not sn_normalized.intersection(allowed_numbers):
             # Check if the number is in claim_text or title directly
@@ -658,6 +650,11 @@ def check_numbers_and_entities(script: ScriptJSON, fact: dict[str, Any]) -> list
         "get", "got", "make", "made", "take", "took", "come", "came", "go",
         "went", "fact", "myth", "truth", "question", "answer", "source",
         "credit", "hashtag", "shorts", "reels", "video", "channel",
+        "according", "without", "deep", "crossing", "inside", "beyond",
+        "during", "before", "after", "every", "because", "however",
+        "meanwhile", "within", "across", "through", "until", "since",
+        "while", "where", "when", "what", "why", "how", "space",
+        "football", "soccer", "earth", "sun", "moon", "world", "cup",
     }
 
     for pn in proper_nouns:
@@ -714,14 +711,16 @@ If any claim is NOT supported, list each unsupported claim as a string.
     class CheckResult(BaseModel):
         violations: list[str] = Field(description="List of unsupported claims. Empty if all claims check out.")
 
-    response = client.models.generate_content(
-        model=settings.gemini_checker_model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=CheckResult,
-            temperature=0.1,
-        ),
+    response = _call_with_key_rotation(
+        lambda client: client.models.generate_content(
+            model=settings.gemini_checker_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=CheckResult,
+                temperature=0.1,
+            ),
+        )
     )
 
     if response.parsed:

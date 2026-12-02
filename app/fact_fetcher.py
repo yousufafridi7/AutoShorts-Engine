@@ -228,7 +228,7 @@ def generate_viral_ideas(niche: str, count: int = 6) -> list[dict[str, Any]]:
     from pydantic import BaseModel, Field
     from google import genai
     from google.genai import types
-    from app.config import get_settings
+    from app.config import get_gemini_api_keys, get_settings
 
     class ViralIdea(BaseModel):
         title: str = Field(description="High-curiosity short video idea title (max 120 chars)")
@@ -242,7 +242,8 @@ def generate_viral_ideas(niche: str, count: int = 6) -> list[dict[str, Any]]:
         ideas: list[ViralIdea]
 
     settings = get_settings()
-    if not settings.gemini_api_key:
+    keys = get_gemini_api_keys(settings)
+    if not keys:
         return []
 
     niche_guide = (
@@ -264,35 +265,39 @@ REQUIREMENTS:
 2. Every claim_text must contain ONLY true, verifiable facts, exact numbers, and real entities.
 3. All key_numbers and named_entities in claim_text MUST be listed in key_numbers and named_entities."""
 
-    try:
-        client = genai.Client(
-            api_key=settings.gemini_api_key,
-            http_options=types.HttpOptions(api_version="v1beta"),
-        )
-        resp = client.models.generate_content(
-            model=settings.gemini_writer_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=ViralIdeaBatch,
-                temperature=0.85,
-            ),
-        )
-        batch = resp.parsed or ViralIdeaBatch.model_validate_json(resp.text)
-        return [
-            {
-                "niche": niche,
-                "title": item.title[:200],
-                "claim_text": item.claim_text[:600],
-                "key_numbers": item.key_numbers,
-                "named_entities": item.named_entities,
-                "source_name": item.source_name,
-                "source_url": item.source_url,
-            }
-            for item in batch.ideas
-        ]
-    except Exception as exc:
-        return [{"error": str(exc)}]
+    last_exc = None
+    for key in keys:
+        try:
+            client = genai.Client(
+                api_key=key,
+                http_options=types.HttpOptions(api_version="v1beta"),
+            )
+            resp = client.models.generate_content(
+                model=settings.gemini_writer_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ViralIdeaBatch,
+                    temperature=0.85,
+                ),
+            )
+            batch = resp.parsed or ViralIdeaBatch.model_validate_json(resp.text)
+            return [
+                {
+                    "niche": niche,
+                    "title": item.title[:200],
+                    "claim_text": item.claim_text[:600],
+                    "key_numbers": item.key_numbers,
+                    "named_entities": item.named_entities,
+                    "source_name": item.source_name,
+                    "source_url": item.source_url,
+                }
+                for item in batch.ideas
+            ]
+        except Exception as exc:
+            last_exc = exc
+            continue
+    return [{"error": str(last_exc)}]
 
 
 # ---------------------------------------------------------------------------

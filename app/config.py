@@ -34,6 +34,12 @@ class Settings:
     halal_no_music: bool = os.getenv("HALAL_NO_MUSIC", "true").lower() == "true"
 
 
+def get_gemini_api_keys(settings: Settings | None = None) -> list[str]:
+    """Return ordered list of Gemini API keys (supports comma-separated GEMINI_API_KEYS or GEMINI_API_KEY)."""
+    raw = os.getenv("GEMINI_API_KEYS", "").strip() or (settings.gemini_api_key if settings else os.getenv("GEMINI_API_KEY", ""))
+    return [k.strip() for k in raw.split(",") if k.strip()]
+
+
 def get_settings() -> Settings:
     """Return current settings loaded from environment."""
     return Settings(
