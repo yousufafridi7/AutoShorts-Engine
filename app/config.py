@@ -21,8 +21,8 @@ class Settings:
     assets_dir: Path = Path(os.getenv("ASSETS_DIR", str(BASE_DIR / "assets")))
 
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
-    gemini_writer_model: str = os.getenv("GEMINI_WRITER_MODEL", "gemini-2.5-flash")
-    gemini_checker_model: str = os.getenv("GEMINI_CHECKER_MODEL", "gemini-2.5-flash-lite")
+    gemini_writer_model: str = os.getenv("GEMINI_WRITER_MODEL", "gemini-3.5-flash")
+    gemini_checker_model: str = os.getenv("GEMINI_CHECKER_MODEL", "gemini-3.5-flash-lite")
 
     default_voice: str = os.getenv("DEFAULT_VOICE", "am_michael")
     default_voice_speed: float = float(os.getenv("DEFAULT_VOICE_SPEED", "1.06"))
@@ -43,8 +43,8 @@ def get_settings() -> Settings:
         output_dir=Path(os.getenv("OUTPUT_DIR", str(BASE_DIR / "output"))),
         assets_dir=Path(os.getenv("ASSETS_DIR", str(BASE_DIR / "assets"))),
         gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
-        gemini_writer_model=os.getenv("GEMINI_WRITER_MODEL", "gemini-2.5-flash"),
-        gemini_checker_model=os.getenv("GEMINI_CHECKER_MODEL", "gemini-2.5-flash-lite"),
+        gemini_writer_model=os.getenv("GEMINI_WRITER_MODEL", "gemini-3.5-flash"),
+        gemini_checker_model=os.getenv("GEMINI_CHECKER_MODEL", "gemini-3.5-flash-lite"),
         default_voice=os.getenv("DEFAULT_VOICE", "am_michael"),
         default_voice_speed=float(os.getenv("DEFAULT_VOICE_SPEED", "1.06")),
         safe_top_px=int(os.getenv("SAFE_TOP_PX", "250")),
