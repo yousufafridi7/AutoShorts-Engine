@@ -65,6 +65,7 @@ def _build_render_payload(
                 "kicker": f"{niche.upper()} FACT",
                 "headline": script_json.get("hook", ""),
                 "subtext": first_scene.get("parameters", {}).get("kicker", ""),
+                "mood": first_scene.get("parameters", {}).get("mood"),
             },
         })
 

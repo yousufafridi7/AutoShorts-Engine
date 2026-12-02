@@ -20,10 +20,10 @@ def generate_halal_assets(work_dir: Path, niche: str, duration: float) -> dict[s
 
     fade_out_st = max(0.3, duration - 0.5)
     if niche == "football":
-        # Distant stadium crowd murmur (filtered pink/brown noise, zero chants/drums)
+        # Stadium crowd murmur (filtered pink noise with gentle swell, zero chants/drums)
         amb_af = (
-            f"bandpass=f=420:w=520,tremolo=f=0.35:d=0.25,"
-            f"afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.2f}:d=0.5"
+            f"highpass=f=140,lowpass=f=950,tremolo=f=0.45:d=0.35,"
+            f"afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_st:.2f}:d=0.4"
         )
         noise_color = "pink"
     else:
@@ -132,10 +132,11 @@ def mix_halal_soundtrack(
         "-i", str(assets["whoosh"]),    # 3: whoosh
     ]
 
+    amb_vol = "-15dB" if niche == "football" else "-20dB"
     filters = [
         "[0]aformat=sample_rates=48000:channel_layouts=stereo,volume=0dB[v]",
-        "[1]aformat=sample_rates=48000:channel_layouts=stereo,volume=-22dB[amb]",
-        "[2]adelay=50|50,volume=-6dB[th0]",
+        f"[1]aformat=sample_rates=48000:channel_layouts=stereo,volume={amb_vol}[amb]",
+        "[2]adelay=50|50,volume=-5dB[th0]",
     ]
     labels = ["[v]", "[amb]", "[th0]"]
 

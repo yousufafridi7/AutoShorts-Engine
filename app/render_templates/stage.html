@@ -157,9 +157,33 @@
   <svg id="bg-svg" viewBox="0 0 1080 1920">
     <g id="stars-far"></g>
     <g id="stars-near"></g>
+    <g id="football-bg" style="display:none;">
+      <defs>
+        <linearGradient id="beamL" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#4ade80" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#04110b" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="beamR" x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#ffd166" stop-opacity="0.18"/>
+          <stop offset="100%" stop-color="#04110b" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <polygon id="fb-beam-l" points="0,0 240,0 780,1450 220,1450" fill="url(#beamL)"/>
+      <polygon id="fb-beam-r" points="1080,0 840,0 300,1450 860,1450" fill="url(#beamR)"/>
+      <g opacity="0.16" stroke="#4ade80" stroke-width="3" fill="none">
+        <rect x="70" y="1280" width="940" height="520" rx="14"/>
+        <line x1="540" y1="1280" x2="540" y2="1800"/>
+        <circle cx="540" cy="1540" r="110"/>
+      </g>
+      <g id="fb-sparks"></g>
+    </g>
   </svg>
 
   <svg id="scene-svg" viewBox="0 0 1080 1920"></svg>
+
+  <div id="retention-wrap" style="position:absolute;top:222px;left:60px;right:160px;height:6px;background:rgba(255,255,255,0.12);border-radius:999px;overflow:hidden;z-index:20;">
+    <div id="retention-fill" style="height:100%;width:0%;background:linear-gradient(90deg,#ff2e43,#ffd60a);border-radius:999px;"></div>
+  </div>
 
   <div id="safe-content">
     <div id="niche-pill">SPACE ARCHIVE</div>
@@ -218,6 +242,16 @@
       c.setAttribute('opacity', (0.4 + rng() * 0.45).toFixed(2));
       near.appendChild(c);
     }
+    const sparks = document.getElementById('fb-sparks');
+    for (let i = 0; i < 28; i++) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', (rng() * 1080).toFixed(1));
+      c.setAttribute('cy', (rng() * 1920).toFixed(1));
+      c.setAttribute('r', (2 + rng() * 3.5).toFixed(1));
+      c.setAttribute('fill', rng() > 0.5 ? '#4ade80' : '#ffd166');
+      c.setAttribute('opacity', (0.18 + rng() * 0.35).toFixed(2));
+      sparks.appendChild(c);
+    }
   })();
 
   window.SCENE_DATA = {
@@ -244,6 +278,9 @@
     const pill = document.getElementById('niche-pill');
     const isFootball = window.SCENE_DATA.niche === 'football';
     pill.textContent = isFootball ? 'FOOTBALL ARCHIVE' : 'SPACE ARCHIVE';
+    document.getElementById('stars-far').style.display = isFootball ? 'none' : 'block';
+    document.getElementById('stars-near').style.display = isFootball ? 'none' : 'block';
+    document.getElementById('football-bg').style.display = isFootball ? 'block' : 'none';
     document.getElementById('stage').dataset.baseBg = isFootball
       ? 'radial-gradient(circle at 45% 35%, #0b2418 0%, #04110b 65%, #010503 100%)'
       : 'radial-gradient(circle at 45% 35%, #0e1322 0%, #05060b 65%, #000000 100%)';
@@ -302,9 +339,25 @@
     const hHtml = formatEditorialHeadline(params.headline || 'HEADLINE');
     const sub = params.subtext || '';
     const isLight = !!params.light_flip;
+    const isScary = params.mood === 'scary' || String(params.headline || '').toLowerCase().includes('wasp');
 
     const shockP = clamp(localT / 0.9, 0, 1);
-    svg.innerHTML = `
+    const pulse = 1 + 0.06 * Math.sin(localT * 5.5);
+    svg.innerHTML = isScary ? `
+      <defs>
+        <radialGradient id="scaryOrb" cx="40%" cy="40%" r="60%">
+          <stop offset="0%" stop-color="#450a0a"/>
+          <stop offset="70%" stop-color="#140205"/>
+          <stop offset="100%" stop-color="#000000"/>
+        </radialGradient>
+      </defs>
+      <g transform="translate(460,860) scale(${pulse.toFixed(3)})">
+        <circle cx="0" cy="0" r="245" fill="rgba(220,38,38,0.18)"/>
+        <circle cx="0" cy="0" r="190" fill="url(#scaryOrb)" stroke="#ff2e43" stroke-width="5"/>
+        <path d="M -230 -40 Q 0 -130 230 -20" fill="none" stroke="#ff2e43" stroke-width="5" opacity="0.7"/>
+        <path d="M -210 60 Q 0 140 210 40" fill="none" stroke="#f97316" stroke-width="4" opacity="0.55"/>
+      </g>
+    ` : `
       <circle cx="460" cy="640" r="${lerp(60, 340, easeOutCubic(shockP)).toFixed(1)}"
         fill="none" stroke="${isLight ? '#dc2626' : '#ff2e43'}" stroke-width="6" opacity="${((1 - shockP) * 0.6).toFixed(2)}"/>
     `;
@@ -642,6 +695,14 @@
   window.renderAt = function(t) {
     document.getElementById('stars-far').setAttribute('transform', `translate(0, ${(-t * 12).toFixed(1)})`);
     document.getElementById('stars-near').setAttribute('transform', `translate(0, ${(-t * 30).toFixed(1)})`);
+    document.getElementById('fb-sparks').setAttribute('transform', `translate(0, ${(-t * 24).toFixed(1)})`);
+    const beamShift = Math.sin(t * 0.9) * 38;
+    document.getElementById('fb-beam-l').setAttribute('transform', `translate(${beamShift.toFixed(1)}, 0)`);
+    document.getElementById('fb-beam-r').setAttribute('transform', `translate(${(-beamShift).toFixed(1)}, 0)`);
+
+    const totalDur = Math.max(1.0, Number(window.SCENE_DATA.duration || 10.0));
+    const retFill = document.getElementById('retention-fill');
+    if (retFill) retFill.style.width = `${clamp((t / totalDur) * 100, 0, 100).toFixed(2)}%`;
 
     const scenes = window.SCENE_DATA.scenes || [];
     const host = document.getElementById('layout-host');
@@ -656,6 +717,8 @@
       const localT = Math.max(0, t - active.start);
       const dur = Math.max(0.5, active.end - active.start);
       const params = active.params || {};
+      const drift = lerp(1.0, 1.032, clamp(localT / dur, 0, 1));
+      host.style.transform = `scale(${drift.toFixed(4)})`;
 
       if (params.light_flip) {
         stage.classList.add('light-mode');

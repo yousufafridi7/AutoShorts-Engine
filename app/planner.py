@@ -119,6 +119,7 @@ class SceneParameters(BaseModel):
     year: str | None = None
     winner: str | None = None
     light_flip: bool | None = Field(default=None, description="Set true on the Contrarian Snapback / shocking reveal scene to trigger a light-mode pattern interrupt")
+    mood: str | None = Field(default=None, description="Visual mood: 'scary' (dark crimson storm/eclipse), 'hype', 'mystery', or 'normal'")
 
 
 class ScriptScene(BaseModel):
@@ -387,10 +388,11 @@ FACT RECORD:
 RULES (TRIPLE HOOK RETENTION STRUCTURE):
 1. Use ONLY facts from the record above. Do NOT invent any numbers, names, or claims.
 2. Every number and proper noun in narration and on-screen text MUST exist in the fact record.
-3. Structure the 40-80s story using the Triple Hook Method:
-   - 01 THE CONTEXT (Hook + Scene 1): Immediately establish who/what this is about in the first 3 seconds (no slow intros).
-   - 02 THE LEAN (Scene 2): Escalate curiosity and tension using scale, comparisons, or ranked steps.
-   - 03 CONTRARIAN SNAPBACK (Scene 3+): Deliver the most surprising/shocking fact from the record as a pattern interrupt, and set parameters.light_flip = true on that scene.
+3. Structure the 40-70s story using the Triple Hook + Open-Loop Retention Method:
+   - 01 THE CONTEXT (Hook + Scene 1): Punchy 7-12 word hook that opens a curiosity loop ("...until this happened"), immediately followed by Scene 1 setting the stakes.
+   - 02 THE LEAN (Scenes 2-3): Escalate tension with fast visual cuts (keep each scene 20-35 words so visuals switch every 8-12 seconds!).
+   - 03 CONTRARIAN SNAPBACK (Final Scene): Pay off the open loop with the most shocking reveal, and set parameters.light_flip = true on that scene.
+   - Set parameters.mood = "scary" on dark/dangerous space or intense moments so the visuals render a dark storm/eclipse mood.
 4. The lead/primary layout MUST be "{lead_layout}".
 5. Available layouts for scenes: {json.dumps(available_layouts)}
 6. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
@@ -441,10 +443,11 @@ Allowed Entities: {fact.get('named_entities', '[]')}
 {formulas_block}
 
 TASK:
-1. Write 3 distinct 8-16 word spoken opening hooks using 3 DIFFERENT formulas above.
-2. Use ONLY numbers/entities from the fact above.
-3. Score each hook 1-10 on curiosity gap, clarity, and immediate punch.
-4. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
+1. Write 3 distinct, punchy 7-12 word spoken opening hooks using 3 DIFFERENT formulas above.
+2. NEVER start with bland textbook phrasing like "Most fans miss..." or "The extreme conditions on...". Start with immediate action, shock, or an open curiosity loop that forces the viewer to keep watching!
+3. Use ONLY numbers/entities from the fact above.
+4. Score each hook 1-10 on curiosity gap, open-loop tension, and immediate punch.
+5. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
 
     response = _call_with_key_rotation(
         lambda client: client.models.generate_content(

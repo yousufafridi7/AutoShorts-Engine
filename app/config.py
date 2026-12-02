@@ -25,7 +25,7 @@ class Settings:
     gemini_checker_model: str = os.getenv("GEMINI_CHECKER_MODEL", "gemini-3.5-flash-lite")
 
     default_voice: str = os.getenv("DEFAULT_VOICE", "am_michael")
-    default_voice_speed: float = float(os.getenv("DEFAULT_VOICE_SPEED", "1.06"))
+    default_voice_speed: float = float(os.getenv("DEFAULT_VOICE_SPEED", "1.11"))
 
     safe_top_px: int = int(os.getenv("SAFE_TOP_PX", "250"))
     safe_bottom_px: int = int(os.getenv("SAFE_BOTTOM_PX", "450"))

@@ -97,8 +97,8 @@ def master_audio(raw_wav: Path, mastered_wav: Path) -> Path:
     af = (
         "highpass=f=85,"
         "equalizer=f=180:t=q:w=1.2:g=2.5,"
-        "equalizer=f=3500:t=q:w=1.5:g=3.0,"
-        "acompressor=threshold=-18dB:ratio=2.5:attack=8:release=70,"
+        "equalizer=f=3200:t=q:w=1.4:g=3.5,"
+        "acompressor=threshold=-16dB:ratio=3.0:attack=5:release=60,"
         "alimiter=limit=0.92"
     )
     subprocess.run(
@@ -115,7 +115,7 @@ def synthesize_text_segments(
     output_dir: Path,
     *,
     voice_preset: str = "am_michael",
-    speed: float = 1.06,
+    speed: float = 1.11,
     pipeline=None,
 ) -> dict[str, Any]:
     """
@@ -178,7 +178,7 @@ def synthesize_script(
     output_dir: Path,
     *,
     voice_preset: str = "am_michael",
-    speed: float = 1.06,
+    speed: float = 1.11,
     pipeline=None,
 ) -> dict[str, Any]:
     """Synthesize a structured script JSON (hook + scenes[].narration)."""
