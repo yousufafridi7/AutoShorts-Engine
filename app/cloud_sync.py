@@ -103,13 +103,45 @@ def _upload_asset(asset_name: str, src_path: Path, content_type: str = "applicat
     r.raise_for_status()
 
 
+_LAST_SYNC_CHECK = 0.0
+_LAST_REMOTE_TS = ""
+
+
 def sync_db_down(db_path: Path) -> bool:
     """Download autoshorts.db from GitHub storage release if present."""
+    global _LAST_REMOTE_TS
     try:
-        return _download_asset("autoshorts.db", db_path)
+        ok = _download_asset("autoshorts.db", db_path)
+        if ok:
+            rel = _get_or_create_release()
+            asset = next((a for a in rel.get("assets", []) if a["name"] == "autoshorts.db"), None)
+            if asset:
+                _LAST_REMOTE_TS = asset.get("updated_at", "")
+        return ok
     except Exception as exc:
         print(f"[cloud_sync] sync_db_down skipped: {exc}")
         return False
+
+
+def sync_db_if_stale(db_path: Path, ttl_sec: int = 60) -> None:
+    """Refresh local DB from storage-v1 if remote asset updated_at changed (rate-limited by ttl_sec)."""
+    global _LAST_SYNC_CHECK, _LAST_REMOTE_TS
+    import time
+    if not is_cloud_sync_enabled():
+        return
+    now = time.time()
+    if now - _LAST_SYNC_CHECK < ttl_sec:
+        return
+    _LAST_SYNC_CHECK = now
+    try:
+        rel = _get_or_create_release()
+        asset = next((a for a in rel.get("assets", []) if a["name"] == "autoshorts.db"), None)
+        remote_ts = asset.get("updated_at", "") if asset else ""
+        if remote_ts and remote_ts != _LAST_REMOTE_TS:
+            _download_asset("autoshorts.db", db_path)
+            _LAST_REMOTE_TS = remote_ts
+    except Exception as exc:
+        print(f"[cloud_sync] sync_db_if_stale skipped: {exc}")
 
 
 def sync_db_up(db_path: Path) -> None:

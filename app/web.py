@@ -29,6 +29,7 @@ from app.cloud_sync import (
     ensure_video_local,
     is_cloud_sync_enabled,
     sync_db_down,
+    sync_db_if_stale,
     sync_db_up,
     trigger_github_render_workflow,
 )
@@ -175,6 +176,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     @flask_app.get("/")
     @login_required
     def dashboard():
+        sync_db_if_stale(cfg.db_path)
         default_status = "approved" if session.get("role") == "reviewer" else "pending_review"
         status_filter = request.args.get("status", default_status)
         with get_connection(cfg.db_path) as conn:

@@ -664,9 +664,15 @@ def check_numbers_and_entities(script: ScriptJSON, fact: dict[str, Any]) -> list
             if sn not in claim_text and sn not in title:
                 violations.append(f"Number '{sn}' not found in fact record")
 
-    # Check proper nouns: find capitalized multi-letter words in narration
-    narration_text = script.hook + " " + " ".join(s.narration for s in script.scenes)
-    proper_nouns = re.findall(r'\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b', narration_text)
+    # Check proper nouns: ignore the first word of each sentence (always capitalized in English)
+    narration_text = script.hook + ". " + " ".join(s.narration for s in script.scenes)
+    sentences = re.split(r'(?<=[.!?])\s+|[\n\r]+', narration_text)
+    mid_sentence_chunks = []
+    for sent in sentences:
+        words_in_sent = sent.strip().split()
+        if len(words_in_sent) > 1:
+            mid_sentence_chunks.append(" ".join(words_in_sent[1:]))
+    proper_nouns = re.findall(r'\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*\b', " ".join(mid_sentence_chunks))
     # Common English words that start with capital at sentence start
     common_starts = {
         "the", "a", "an", "this", "that", "these", "it", "its", "but", "and",
