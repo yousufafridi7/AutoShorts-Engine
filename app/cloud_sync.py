@@ -113,8 +113,15 @@ def sync_db_down(db_path: Path) -> bool:
 
 
 def sync_db_up(db_path: Path) -> None:
-    """Upload autoshorts.db to GitHub storage release."""
+    """Checkpoint SQLite WAL and upload autoshorts.db to GitHub storage release."""
+    import sqlite3
     try:
+        if db_path.exists():
+            c = sqlite3.connect(str(db_path))
+            try:
+                c.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            finally:
+                c.close()
         _upload_asset("autoshorts.db", db_path, "application/x-sqlite3")
     except Exception as exc:
         print(f"[cloud_sync] sync_db_up warning: {exc}")
