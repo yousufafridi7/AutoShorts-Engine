@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS videos (
     description TEXT,
     hashtags TEXT,
     rejection_reason TEXT,
+    feedback_note TEXT,
     scheduled_youtube INTEGER NOT NULL DEFAULT 0,
     scheduled_facebook INTEGER NOT NULL DEFAULT 0,
     scheduled_tiktok INTEGER NOT NULL DEFAULT 0,
@@ -111,7 +112,9 @@ def init_db(db_path: Path) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)").fetchall()}
         if "scheduled_tiktok" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN scheduled_tiktok INTEGER NOT NULL DEFAULT 0")
-            conn.commit()
+        if "feedback_note" not in cols:
+            conn.execute("ALTER TABLE videos ADD COLUMN feedback_note TEXT")
+        conn.commit()
 
 
 def insert_fact(
@@ -217,6 +220,36 @@ def reject_video(conn: sqlite3.Connection, video_id: int, reason: str) -> None:
         (reason.strip(), now, video_id),
     )
     conn.execute("UPDATE facts SET status = 'verified' WHERE id = ?", (row["fact_id"],))
+
+
+def send_video_for_revision(conn: sqlite3.Connection, video_id: int, feedback: str) -> None:
+    """Queue video for regeneration in next batch with owner's feedback message."""
+    row = conn.execute("SELECT id FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Video {video_id} not found")
+    now = _now_iso()
+    conn.execute(
+        """
+        UPDATE videos
+        SET feedback_note = ?, status = 'queued', current_stage = 'queued',
+            error = NULL, retry_count = 0, updated_at = ?
+        WHERE id = ?
+        """,
+        (feedback.strip(), now, video_id),
+    )
+
+
+def disregard_video(conn: sqlite3.Connection, video_id: int, reason: str = "Disregarded by owner") -> None:
+    """Permanently reject both the video and its underlying fact/idea so a fresh one is used."""
+    row = conn.execute("SELECT fact_id FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Video {video_id} not found")
+    now = _now_iso()
+    conn.execute(
+        "UPDATE videos SET status = 'rejected', rejection_reason = ?, updated_at = ? WHERE id = ?",
+        (reason.strip(), now, video_id),
+    )
+    conn.execute("UPDATE facts SET status = 'rejected' WHERE id = ?", (row["fact_id"],))
 
 
 def create_user(

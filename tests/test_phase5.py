@@ -260,3 +260,90 @@ def test_full_dashboard_flow_take_approve_and_weekly_zip(tmp_path: Path):
         assert final_row["scheduled_facebook"] == 1
         assert final_row["scheduled_tiktok"] == 1
 
+
+def test_revision_feedback_disregard_and_ayan_views(tmp_path: Path):
+    """Test owner feedback revision queue, permanent disregard, auto-verify, and Ayan's 2-mode batch."""
+    from app.fact_fetcher import import_discovered_facts
+
+    cfg = _make_settings(tmp_path)
+    init_db(cfg.db_path)
+    with get_connection(cfg.db_path) as conn:
+        create_user(conn, "yousuf", "pass1234", role="owner")
+        create_user(conn, "ayan", "pass1234", role="reviewer")
+        res = import_discovered_facts(
+            conn,
+            [
+                {
+                    "niche": "space",
+                    "title": "What if Moon vanished?",
+                    "claim_text": "Tides drop by 75% and days shorten.",
+                    "key_numbers": ["75"],
+                    "named_entities": ["Moon"],
+                    "source_name": "NASA",
+                    "source_url": "https://science.nasa.gov/",
+                },
+                {
+                    "niche": "football",
+                    "title": "Why back-pass rule happened",
+                    "claim_text": "In 1992 FIFA banned keepers picking up back-passes.",
+                    "key_numbers": ["1992"],
+                    "named_entities": ["FIFA"],
+                    "source_name": "FIFA",
+                    "source_url": "https://fifa.com/",
+                },
+            ],
+            auto_verify=True,
+        )
+        assert res["inserted"] == 2
+        v_cnt = conn.execute("SELECT COUNT(*) FROM facts WHERE status = 'verified'").fetchone()[0]
+        assert v_cnt == 2
+
+        batch = run_nightly_batch(
+            conn, cfg, max_new_jobs=2, planner_fn=_fake_planner,
+            voice_fn=_fake_voice, sound_fn=_fake_sound, render_fn=_fake_render,
+        )
+        v1, v2 = batch["created_jobs"]
+
+    app = create_app(cfg)
+    client = app.test_client()
+
+    # Login as owner (yousuf) -> send v1 for revision, disregard v2
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post("/login", data={"csrf_token": csrf, "username": "yousuf", "password": "pass1234"})
+    csrf = _extract_csrf(client.get("/").get_data(as_text=True))
+
+    r_rev = client.post(
+        f"/videos/{v1}/revise",
+        data={"csrf_token": csrf, "feedback_note": "Make hook sharper"},
+    )
+    assert r_rev.status_code == 302
+
+    r_dis = client.post(
+        f"/videos/{v2}/disregard",
+        data={"csrf_token": csrf, "reason": "Boring angle"},
+    )
+    assert r_dis.status_code == 302
+
+    with get_connection(cfg.db_path) as conn:
+        row1 = conn.execute("SELECT status, feedback_note FROM videos WHERE id = ?", (v1,)).fetchone()
+        assert row1["status"] == "queued"
+        assert row1["feedback_note"] == "Make hook sharper"
+
+        row2 = conn.execute("SELECT status, fact_id FROM videos WHERE id = ?", (v2,)).fetchone()
+        assert row2["status"] == "rejected"
+        fact2 = conn.execute("SELECT status FROM facts WHERE id = ?", (row2["fact_id"],)).fetchone()
+        assert fact2["status"] == "rejected"
+
+        # Approve v1 directly so Ayan sees it
+        conn.execute("UPDATE videos SET status = 'approved' WHERE id = ?", (v1,))
+        conn.commit()
+
+    # Switch to reviewer (ayan) -> verify Single Video Upload + Batch Upload modes render
+    client.post("/logout", data={"csrf_token": csrf})
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post("/login", data={"csrf_token": csrf, "username": "ayan", "password": "pass1234"})
+    ayan_html = client.get("/").get_data(as_text=True)
+    assert "SINGLE VIDEO UPLOAD" in ayan_html
+    assert "BATCH UPLOAD" in ayan_html
+    assert "Test Video Title" in ayan_html
+

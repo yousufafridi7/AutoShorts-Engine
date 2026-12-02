@@ -216,6 +216,86 @@ def fetch_football_wiki_facts(topics: list[str] | None = None, per_topic: int = 
 
 
 # ---------------------------------------------------------------------------
+# Viral Idea Generator (Mind-bending theories, What-Ifs, Absurd Comparisons)
+# ---------------------------------------------------------------------------
+
+def generate_viral_ideas(niche: str, count: int = 6) -> list[dict[str, Any]]:
+    """
+    Use Gemini to generate high-CTR viral video ideas grounded in real verifiable facts:
+    - Space: generational what-ifs, mind-bending cosmic theories, absurd scale comparisons
+    - Football: generational what-ifs, absurd stat comparisons, forgotten World Cup/UCL stories
+    """
+    from pydantic import BaseModel, Field
+    from google import genai
+    from google.genai import types
+    from app.config import get_settings
+
+    class ViralIdea(BaseModel):
+        title: str = Field(description="High-curiosity short video idea title (max 120 chars)")
+        claim_text: str = Field(description="2-4 concrete, factually accurate sentences with real numbers and entities backing this idea")
+        key_numbers: list[str] = Field(description="Exact numbers used in claim_text")
+        named_entities: list[str] = Field(description="Exact proper nouns used in claim_text")
+        source_name: str = Field(description="Authoritative source name (e.g. NASA, ESA, FIFA, UEFA)")
+        source_url: str = Field(description="Reference URL")
+
+    class ViralIdeaBatch(BaseModel):
+        ideas: list[ViralIdea]
+
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        return []
+
+    niche_guide = (
+        "SPACE & COSMOS: Focus on generational 'What-If' scenarios, absurd cosmic scale comparisons, "
+        "mind-bending astrophysics theories (time dilation, rogue planets, black hole spaghettification, "
+        "heat death, cosmic voids), and paradoxical space facts. Ground every idea in real astrophysics numbers."
+        if niche == "space"
+        else
+        "FOOTBALL HISTORY & STORIES: Focus on generational 'What-If' scenarios, absurd statistical comparisons, "
+        "rule-changing moments (e.g. back-pass rule, 1966 cards, goal-line tech), and unbelievable historical "
+        "World Cup / Champions League stories. Use ONLY real historical facts (no live/2026 stats, no club crests)."
+    )
+
+    prompt = f"""Generate {count} TOP-NOTCH viral YouTube Shorts / Reels video ideas for a {niche} channel.
+{niche_guide}
+
+REQUIREMENTS:
+1. Do NOT write boring Wikipedia summaries. Every idea must have an irresistible curiosity angle.
+2. Every claim_text must contain ONLY true, verifiable facts, exact numbers, and real entities.
+3. All key_numbers and named_entities in claim_text MUST be listed in key_numbers and named_entities."""
+
+    try:
+        client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(api_version="v1beta"),
+        )
+        resp = client.models.generate_content(
+            model=settings.gemini_writer_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=ViralIdeaBatch,
+                temperature=0.85,
+            ),
+        )
+        batch = resp.parsed or ViralIdeaBatch.model_validate_json(resp.text)
+        return [
+            {
+                "niche": niche,
+                "title": item.title[:200],
+                "claim_text": item.claim_text[:600],
+                "key_numbers": item.key_numbers,
+                "named_entities": item.named_entities,
+                "source_name": item.source_name,
+                "source_url": item.source_url,
+            }
+            for item in batch.ideas
+        ]
+    except Exception as exc:
+        return [{"error": str(exc)}]
+
+
+# ---------------------------------------------------------------------------
 # Bulk import helper
 # ---------------------------------------------------------------------------
 
@@ -224,14 +304,17 @@ def import_discovered_facts(
     facts: list[dict[str, Any]],
     *,
     skip_errors: bool = True,
+    auto_verify: bool = False,
 ) -> dict[str, Any]:
     """
-    Insert discovered facts as 'draft' status.
+    Insert discovered facts as 'draft' (or 'verified' when auto_verify=True).
     Returns {inserted: int, skipped: int, errors: list[str]}.
     """
     inserted = 0
     skipped = 0
     errors: list[str] = []
+    target_status = "verified" if auto_verify else "draft"
+    verified_by = "auto" if auto_verify else None
 
     for f in facts:
         if "error" in f:
@@ -256,7 +339,8 @@ def import_discovered_facts(
                 named_entities=f.get("named_entities", []),
                 source_name=f["source_name"],
                 source_url=f["source_url"],
-                status="draft",
+                status=target_status,
+                verified_by=verified_by,
             )
             inserted += 1
         except Exception as exc:

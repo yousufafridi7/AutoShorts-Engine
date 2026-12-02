@@ -1,5 +1,6 @@
 """Phase 5: SQLite-backed resumable video worker and nightly batch scheduler."""
 
+import inspect
 import json
 import sqlite3
 import time
@@ -127,7 +128,10 @@ def process_video_job(
     try:
         # Stage 1: Script planning
         if status == "queued":
-            plan_res = planner_fn(conn, video["fact_id"])
+            if "feedback_note" in inspect.signature(planner_fn).parameters:
+                plan_res = planner_fn(conn, video["fact_id"], feedback_note=video.get("feedback_note"))
+            else:
+                plan_res = planner_fn(conn, video["fact_id"])
             if not plan_res.get("success"):
                 if plan_res.get("rate_limited"):
                     conn.execute(
@@ -348,6 +352,29 @@ def run_nightly_batch(
     per_niche_target = max(1, needed // len(VALID_NICHES)) if needed > 0 else 0
 
     for niche in VALID_NICHES:
+        # Auto-refill & auto-verify viral ideas when verified stock runs low (live runs only)
+        if planner_fn is plan_script:
+            v_cnt = conn.execute(
+                "SELECT COUNT(*) FROM facts WHERE niche = ? AND status = 'verified'",
+                (niche,),
+            ).fetchone()[0]
+            if v_cnt < 6:
+                from app.fact_fetcher import (
+                    fetch_football_wiki_facts,
+                    fetch_nasa_apod_facts,
+                    generate_viral_ideas,
+                    import_discovered_facts,
+                )
+                ideas = generate_viral_ideas(niche, count=6)
+                valid_ideas = [i for i in ideas if "error" not in i]
+                if not valid_ideas:
+                    valid_ideas = (
+                        fetch_football_wiki_facts(per_topic=2)
+                        if niche == "football"
+                        else fetch_nasa_apod_facts(count=5)
+                    )
+                import_discovered_facts(conn, valid_ideas, auto_verify=True)
+
         for _ in range(per_niche_target):
             if len(created_ids) >= needed:
                 break

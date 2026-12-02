@@ -12,7 +12,7 @@
       <video controls style="width:100%; border:2px solid var(--charcoal); background:#000;" src="{{ url_for('serve_video_media', video_id=video.id) }}"></video>
       <div style="display:flex; gap:8px; margin-top:12px;">
         <a class="btn btn-gold" style="flex:1;" href="{{ url_for('serve_video_media', video_id=video.id, download=1) }}">&#8595; DOWNLOAD MP4</a>
-        <button type="button" class="btn btn-muted" data-caption="{{ caption_text }}" onclick="copyCaption(this)">COPY CAPTION</button>
+        <button type="button" class="btn btn-muted" data-caption="{{ caption_text }}" onclick="copyText(this)">COPY ALL</button>
       </div>
     {% else %}
       <p style="font-family:var(--font-mono); font-size:12px; color:var(--muted);">NOT RENDERED YET [{{ video.status }}]</p>
@@ -20,6 +20,12 @@
   </div>
 
   <div>
+    {% if video.feedback_note %}
+    <div class="warn-banner" style="background:#FFFBEB; border-color:#D97706; color:#92400E;">
+      [REVISION FEEDBACK APPLIED] {{ video.feedback_note }}
+    </div>
+    {% endif %}
+
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <span class="badge">{{ video.niche }} &bull; {{ video.status }}</span>
@@ -29,7 +35,7 @@
       <p style="font-family:var(--font-mono); font-size:12px; color:var(--primary);">{{ video.hashtags }}</p>
 
       <div style="background:var(--bg); padding:12px 14px; border:2px solid var(--charcoal); margin-top:14px;">
-        <div style="font-family:var(--font-mono); font-size:11px; font-weight:700; margin-bottom:4px;">VERIFIED SOURCE</div>
+        <div style="font-family:var(--font-mono); font-size:11px; font-weight:700; margin-bottom:4px;">VERIFIED IDEA &amp; SOURCE</div>
         <div>{{ video.claim_text }}</div>
         <div style="font-family:var(--font-mono); font-size:11px; margin-top:6px;">SOURCE: <a href="{{ video.source_url }}" target="_blank" rel="noopener">{{ video.source_name }}</a></div>
       </div>
@@ -52,19 +58,28 @@
     </div>
     {% endif %}
 
-    {% if current_role == 'owner' or video.status == 'pending_review' %}
-    <div class="card" style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
-      <form method="post" action="{{ url_for('approve_video_route', video_id=video.id) }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-green" style="padding:14px 26px; font-size:13px;">APPROVE TO AYAN'S BATCH</button>
-      </form>
+    {% if current_role == 'owner' %}
+    <div class="card">
+      <h3 style="font-size:20px; margin-bottom:14px;">OWNER DECISION</h3>
+      <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:18px;">
+        <form method="post" action="{{ url_for('approve_video_route', video_id=video.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-green" style="padding:14px 26px; font-size:13px;">&#10003; APPROVE TO AYAN'S BATCH</button>
+        </form>
 
-      <form method="post" action="{{ url_for('reject_video_route', video_id=video.id) }}" style="flex:1; display:flex; gap:10px; align-items:flex-end;">
+        <form method="post" action="{{ url_for('disregard_video_route', video_id=video.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="reason" value="Disregarded by owner">
+          <button type="submit" class="btn btn-red" style="padding:14px 20px; font-size:13px;">&#10005; DISREGARD (DROP &amp; REPLACE)</button>
+        </form>
+      </div>
+
+      <form method="post" action="{{ url_for('revise_video_route', video_id=video.id) }}" style="border-top:2px solid var(--border); padding-top:14px;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label style="flex:1; margin:0;">REJECTION REASON
-          <input type="text" name="reason" placeholder="Reason (fact returns to verified)" required>
+        <label>SEND BACK WITH FEEDBACK (REGENERATES IN NEXT BATCH):
+          <textarea name="feedback_note" rows="2" placeholder="e.g. Make the hook more shocking, focus on the temperature comparison..." required>{{ video.feedback_note or '' }}</textarea>
         </label>
-        <button type="submit" class="btn btn-red">REJECT</button>
+        <button type="submit" class="btn">SEND BACK FOR REVISION</button>
       </form>
     </div>
     {% endif %}
@@ -116,11 +131,9 @@
 
 <script>
 const CSRF_TOKEN = "{{ csrf_token() }}";
-function copyCaption(btn) {
+function copyText(btn) {
   const txt = btn.getAttribute("data-caption") || "";
-  if (navigator.clipboard) {
-    navigator.clipboard.writeText(txt);
-  }
+  if (navigator.clipboard) navigator.clipboard.writeText(txt);
   const orig = btn.textContent;
   btn.textContent = "COPIED!";
   setTimeout(() => { btn.textContent = orig; }, 1200);
@@ -134,10 +147,7 @@ async function oneClickPost(btn, videoId, platform, uploadUrl) {
   try {
     const res = await fetch(`/videos/${videoId}/post/${platform}`, {
       method: "POST",
-      headers: {
-        "X-CSRFToken": CSRF_TOKEN,
-        "X-Requested-With": "fetch"
-      }
+      headers: { "X-CSRFToken": CSRF_TOKEN, "X-Requested-With": "fetch" }
     });
     if (res.ok) {
       btn.classList.add("btn-green");
@@ -147,4 +157,3 @@ async function oneClickPost(btn, videoId, platform, uploadUrl) {
 }
 </script>
 {% endblock %}
-

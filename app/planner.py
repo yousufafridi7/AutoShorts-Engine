@@ -326,6 +326,7 @@ def _build_writer_prompt(
     lead_layout: str,
     niche: str,
     winning_hook: str | None = None,
+    feedback_note: str | None = None,
 ) -> str:
     """Build the prompt for the Gemini writer model."""
     # Parse JSON fields
@@ -345,6 +346,11 @@ def _build_writer_prompt(
         if winning_hook
         else "- Hook: 8-16 words, grabs attention immediately."
     )
+    feedback_block = (
+        f"\nOWNER REVISION FEEDBACK (MUST APPLY IN THIS NEW VERSION):\n{feedback_note.strip()}\n"
+        if feedback_note and feedback_note.strip()
+        else ""
+    )
 
     return f"""You are a scriptwriter for short vertical fact videos (YouTube Shorts / Reels).
 Write a script for a {niche} facts channel in the "{story_format}" format.
@@ -355,7 +361,7 @@ FACT RECORD:
 - Key Numbers: {json.dumps(key_numbers)}
 - Named Entities: {json.dumps(named_entities)}
 - Source: {fact['source_name']} ({fact['source_url']})
-
+{feedback_block}
 {VOICE_PROFILE_RULES}
 
 RULES (TRIPLE HOOK RETENTION STRUCTURE):
@@ -396,6 +402,7 @@ def generate_and_score_hooks(
     fact: dict[str, Any],
     story_format: str,
     niche: str,
+    feedback_note: str | None = None,
 ) -> str:
     """Skill: Generate 3 hooks from the 26 Hook Formulas, score 1-10, and pick best."""
     from google.genai import types
@@ -403,12 +410,13 @@ def generate_and_score_hooks(
     client = _get_gemini_client()
     settings = get_settings()
     formulas_block = "\n".join(HOOK_FORMULAS)
+    fb_line = f"\nOWNER REVISION FEEDBACK: {feedback_note.strip()}\n" if feedback_note and feedback_note.strip() else ""
 
     prompt = f"""You are a viral short-form hook specialist for a {niche} facts channel ({story_format} format).
 FACT: {fact['title']} — {fact['claim_text']}
 Allowed Numbers: {fact.get('key_numbers', '[]')}
 Allowed Entities: {fact.get('named_entities', '[]')}
-
+{fb_line}
 {VOICE_PROFILE_RULES}
 
 26 PROVEN HOOK FORMULAS:
@@ -470,13 +478,18 @@ def generate_script(
     lead_layout: str,
     niche: str,
     winning_hook: str | None = None,
+    feedback_note: str | None = None,
 ) -> ScriptJSON:
     """Call Gemini writer model to generate structured script JSON."""
     from google.genai import types
 
     client = _get_gemini_client()
     settings = get_settings()
-    prompt = _build_writer_prompt(fact, story_format, lead_layout, niche, winning_hook=winning_hook)
+    prompt = _build_writer_prompt(
+        fact, story_format, lead_layout, niche,
+        winning_hook=winning_hook,
+        feedback_note=feedback_note,
+    )
 
     response = client.models.generate_content(
         model=settings.gemini_writer_model,
@@ -726,6 +739,7 @@ def plan_script(
     fact_id: int,
     *,
     max_retries: int = 1,
+    feedback_note: str | None = None,
 ) -> dict[str, Any]:
     """
     Full planning pipeline for a single fact:
@@ -759,10 +773,14 @@ def plan_script(
     for attempt in range(max_retries + 1):
         try:
             # Step 1: 26-Formula Hook Writer + Scorer
-            winning_hook = generate_and_score_hooks(fact, story_format, niche)
+            winning_hook = generate_and_score_hooks(fact, story_format, niche, feedback_note=feedback_note)
 
             # Step 2: Generate Triple-Hook 40-80s script
-            script = generate_script(fact, story_format, lead_layout, niche, winning_hook=winning_hook)
+            script = generate_script(
+                fact, story_format, lead_layout, niche,
+                winning_hook=winning_hook,
+                feedback_note=feedback_note,
+            )
 
             # Step 3: Humanizer & Voice-Profile Polish
             script = humanize_script(script, fact)

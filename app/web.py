@@ -37,17 +37,20 @@ from app.db import (
     VALID_NICHES,
     approve_video,
     authenticate_user,
+    disregard_video,
     get_analytics_comparison,
     get_connection,
     init_db,
     insert_fact,
     reject_video,
+    send_video_for_revision,
     upsert_analytics,
 )
 from app.fact_fetcher import (
     fetch_football_wiki_facts,
     fetch_nasa_apod_facts,
     fetch_space_wiki_facts,
+    generate_viral_ideas,
     import_discovered_facts,
 )
 from app.importer import import_facts_csv
@@ -372,6 +375,31 @@ def create_app(settings: Settings | None = None) -> Flask:
         flash(f"Video #{video_id} rejected; fact returned to verified.", "info")
         return redirect(url_for("dashboard"))
 
+    @flask_app.post("/videos/<int:video_id>/revise")
+    @owner_required
+    def revise_video_route(video_id: int):
+        feedback = request.form.get("feedback_note", "").strip()
+        if not feedback:
+            flash("Please enter feedback message for revision.", "error")
+            return redirect(url_for("review_video", video_id=video_id))
+        with get_connection(cfg.db_path) as conn:
+            send_video_for_revision(conn, video_id, feedback)
+            conn.commit()
+        _sync_up()
+        flash(f"Video #{video_id} queued for regeneration with your feedback.", "success")
+        return redirect(url_for("dashboard"))
+
+    @flask_app.post("/videos/<int:video_id>/disregard")
+    @owner_required
+    def disregard_video_route(video_id: int):
+        reason = request.form.get("reason", "").strip() or "Disregarded by owner"
+        with get_connection(cfg.db_path) as conn:
+            disregard_video(conn, video_id, reason)
+            conn.commit()
+        _sync_up()
+        flash(f"Video #{video_id} and its idea discarded. A fresh one will be generated.", "info")
+        return redirect(url_for("dashboard"))
+
     @flask_app.post("/videos/<int:video_id>/schedule")
     @login_required
     def mark_scheduled_route(video_id: int):
@@ -618,10 +646,24 @@ def create_app(settings: Settings | None = None) -> Flask:
             discovered = fetch_nasa_apod_facts(count=5) + fetch_space_wiki_facts(per_topic=1)
 
         with get_connection(cfg.db_path) as conn:
-            res = import_discovered_facts(conn, discovered)
+            res = import_discovered_facts(conn, discovered, auto_verify=True)
         _sync_up()
-        flash(f"Discovered {res['inserted']} draft facts ({res['skipped']} duplicates skipped).", "success")
-        return redirect(url_for("facts_page", niche=niche, status="draft"))
+        flash(f"Auto-verified {res['inserted']} facts ({res['skipped']} duplicates skipped).", "success")
+        return redirect(url_for("facts_page", niche=niche, status="verified"))
+
+    @flask_app.post("/ideas/generate")
+    @owner_required
+    def generate_ideas_route():
+        niche = request.form.get("niche", "space")
+        ideas = generate_viral_ideas(niche, count=6)
+        with get_connection(cfg.db_path) as conn:
+            res = import_discovered_facts(conn, ideas, auto_verify=True)
+        _sync_up()
+        if res["errors"] and res["inserted"] == 0:
+            flash(f"Idea generation error: {res['errors'][0][:160]}", "error")
+        else:
+            flash(f"Generated & auto-verified {res['inserted']} viral {niche} ideas!", "success")
+        return redirect(url_for("facts_page", niche=niche, status="verified"))
 
     @flask_app.post("/facts/<int:fact_id>/verify")
     @owner_required

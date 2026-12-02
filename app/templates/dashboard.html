@@ -4,7 +4,7 @@
 
 {% if current_role == 'owner' %}
   {% for w in low_fact_warnings %}
-    <div class="warn-banner">[LOW FACT STOCK] {{ w }} <a href="{{ url_for('facts_page') }}">OPEN FACT BANK &rarr;</a></div>
+    <div class="warn-banner">[LOW IDEA STOCK] {{ w }} <a href="{{ url_for('facts_page') }}">OPEN IDEAS &amp; FACTS &rarr;</a></div>
   {% endfor %}
 {% endif %}
 
@@ -21,9 +21,9 @@
   </div>
   {% if current_role == 'owner' %}
   <div class="card">
-    <div class="stat-label">Verified Facts</div>
+    <div class="stat-label">Verified Ideas</div>
     <div class="stat-num">{{ verified_counts.get('space', 0) }} / {{ verified_counts.get('football', 0) }}</div>
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">SPACE / FOOTBALL (MIN 28)</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">SPACE / FOOTBALL (AUTO-REFILL)</div>
   </div>
   {% endif %}
   <div class="card" style="display:flex; flex-direction:column; gap:10px; justify-content:center;">
@@ -44,7 +44,7 @@
 <div class="card" style="border-color:var(--primary);">
   <h3 style="margin-bottom:12px; color:var(--primary);">FAILED JOBS ({{ failed_videos|length }})</h3>
   <table>
-    <tr><th>ID</th><th>Niche</th><th>Fact</th><th>Error</th><th>Action</th></tr>
+    <tr><th>ID</th><th>Niche</th><th>Idea</th><th>Error</th><th>Action</th></tr>
     {% for v in failed_videos %}
     <tr>
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
@@ -65,8 +65,8 @@
 
 <div class="card">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
-    <h3 style="font-size:24px;">{% if current_role == 'reviewer' %}POSTING QUEUE (1-CLICK){% else %}VIDEO QUEUE{% endif %}</h3>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <h3 style="font-size:24px;">{% if current_role == 'reviewer' %}AYAN'S POSTING BATCH{% else %}VIDEO QUEUE{% endif %}</h3>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
       {% if current_role == 'owner' %}
         <a href="{{ url_for('dashboard', status='pending_review') }}" class="badge" style="{% if status_filter == 'pending_review' %}background:var(--charcoal); color:#fff;{% endif %}">NEEDS REVIEW</a>
         <a href="{{ url_for('dashboard', status='approved') }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">AYAN'S BATCH</a>
@@ -77,6 +77,78 @@
       <a href="{{ url_for('dashboard', status='all') }}" class="badge" style="{% if status_filter == 'all' %}background:var(--charcoal); color:#fff;{% endif %}">ALL</a>
     </div>
   </div>
+
+  {% if current_role == 'reviewer' and status_filter == 'approved' %}
+  <div style="display:flex; gap:10px; margin-bottom:18px; border-bottom:2px solid var(--charcoal); padding-bottom:12px;">
+    <button type="button" id="btn-single-mode" class="btn btn-gold" onclick="setMode('single')">1. SINGLE VIDEO UPLOAD</button>
+    <button type="button" id="btn-batch-mode" class="btn btn-muted" onclick="setMode('batch')">2. BATCH UPLOAD (ZIP + ALL DETAILS)</button>
+  </div>
+
+  <div id="single-mode-view">
+    {% for v in videos %}
+    {% set title_txt = v.title or v.fact_title or '' %}
+    {% set desc_txt = v.description or '' %}
+    {% set tags_txt = v.hashtags or '' %}
+    {% set all_txt = (title_txt ~ '\n\n' ~ desc_txt ~ '\n\n' ~ tags_txt) | trim %}
+    <div class="card" style="background:var(--bg); margin-bottom:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+          <span class="badge">#{{ v.id }} &bull; {{ v.niche }}</span>
+          <strong style="font-size:18px; margin-left:8px;">{{ title_txt }}</strong>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <a class="btn btn-gold" href="{{ url_for('serve_video_media', video_id=v.id, download=1) }}">&#8595; DOWNLOAD MP4</a>
+          <button type="button" class="btn {% if v.scheduled_youtube %}btn-green{% endif %}" data-copy="{{ all_txt }}" onclick="oneClickPost(this, {{ v.id }}, 'youtube', 'https://studio.youtube.com/')">{% if v.scheduled_youtube %}&#10003; {% endif %}YT</button>
+          <button type="button" class="btn {% if v.scheduled_facebook %}btn-green{% endif %}" data-copy="{{ all_txt }}" onclick="oneClickPost(this, {{ v.id }}, 'facebook', 'https://business.facebook.com/latest/reels_composer')">{% if v.scheduled_facebook %}&#10003; {% endif %}FB</button>
+          <button type="button" class="btn {% if v.scheduled_tiktok %}btn-green{% endif %}" data-copy="{{ all_txt }}" onclick="oneClickPost(this, {{ v.id }}, 'tiktok', 'https://www.tiktok.com/tiktokstudio/upload')">{% if v.scheduled_tiktok %}&#10003; {% endif %}TT</button>
+          <a class="btn btn-muted" href="{{ url_for('review_video', video_id=v.id) }}">PREVIEW</a>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-bottom:0;">
+        <div>
+          <label style="display:flex; justify-content:space-between; align-items:center;">TITLE <button type="button" class="badge" style="cursor:pointer;" data-copy="{{ title_txt }}" onclick="copyBox(this)">COPY</button></label>
+          <input type="text" readonly value="{{ title_txt }}">
+        </div>
+        <div>
+          <label style="display:flex; justify-content:space-between; align-items:center;">HASHTAGS <button type="button" class="badge" style="cursor:pointer;" data-copy="{{ tags_txt }}" onclick="copyBox(this)">COPY</button></label>
+          <input type="text" readonly value="{{ tags_txt }}">
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label style="display:flex; justify-content:space-between; align-items:center;">DESCRIPTION <button type="button" class="badge" style="cursor:pointer;" data-copy="{{ desc_txt }}" onclick="copyBox(this)">COPY</button></label>
+        <textarea rows="2" readonly>{{ desc_txt }}</textarea>
+      </div>
+    </div>
+    {% else %}
+      <p style="font-family:var(--font-mono); color:var(--muted);">NO APPROVED VIDEOS READY FOR POSTING YET.</p>
+    {% endfor %}
+  </div>
+
+  <div id="batch-mode-view" style="display:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+      <p style="font-family:var(--font-mono); font-size:12px;">Download all approved MP4s + schedule.csv in 1 click, or copy metadata below:</p>
+      <form method="post" action="{{ url_for('download_weekly') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-gold">&#8595; DOWNLOAD ALL MP4s + CSV (ZIP)</button>
+      </form>
+    </div>
+    <table>
+      <tr><th>ID</th><th>Title</th><th>Description</th><th>Hashtags</th><th>Copy</th></tr>
+      {% for v in videos %}
+      {% set all_txt = ((v.title or v.fact_title or '') ~ '\n\n' ~ (v.description or '') ~ '\n\n' ~ (v.hashtags or '')) | trim %}
+      <tr>
+        <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
+        <td><strong>{{ v.title or v.fact_title }}</strong></td>
+        <td style="font-size:12px; color:var(--muted); max-width:300px;">{{ v.description }}</td>
+        <td style="font-family:var(--font-mono); font-size:11px; color:var(--primary);">{{ v.hashtags }}</td>
+        <td><button type="button" class="btn btn-muted" style="padding:6px 10px;" data-copy="{{ all_txt }}" onclick="copyBox(this)">COPY ALL</button></td>
+      </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  {% else %}
   <table>
     <tr><th>ID</th><th>Niche</th><th>Title</th><th>Status</th><th>1-Click Post (YT / FB / TT)</th><th>Action</th></tr>
     {% for v in videos %}
@@ -84,20 +156,23 @@
     <tr>
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
       <td><span class="badge">{{ v.niche }}</span></td>
-      <td><strong>{{ v.title or v.fact_title }}</strong></td>
+      <td>
+        <strong>{{ v.title or v.fact_title }}</strong>
+        {% if v.feedback_note %}<br><small style="color:var(--primary);">[FEEDBACK] {{ v.feedback_note }}</small>{% endif %}
+      </td>
       <td><span class="badge">{{ v.status }}</span></td>
       <td>
         {% if v.status in ('approved', 'downloaded', 'scheduled') %}
         <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
           <a class="btn btn-muted" style="padding:6px 10px;" href="{{ url_for('serve_video_media', video_id=v.id, download=1) }}">&#8595; MP4</a>
-          <button type="button" class="btn btn-muted" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="copyCaption(this)">COPY</button>
-          <button type="button" class="btn {% if v.scheduled_youtube %}btn-green{% endif %}" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'youtube', 'https://studio.youtube.com/')">
+          <button type="button" class="btn btn-muted" style="padding:6px 10px;" data-copy="{{ caption_text }}" onclick="copyBox(this)">COPY</button>
+          <button type="button" class="btn {% if v.scheduled_youtube %}btn-green{% endif %}" style="padding:6px 10px;" data-copy="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'youtube', 'https://studio.youtube.com/')">
             {% if v.scheduled_youtube %}&#10003; {% endif %}YT
           </button>
-          <button type="button" class="btn {% if v.scheduled_facebook %}btn-green{% endif %}" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'facebook', 'https://business.facebook.com/latest/reels_composer')">
+          <button type="button" class="btn {% if v.scheduled_facebook %}btn-green{% endif %}" style="padding:6px 10px;" data-copy="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'facebook', 'https://business.facebook.com/latest/reels_composer')">
             {% if v.scheduled_facebook %}&#10003; {% endif %}FB
           </button>
-          <button type="button" class="btn {% if v.scheduled_tiktok %}btn-green{% endif %}" style="padding:6px 10px;" data-caption="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'tiktok', 'https://www.tiktok.com/tiktokstudio/upload')">
+          <button type="button" class="btn {% if v.scheduled_tiktok %}btn-green{% endif %}" style="padding:6px 10px;" data-copy="{{ caption_text }}" onclick="oneClickPost(this, {{ v.id }}, 'tiktok', 'https://www.tiktok.com/tiktokstudio/upload')">
             {% if v.scheduled_tiktok %}&#10003; {% endif %}TT
           </button>
         </div>
@@ -105,27 +180,44 @@
           <span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">APPROVE FIRST</span>
         {% endif %}
       </td>
-      <td><a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">OPEN</a></td>
+      <td><a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">WATCH &amp; REVIEW</a></td>
     </tr>
     {% else %}
     <tr><td colspan="6" style="font-family:var(--font-mono); color:var(--muted);">NOTHING IN THIS QUEUE.</td></tr>
     {% endfor %}
   </table>
+  {% endif %}
 </div>
 
 <script>
 const CSRF_TOKEN = "{{ csrf_token() }}";
-function copyCaption(btn) {
-  const txt = btn.getAttribute("data-caption") || "";
-  if (navigator.clipboard) {
-    navigator.clipboard.writeText(txt);
+function setMode(mode) {
+  const sView = document.getElementById("single-mode-view");
+  const bView = document.getElementById("batch-mode-view");
+  const sBtn = document.getElementById("btn-single-mode");
+  const bBtn = document.getElementById("btn-batch-mode");
+  if (!sView || !bView) return;
+  if (mode === "batch") {
+    sView.style.display = "none";
+    bView.style.display = "block";
+    bBtn.className = "btn btn-gold";
+    sBtn.className = "btn btn-muted";
+  } else {
+    sView.style.display = "block";
+    bView.style.display = "none";
+    sBtn.className = "btn btn-gold";
+    bBtn.className = "btn btn-muted";
   }
+}
+function copyBox(btn) {
+  const txt = btn.getAttribute("data-copy") || "";
+  if (navigator.clipboard) navigator.clipboard.writeText(txt);
   const orig = btn.textContent;
   btn.textContent = "COPIED!";
   setTimeout(() => { btn.textContent = orig; }, 1200);
 }
 async function oneClickPost(btn, videoId, platform, uploadUrl) {
-  const txt = btn.getAttribute("data-caption") || "";
+  const txt = btn.getAttribute("data-copy") || "";
   if (navigator.clipboard && txt) {
     try { await navigator.clipboard.writeText(txt); } catch (e) {}
   }
@@ -133,10 +225,7 @@ async function oneClickPost(btn, videoId, platform, uploadUrl) {
   try {
     const res = await fetch(`/videos/${videoId}/post/${platform}`, {
       method: "POST",
-      headers: {
-        "X-CSRFToken": CSRF_TOKEN,
-        "X-Requested-With": "fetch"
-      }
+      headers: { "X-CSRFToken": CSRF_TOKEN, "X-Requested-With": "fetch" }
     });
     if (res.ok) {
       btn.classList.add("btn-green");
@@ -148,4 +237,3 @@ async function oneClickPost(btn, videoId, platform, uploadUrl) {
 }
 </script>
 {% endblock %}
-
