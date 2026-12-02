@@ -207,10 +207,14 @@ def process_video_job(
 
         # Stage 3: Sound mix + deterministic render -> pending_review
         if status == "voiced":
-            script_json = _load_json(video.get("script_json"), {})
-            timings_path = Path(file_paths["voice_timings"])
-            voice_res = json.loads(timings_path.read_text(encoding="utf-8"))
-            mastered_wav = Path(file_paths["voice_mastered"])
+            timings_path = Path(file_paths.get("voice_timings", ""))
+            mastered_wav = Path(file_paths.get("voice_mastered", ""))
+            if not timings_path.exists() or not mastered_wav.exists():
+                # Runner changed (e.g. ephemeral GitHub Actions) — re-synthesize voice from script_json
+                status = "scripted"
+            else:
+                script_json = _load_json(video.get("script_json"), {})
+                voice_res = json.loads(timings_path.read_text(encoding="utf-8"))
 
             payload = _build_render_payload(niche, script_json, voice_res, cfg)
             scene_starts = [s["start"] for s in payload["scenes"]]

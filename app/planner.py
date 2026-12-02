@@ -426,6 +426,25 @@ def generate_and_score_hooks(
 ) -> str:
     """Skill: Generate 3 hooks from the 26 Hook Formulas, score 1-10, and pick best."""
     from google.genai import types
+    settings = get_settings()
+    formulas_block = "\n".join(HOOK_FORMULAS)
+    fb_line = f"\nOWNER REVISION FEEDBACK: {feedback_note.strip()}\n" if feedback_note and feedback_note.strip() else ""
+
+    prompt = f"""You are a viral short-form hook specialist for a {niche} facts channel ({story_format} format).
+FACT: {fact['title']} — {fact['claim_text']}
+Allowed Numbers: {fact.get('key_numbers', '[]')}
+Allowed Entities: {fact.get('named_entities', '[]')}
+{fb_line}
+{VOICE_PROFILE_RULES}
+
+26 PROVEN HOOK FORMULAS:
+{formulas_block}
+
+TASK:
+1. Write 3 distinct 8-16 word spoken opening hooks using 3 DIFFERENT formulas above.
+2. Use ONLY numbers/entities from the fact above.
+3. Score each hook 1-10 on curiosity gap, clarity, and immediate punch.
+4. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
 
     response = _call_with_key_rotation(
         lambda client: client.models.generate_content(
@@ -452,6 +471,14 @@ def humanize_script(script: ScriptJSON, fact: dict[str, Any]) -> ScriptJSON:
         # Fast path: still run lightweight polish only when needed or keep tight
         return script
 
+    settings = get_settings()
+    prompt = f"""Rewrite ONLY the spoken narration (hook + scenes[].narration) of this script to remove any AI clichés and sound natural when spoken aloud.
+Keep ALL layouts, parameters, numbers, and proper nouns 100% identical to the fact record.
+{VOICE_PROFILE_RULES}
+
+FACT: {fact.get('claim_text', '')}
+SCRIPT JSON: {script.model_dump_json()}"""
+
     response = _call_with_key_rotation(
         lambda client: client.models.generate_content(
             model=settings.gemini_checker_model,
@@ -476,6 +503,12 @@ def generate_script(
 ) -> ScriptJSON:
     """Call Gemini writer model to generate structured script JSON."""
     from google.genai import types
+    settings = get_settings()
+    prompt = _build_writer_prompt(
+        fact, story_format, lead_layout, niche,
+        winning_hook=winning_hook,
+        feedback_note=feedback_note,
+    )
 
     response = _call_with_key_rotation(
         lambda client: client.models.generate_content(
@@ -711,6 +744,7 @@ If any claim is NOT supported, list each unsupported claim as a string.
     class CheckResult(BaseModel):
         violations: list[str] = Field(description="List of unsupported claims. Empty if all claims check out.")
 
+    settings = get_settings()
     response = _call_with_key_rotation(
         lambda client: client.models.generate_content(
             model=settings.gemini_checker_model,
