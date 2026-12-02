@@ -323,22 +323,68 @@ def _get_gemini_client(api_key: str | None = None):
     )
 
 
-def _call_with_key_rotation(fn):
-    """Execute fn(client) rotating through all configured Gemini keys on 429/503."""
+def _call_with_key_rotation(fn, fallback_fn=None, rounds: int = 2, retry_delay: float = 4.0):
+    """Execute fn(client) rotating through all configured Gemini keys on 429/503.
+
+    Retries across `rounds` passes with `retry_delay` seconds between rounds so
+    transient 503 demand spikes on the primary model resolve without downgrading.
+    If all rounds still hit 429/503 and `fallback_fn` is provided, executes
+    fallback_fn(client) across all configured keys.
+    """
+    import time
+
     keys = get_gemini_api_keys()
     if not keys:
         raise ValueError("GEMINI_API_KEY not set in .env")
     last_exc = None
-    for key in keys:
-        try:
-            return fn(_get_gemini_client(api_key=key))
-        except Exception as exc:
-            msg = str(exc)
-            last_exc = exc
-            if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
-                continue
-            raise
+    for round_idx in range(rounds):
+        for key in keys:
+            try:
+                return fn(_get_gemini_client(api_key=key))
+            except Exception as exc:
+                msg = str(exc)
+                last_exc = exc
+                if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                    continue
+                raise
+        if round_idx + 1 < rounds and retry_delay > 0:
+            time.sleep(retry_delay)
+
+    if fallback_fn is not None:
+        for key in keys:
+            try:
+                return fallback_fn(_get_gemini_client(api_key=key))
+            except Exception as exc:
+                msg = str(exc)
+                last_exc = exc
+                if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                    continue
+                raise
     raise last_exc
+
+
+def _generate_with_fallback(
+    model: str,
+    fallback_model: str | None,
+    contents: str,
+    config: Any,
+):
+    """Call Gemini with key rotation + retry on primary model, then fallback_model on 503/429."""
+    fallback_fn = None
+    if fallback_model and fallback_model != model:
+        fallback_fn = lambda client: client.models.generate_content(
+            model=fallback_model,
+            contents=contents,
+            config=config,
+        )
+    return _call_with_key_rotation(
+        lambda client: client.models.generate_content(
+            model=model,
+            contents=contents,
+            config=config,
+        ),
+        fallback_fn=fallback_fn,
+    )
 
 
 def _build_writer_prompt(
@@ -449,16 +495,15 @@ TASK:
 4. Score each hook 1-10 on curiosity gap, open-loop tension, and immediate punch.
 5. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
 
-    response = _call_with_key_rotation(
-        lambda client: client.models.generate_content(
-            model=settings.gemini_checker_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=HookSelectionResult,
-                temperature=0.7,
-            ),
-        )
+    response = _generate_with_fallback(
+        model=settings.gemini_checker_model,
+        fallback_model="gemini-2.5-flash-lite",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=HookSelectionResult,
+            temperature=0.7,
+        ),
     )
     res = response.parsed or HookSelectionResult.model_validate_json(response.text)
     return res.best_hook.strip()
@@ -482,16 +527,15 @@ Keep ALL layouts, parameters, numbers, and proper nouns 100% identical to the fa
 FACT: {fact.get('claim_text', '')}
 SCRIPT JSON: {script.model_dump_json()}"""
 
-    response = _call_with_key_rotation(
-        lambda client: client.models.generate_content(
-            model=settings.gemini_checker_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=ScriptJSON,
-                temperature=0.3,
-            ),
-        )
+    response = _generate_with_fallback(
+        model=settings.gemini_checker_model,
+        fallback_model="gemini-2.5-flash-lite",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ScriptJSON,
+            temperature=0.3,
+        ),
     )
     return response.parsed or ScriptJSON.model_validate_json(response.text)
 
@@ -513,16 +557,15 @@ def generate_script(
         feedback_note=feedback_note,
     )
 
-    response = _call_with_key_rotation(
-        lambda client: client.models.generate_content(
-            model=settings.gemini_writer_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=ScriptJSON,
-                temperature=0.7,
-            ),
-        )
+    response = _generate_with_fallback(
+        model=settings.gemini_writer_model,
+        fallback_model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ScriptJSON,
+            temperature=0.7,
+        ),
     )
 
     if response.parsed:
@@ -754,16 +797,15 @@ If any claim is NOT supported, list each unsupported claim as a string.
         violations: list[str] = Field(description="List of unsupported claims. Empty if all claims check out.")
 
     settings = get_settings()
-    response = _call_with_key_rotation(
-        lambda client: client.models.generate_content(
-            model=settings.gemini_checker_model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=CheckResult,
-                temperature=0.1,
-            ),
-        )
+    response = _generate_with_fallback(
+        model=settings.gemini_checker_model,
+        fallback_model="gemini-2.5-flash-lite",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=CheckResult,
+            temperature=0.1,
+        ),
     )
 
     if response.parsed:
