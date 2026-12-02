@@ -340,6 +340,8 @@ def run_nightly_batch(
     *,
     max_new_jobs: int = NIGHTLY_BATCH_LIMIT,
     target_stock: int = TARGET_UNSCHEDULED_STOCK,
+    max_process_jobs: int | None = None,
+    on_job_done: Callable[[int, dict[str, Any]], None] | None = None,
     planner_fn: Callable[[sqlite3.Connection, int], dict[str, Any]] = plan_script,
     voice_fn: Callable[..., dict[str, Any]] = synthesize_script,
     sound_fn: Callable[..., Path] = mix_halal_soundtrack,
@@ -390,17 +392,20 @@ def run_nightly_batch(
             created_ids.append(vid_id)
     conn.commit()
 
-    # Process queued/in-progress jobs one at a time
+    # Process queued/in-progress jobs one at a time (revisions with feedback_note first)
+    limit_sql = f" LIMIT {int(max_process_jobs)}" if max_process_jobs is not None else ""
     pending_rows = conn.execute(
-        """
+        f"""
         SELECT id FROM videos
         WHERE status IN ('queued', 'scripted', 'voiced')
-        ORDER BY id ASC
+        ORDER BY CASE WHEN feedback_note IS NOT NULL AND feedback_note != '' THEN 0 ELSE 1 END, id ASC
+        {limit_sql}
         """
     ).fetchall()
 
     results = []
     for r in pending_rows:
+        print(f"[Batch] Processing video #{r['id']}...", flush=True)
         res = process_video_job(
             conn,
             r["id"],
@@ -411,6 +416,9 @@ def run_nightly_batch(
             render_fn=render_fn,
         )
         results.append({"video_id": r["id"], **res})
+        print(f"[Batch] Finished video #{r['id']}: status={res.get('status')}, error={res.get('error')}", flush=True)
+        if on_job_done is not None:
+            on_job_done(r["id"], res)
         if res.get("deferred"):
             break
 

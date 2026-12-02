@@ -58,8 +58,38 @@ def main() -> None:
     elif args.command == "run-batch":
         conn = get_connection(settings.db_path)
         res = None
+        synced_ids: set[int] = set()
+
+        def _sync_single_job(video_id: int, job_res: dict) -> None:
+            if not is_cloud_sync_enabled():
+                return
+            if job_res.get("status") == "pending_review":
+                row = conn.execute(
+                    "SELECT file_paths FROM videos WHERE id = ?",
+                    (video_id,),
+                ).fetchone()
+                if row:
+                    fp = json.loads(row["file_paths"] or "{}")
+                    if fp.get("mp4"):
+                        mp4_path = Path(fp["mp4"])
+                        if mp4_path.exists():
+                            try:
+                                sync_video_up(mp4_path, video_id)
+                                synced_ids.add(video_id)
+                            except Exception as exc:
+                                print(f"Warning: failed to sync video #{video_id}: {exc}", flush=True)
+            try:
+                sync_db_up(settings.db_path)
+            except Exception as exc:
+                print(f"Warning: failed to sync DB after video #{video_id}: {exc}", flush=True)
+
         try:
-            res = run_nightly_batch(conn, settings)
+            res = run_nightly_batch(
+                conn,
+                settings,
+                max_process_jobs=6,
+                on_job_done=_sync_single_job,
+            )
         finally:
             try:
                 if is_cloud_sync_enabled():
@@ -67,6 +97,8 @@ def main() -> None:
                         "SELECT id, file_paths FROM videos WHERE status = 'pending_review'"
                     ).fetchall()
                     for r in rows:
+                        if r["id"] in synced_ids:
+                            continue
                         fp = json.loads(r["file_paths"] or "{}")
                         if fp.get("mp4"):
                             mp4_path = Path(fp["mp4"])
