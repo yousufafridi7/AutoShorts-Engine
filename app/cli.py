@@ -57,23 +57,32 @@ def main() -> None:
 
     elif args.command == "run-batch":
         conn = get_connection(settings.db_path)
+        res = None
         try:
             res = run_nightly_batch(conn, settings)
-            if is_cloud_sync_enabled():
-                rows = conn.execute(
-                    "SELECT id, file_paths FROM videos WHERE status = 'pending_review'"
-                ).fetchall()
-                for r in rows:
-                    fp = json.loads(r["file_paths"] or "{}")
-                    if fp.get("mp4"):
-                        sync_video_up(Path(fp["mp4"]), r["id"])
         finally:
-            conn.close()
-        if is_cloud_sync_enabled():
-            sync_db_up(settings.db_path)
-        print(f"Batch complete: created={len(res['created_jobs'])}, processed={len(res['processed'])}")
-        for item in res["processed"]:
-            print(f"  -> video #{item.get('video_id')}: status={item.get('status')}, error={item.get('error')}")
+            try:
+                if is_cloud_sync_enabled():
+                    rows = conn.execute(
+                        "SELECT id, file_paths FROM videos WHERE status = 'pending_review'"
+                    ).fetchall()
+                    for r in rows:
+                        fp = json.loads(r["file_paths"] or "{}")
+                        if fp.get("mp4"):
+                            mp4_path = Path(fp["mp4"])
+                            if mp4_path.exists():
+                                try:
+                                    sync_video_up(mp4_path, r["id"])
+                                except Exception as exc:
+                                    print(f"Warning: failed to sync video #{r['id']}: {exc}")
+            finally:
+                conn.close()
+            if is_cloud_sync_enabled():
+                sync_db_up(settings.db_path)
+        if res is not None:
+            print(f"Batch complete: created={len(res['created_jobs'])}, processed={len(res['processed'])}")
+            for item in res["processed"]:
+                print(f"  -> video #{item.get('video_id')}: status={item.get('status')}, error={item.get('error')}")
 
 
 if __name__ == "__main__":

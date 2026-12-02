@@ -35,7 +35,7 @@ def fetch_nasa_apod_facts(count: int = 5, api_key: str = "DEMO_KEY") -> list[dic
     url = f"https://api.nasa.gov/planetary/apod?count={count}&api_key={api_key}"
     try:
         data = _fetch_json(url, timeout=20)
-    except (HTTPError, URLError, json.JSONDecodeError) as exc:
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         return [{"error": str(exc)}]
 
     facts = []
