@@ -118,6 +118,7 @@ class SceneParameters(BaseModel):
     trophy_name: str | None = None
     year: str | None = None
     winner: str | None = None
+    light_flip: bool | None = Field(default=None, description="Set true on the Contrarian Snapback / shocking reveal scene to trigger a light-mode pattern interrupt")
 
 
 class ScriptScene(BaseModel):
@@ -279,15 +280,19 @@ FACT RECORD:
 - Named Entities: {json.dumps(named_entities)}
 - Source: {fact['source_name']} ({fact['source_url']})
 
-RULES:
+RULES (TRIPLE HOOK RETENTION STRUCTURE):
 1. Use ONLY facts from the record above. Do NOT invent any numbers, names, or claims.
 2. Every number and proper noun in narration and on-screen text MUST exist in the fact record.
-3. The lead/primary layout MUST be "{lead_layout}".
-4. Available layouts for scenes: {json.dumps(available_layouts)}
-5. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
-6. Hook: 8-16 words, grabs attention immediately.
-7. Each scene needs: layout ID, narration text (30-55 words), layout parameters, and optional sound events.
-8. Layout parameters vary by layout:
+3. Structure the 40-80s story using the Triple Hook Method:
+   - 01 THE CONTEXT (Hook + Scene 1): Immediately establish who/what this is about in the first 3 seconds (no slow intros).
+   - 02 THE LEAN (Scene 2): Escalate curiosity and tension using scale, comparisons, or ranked steps.
+   - 03 CONTRARIAN SNAPBACK (Scene 3+): Deliver the most surprising/shocking fact from the record as a pattern interrupt, and set parameters.light_flip = true on that scene.
+4. The lead/primary layout MUST be "{lead_layout}".
+5. Available layouts for scenes: {json.dumps(available_layouts)}
+6. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
+7. Hook: 8-16 words, grabs attention immediately.
+8. Each scene needs: layout ID, narration text (30-55 words), layout parameters, and optional sound events.
+9. Layout parameters vary by layout:
    - kinetic_headline: kicker (short label), headline (main text), subtext (optional detail)
    - scale_bar_counter: label, target_value (number), unit, subtext, fill_percent (0-100)
    - ranked_list: items (list of {{rank, label, value}})

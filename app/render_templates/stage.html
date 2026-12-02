@@ -17,16 +17,48 @@
     width: 1080px;
     height: 1920px;
     overflow: hidden;
-    background: radial-gradient(circle at 45% 38%, #101935 0%, #060916 65%, #02030a 100%);
+    background: radial-gradient(circle at 45% 35%, #0e1322 0%, #05060b 65%, #000000 100%);
+  }
+  #stage.light-mode {
+    background: #EAE8E3 !important;
+    color: #111111;
   }
   .grid-bg {
     position: absolute;
     inset: 0;
     background-image:
-      linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
-    background-size: 80px 80px;
+      linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+    background-size: 72px 72px;
     pointer-events: none;
+  }
+  #stage.light-mode .grid-bg {
+    background-image:
+      linear-gradient(rgba(17,17,17,0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(17,17,17,0.08) 1px, transparent 1px);
+  }
+  #stage.light-mode .vignette {
+    background: radial-gradient(circle at 50% 50%, transparent 65%, rgba(0,0,0,0.12) 100%);
+  }
+  .editorial-serif {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-style: italic;
+    font-weight: 400;
+    border-bottom: 5px solid #ff2e43;
+    padding-bottom: 2px;
+  }
+  #stage.light-mode #niche-pill {
+    background: rgba(220, 38, 38, 0.12);
+    border-color: #dc2626;
+    color: #dc2626;
+  }
+  #stage.light-mode .cap-word {
+    color: #111111;
+    text-shadow: 0 3px 0 rgba(255,255,255,0.9);
+  }
+  #stage.light-mode .cap-word.active {
+    color: #dc2626;
+    text-shadow: 0 3px 0 rgba(255,255,255,0.95);
   }
   .vignette {
     position: absolute;
@@ -93,17 +125,18 @@
     text-align: center;
   }
   .cap-word {
-    font-size: 62px;
+    font-size: 66px;
     font-weight: 900;
+    letter-spacing: -0.5px;
     text-transform: uppercase;
-    color: rgba(255,255,255,0.92);
-    text-shadow: 0 5px 0 #000, 0 8px 22px rgba(0,0,0,0.95);
+    color: rgba(255,255,255,0.94);
+    text-shadow: 0 6px 0 #000, 0 10px 26px rgba(0,0,0,0.95);
     display: inline-block;
   }
   .cap-word.active {
     color: #ffd60a;
-    transform: scale(1.12) translateY(-3px);
-    text-shadow: 0 5px 0 #000, 0 0 28px rgba(255, 214, 10, 0.75);
+    transform: scale(1.1) translateY(-3px);
+    text-shadow: 0 6px 0 #000, 0 0 26px rgba(255, 214, 10, 0.7);
   }
 
   /* Optional Safe-Zone Preview Overlay */
@@ -211,9 +244,10 @@
     const pill = document.getElementById('niche-pill');
     const isFootball = window.SCENE_DATA.niche === 'football';
     pill.textContent = isFootball ? 'FOOTBALL ARCHIVE' : 'SPACE ARCHIVE';
-    document.getElementById('stage').style.background = isFootball
-      ? 'radial-gradient(circle at 45% 38%, #0d2b1d 0%, #06140d 65%, #020805 100%)'
-      : 'radial-gradient(circle at 45% 38%, #101935 0%, #060916 65%, #02030a 100%)';
+    document.getElementById('stage').dataset.baseBg = isFootball
+      ? 'radial-gradient(circle at 45% 35%, #0b2418 0%, #04110b 65%, #010503 100%)'
+      : 'radial-gradient(circle at 45% 35%, #0e1322 0%, #05060b 65%, #000000 100%)';
+    document.getElementById('stage').style.background = document.getElementById('stage').dataset.baseBg;
 
     const overlay = document.getElementById('safe-zone-overlay');
     if (window.SCENE_DATA.showSafeZones) {
@@ -238,7 +272,7 @@
       activeIdx = i;
     }
 
-    const chunkSize = 3;
+    const chunkSize = 2;
     const chunkIdx = Math.floor(activeIdx / chunkSize);
     const slice = words.slice(chunkIdx * chunkSize, (chunkIdx + 1) * chunkSize);
     let html = '';
@@ -250,26 +284,36 @@
     box.innerHTML = html;
   }
 
+  function formatEditorialHeadline(text) {
+    const words = String(text || '').trim().split(/\s+/);
+    if (words.length <= 2) return words.join(' ').toUpperCase();
+    const cut = words.length > 4 ? words.length - 2 : words.length - 1;
+    const head = words.slice(0, cut).join(' ').toUpperCase();
+    const tail = words.slice(cut).join(' ');
+    return `${head} <span class="editorial-serif">${tail}</span>`;
+  }
+
   // Layout 1: kinetic_headline
   function renderKineticHeadline(localT, dur, params, host, svg) {
     const p = easeOutBack(localT / 0.55);
-    const scale = lerp(0.7, 1.0, p);
-    const op = clamp(localT / 0.25, 0, 1);
+    const scale = lerp(0.74, 1.0, p);
+    const op = clamp(localT / 0.22, 0, 1);
     const k = (params.kicker || 'FACT FILE').toUpperCase();
-    const h = (params.headline || 'HEADLINE').toUpperCase();
+    const hHtml = formatEditorialHeadline(params.headline || 'HEADLINE');
     const sub = params.subtext || '';
+    const isLight = !!params.light_flip;
 
     const shockP = clamp(localT / 0.9, 0, 1);
     svg.innerHTML = `
       <circle cx="460" cy="640" r="${lerp(60, 340, easeOutCubic(shockP)).toFixed(1)}"
-        fill="none" stroke="#ffd166" stroke-width="6" opacity="${((1 - shockP) * 0.55).toFixed(2)}"/>
+        fill="none" stroke="${isLight ? '#dc2626' : '#ff2e43'}" stroke-width="6" opacity="${((1 - shockP) * 0.6).toFixed(2)}"/>
     `;
 
     host.innerHTML = `
       <div style="margin-top:80px;width:100%;opacity:${op.toFixed(2)};transform:scale(${scale.toFixed(3)});">
-        <div style="font-size:28px;font-weight:800;letter-spacing:4px;color:#4cc9f0;margin-bottom:18px;">${k}</div>
-        <div style="font-size:74px;font-weight:900;line-height:1.05;color:#ffffff;text-shadow:0 8px 30px rgba(0,0,0,0.7);">${h}</div>
-        ${sub ? `<div style="margin-top:26px;font-size:34px;font-weight:600;color:#cbd5e1;">${sub}</div>` : ''}
+        <div style="font-size:26px;font-weight:800;letter-spacing:4px;color:${isLight ? '#dc2626' : '#ff2e43'};margin-bottom:18px;">${k}</div>
+        <div style="font-size:74px;font-weight:900;line-height:1.08;letter-spacing:-1px;color:${isLight ? '#111111' : '#ffffff'};text-shadow:${isLight ? 'none' : '0 8px 30px rgba(0,0,0,0.7)'};">${hHtml}</div>
+        ${sub ? `<div style="margin-top:26px;font-size:34px;font-weight:600;color:${isLight ? '#374151' : '#cbd5e1'};">${sub}</div>` : ''}
       </div>
     `;
   }
@@ -284,19 +328,21 @@
     const label = (params.label || 'SCALE').toUpperCase();
     const sub = params.subtext || '';
     const fillPct = clamp(Number(params.fill_percent || 92) * pCount, 0, 100);
+    const isLight = !!params.light_flip;
 
     svg.innerHTML = '';
     host.innerHTML = `
-      <div style="margin-top:60px;width:100%;padding:40px;border-radius:28px;
-                  background:rgba(15,23,42,0.88);border:2px solid rgba(255,209,102,0.45);
-                  box-shadow:0 24px 60px rgba(0,0,0,0.6);
+      <div style="margin-top:60px;width:100%;padding:42px;border-radius:28px;
+                  background:${isLight ? '#FFFFFF' : 'rgba(13,15,22,0.92)'};
+                  border:2px solid ${isLight ? '#111111' : 'rgba(255,46,67,0.55)'};
+                  box-shadow:${isLight ? '10px 10px 0px #111111' : '0 24px 60px rgba(0,0,0,0.75)'};
                   opacity:${clamp(pCard,0,1).toFixed(2)};
                   transform:translateY(${lerp(50,0,clamp(pCard,0,1)).toFixed(1)}px);">
-        <div style="font-size:24px;font-weight:800;letter-spacing:3px;color:#93c5fd;">${label}</div>
-        <div style="margin-top:14px;font-size:84px;font-weight:900;color:#ffd166;line-height:1.05;">${currentVal}${unit ? ' ' + unit : ''}</div>
-        <div style="margin-top:12px;font-size:30px;font-weight:700;color:#e2e8f0;">${sub}</div>
-        <div style="margin-top:28px;width:100%;height:24px;border-radius:999px;background:rgba(255,255,255,0.1);overflow:hidden;">
-          <div style="height:100%;width:${fillPct.toFixed(1)}%;border-radius:999px;background:linear-gradient(90deg,#f59e0b,#ffd166);"></div>
+        <div style="font-size:24px;font-weight:800;letter-spacing:3px;color:${isLight ? '#dc2626' : '#ff2e43'};">${label}</div>
+        <div style="margin-top:14px;font-size:88px;font-weight:900;color:${isLight ? '#111111' : '#ffffff'};line-height:1.05;">${currentVal}${unit ? ' ' + unit : ''}</div>
+        <div style="margin-top:12px;font-size:30px;font-weight:700;color:${isLight ? '#4b5563' : '#cbd5e1'};">${sub}</div>
+        <div style="margin-top:28px;width:100%;height:24px;border-radius:999px;background:${isLight ? 'rgba(17,17,17,0.1)' : 'rgba(255,255,255,0.1)'};overflow:hidden;">
+          <div style="height:100%;width:${fillPct.toFixed(1)}%;border-radius:999px;background:linear-gradient(90deg,#dc2626,#ff2e43);"></div>
         </div>
       </div>
     `;
@@ -342,27 +388,35 @@
     `;
   }
 
-  // Layout 4: ranked_list (shared)
+  // Layout 4: ranked_list (shared, Kallaway Focus-Blur)
   function renderRankedList(localT, dur, params, host, svg) {
     svg.innerHTML = '';
     const items = Array.isArray(params.items) ? params.items.slice(0, 5) : [
       { rank: 1, label: 'TOP RECORD', value: '100' },
       { rank: 2, label: 'RUNNER UP', value: '85' },
     ];
+    const activeStep = Math.min(items.length - 1, Math.floor((localT / Math.max(0.5, dur)) * items.length));
     let rowsHtml = '';
     items.forEach((it, idx) => {
-      const p = easeOutBack(clamp((localT - idx * 0.22) / 0.45, 0, 1));
-      const op = clamp((localT - idx * 0.22) / 0.25, 0, 1);
-      const tx = lerp(60, 0, clamp(p, 0, 1));
+      const p = easeOutBack(clamp((localT - idx * 0.18) / 0.42, 0, 1));
+      const baseOp = clamp((localT - idx * 0.18) / 0.25, 0, 1);
+      const isFocus = idx === activeStep;
+      const op = baseOp * (isFocus ? 1.0 : 0.42);
+      const blurPx = isFocus ? 0 : 2.2;
+      const scale = isFocus ? 1.03 : 0.97;
+      const tx = lerp(50, 0, clamp(p, 0, 1));
       rowsHtml += `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:22px 28px;margin-bottom:16px;
-                    border-radius:18px;background:rgba(15,23,42,0.88);border:2px solid rgba(76,201,240,0.45);
-                    opacity:${op.toFixed(2)};transform:translateX(${tx.toFixed(1)}px);">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:24px 28px;margin-bottom:18px;
+                    border-radius:18px;background:rgba(14,16,23,0.92);
+                    border:1.5px solid ${isFocus ? 'rgba(255,46,67,0.85)' : 'rgba(255,255,255,0.1)'};
+                    border-left:6px solid ${isFocus ? '#ff2e43' : 'rgba(255,255,255,0.18)'};
+                    filter:blur(${blurPx}px);opacity:${op.toFixed(2)};
+                    transform:translateX(${tx.toFixed(1)}px) scale(${scale});">
           <div style="display:flex;align-items:center;gap:20px;">
-            <span style="font-size:38px;font-weight:900;color:#ffd166;">#${it.rank || (idx + 1)}</span>
-            <span style="font-size:30px;font-weight:700;color:#ffffff;">${String(it.label || '').toUpperCase()}</span>
+            <span style="font-size:36px;font-weight:900;color:${isFocus ? '#ff2e43' : '#94a3b8'};">0${it.rank || (idx + 1)}</span>
+            <span style="font-size:30px;font-weight:800;color:#ffffff;">${String(it.label || '').toUpperCase()}</span>
           </div>
-          <span style="font-size:34px;font-weight:900;color:#4cc9f0;">${it.value || ''}</span>
+          <span style="font-size:34px;font-weight:900;color:${isFocus ? '#ffd60a' : '#cbd5e1'};">${it.value || ''}</span>
         </div>`;
     });
     host.innerHTML = `<div style="margin-top:36px;width:100%;">${rowsHtml}</div>`;
@@ -592,6 +646,7 @@
     const scenes = window.SCENE_DATA.scenes || [];
     const host = document.getElementById('layout-host');
     const svg = document.getElementById('scene-svg');
+    const stage = document.getElementById('stage');
 
     if (scenes.length) {
       let active = scenes[scenes.length - 1];
@@ -601,6 +656,13 @@
       const localT = Math.max(0, t - active.start);
       const dur = Math.max(0.5, active.end - active.start);
       const params = active.params || {};
+
+      if (params.light_flip) {
+        stage.classList.add('light-mode');
+      } else {
+        stage.classList.remove('light-mode');
+        if (stage.dataset.baseBg) stage.style.background = stage.dataset.baseBg;
+      }
 
       const fn = LAYOUT_RENDERERS[active.layout] || renderKineticHeadline;
       fn(localT, dur, params, host, svg);
