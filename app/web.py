@@ -139,6 +139,7 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     @flask_app.route("/login", methods=["GET", "POST"])
     def login():
+        sync_db_if_stale(cfg.db_path)
         if request.method == "POST":
             ip = request.remote_addr or "unknown"
             now = time.time()
