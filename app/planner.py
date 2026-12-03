@@ -431,21 +431,23 @@ FACT RECORD:
 {feedback_block}
 {VOICE_PROFILE_RULES}
 
-RULES (TRIPLE HOOK RETENTION STRUCTURE):
-1. Use ONLY facts from the record above. Do NOT invent any numbers, names, or claims.
-2. Every number and proper noun in narration and on-screen text MUST exist in the fact record.
-3. Structure the 40-70s story using the Triple Hook + Open-Loop Retention Method:
-   - 01 THE CONTEXT (Hook + Scene 1): Punchy 7-12 word hook that opens a curiosity loop ("...until this happened"), immediately followed by Scene 1 setting the stakes.
-   - 02 THE LEAN (Scenes 2-3): Escalate tension with fast visual cuts (keep each scene 20-35 words so visuals switch every 8-12 seconds!).
+RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
+1. Use ONLY real facts/numbers/names from the record above. Do NOT invent fake historical stats, dates, or fake quotes.
+2. Every concrete number and named entity MUST exist in the fact record (except clearly-framed theoretical comparisons like "theoretically", "could", "imagine").
+3. NO UGLY CATALOG CODES IN HOOK OR HEADLINE: Never open the hook or `kinetic_headline.headline` with alphanumeric catalog IDs (like `SIMP J01365663+0933473`, `PSR B1257+12`, etc.). Frame it as an intriguing mystery first ("A rogue mystery planet...", "A pitch-black alien world..."), and only mention the short/readable name later if needed.
+4. Structure the 40-70s story using the Triple Hook + Open-Loop Retention Method:
+   - 01 THE CONTEXT (Hook + Scene 1): Punchy 7-12 word intriguing/clickbaity hook that opens a curiosity loop, immediately followed by Scene 1 setting the stakes.
+   - 02 THE LEAN + THEORETICAL WHAT-IF (Scenes 2-3): Escalate tension AND include 1 mind-bending, scientifically grounded theoretical consequence ("Theoretically, if this came near Earth / in modern football, it could...") so the viewer stays hooked to find out what it could actually do!
    - 03 CONTRARIAN SNAPBACK (Final Scene): Pay off the open loop with the most shocking reveal, and set parameters.light_flip = true on that scene.
    - Set parameters.mood = "scary" on dark/dangerous space or intense moments so the visuals render a dark storm/eclipse mood.
-4. The lead/primary layout MUST be "{lead_layout}".
-5. Available layouts for scenes: {json.dumps(available_layouts)}
-6. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
-7. {hook_instruction}
-8. Each scene needs: layout ID, narration text (30-55 words), layout parameters, and optional sound events.
-9. IMPORTANT: Never put framework labels like "THE CONTEXT", "THE LEAN", or "THE SNAPBACK" as on-screen text — use real topic labels!
-10. Layout parameters vary by layout:
+5. ON-SCREEN TEXT BUDGET: Keep `kinetic_headline.headline` to 3-6 punchy words MAX (never a full sentence or long catalog ID) and `subtext` to <= 6 words so on-screen text stays clean, centered, and never overlaps animations.
+6. The lead/primary layout MUST be "{lead_layout}".
+7. Available layouts for scenes: {json.dumps(available_layouts)}
+8. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
+9. {hook_instruction}
+10. Each scene needs: layout ID, narration text (25-45 words), layout parameters, and optional sound events.
+11. IMPORTANT: Never put framework labels like "THE CONTEXT", "THE LEAN", or "THE SNAPBACK" as on-screen text — use real topic labels!
+12. Layout parameters vary by layout:
    - kinetic_headline: kicker (short label), headline (main text), subtext (optional detail)
    - scale_bar_counter: label, target_value (number), unit, subtext, fill_percent (0-100)
    - ranked_list: items (list of {{rank, label, value}})
@@ -489,11 +491,12 @@ Allowed Entities: {fact.get('named_entities', '[]')}
 {formulas_block}
 
 TASK:
-1. Write 3 distinct, punchy 7-12 word spoken opening hooks using 3 DIFFERENT formulas above.
-2. NEVER start with bland textbook phrasing like "Most fans miss..." or "The extreme conditions on...". Start with immediate action, shock, or an open curiosity loop that forces the viewer to keep watching!
-3. Use ONLY numbers/entities from the fact above.
-4. Score each hook 1-10 on curiosity gap, open-loop tension, and immediate punch.
-5. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
+1. Write 3 distinct, punchy, intriguing 7-12 word spoken opening hooks using 3 DIFFERENT formulas above.
+2. NEVER put ugly alphanumeric catalog IDs (like `SIMP J01365663+0933473`, `PSR B1257+12`, `HD 189733b`) in the hook! Replace them with intriguing mystery framing ("a rogue mystery planet", "one forgotten rule", "a pitch-black world").
+3. NEVER start with bland textbook phrasing like "Most fans miss..." or "The extreme conditions on...". Start with immediate shock, a wild "what-if", or an open curiosity loop that forces the viewer to keep watching!
+4. Use ONLY numbers/entities from the fact above.
+5. Score each hook 1-10 on curiosity gap, open-loop tension, and immediate punch.
+6. Return the strongest hook in best_hook (if none scored >= 8, rewrite best_hook until it is >= 8/10)."""
 
     response = _generate_with_fallback(
         model=settings.gemini_checker_model,
@@ -515,7 +518,8 @@ def humanize_script(script: ScriptJSON, fact: dict[str, Any]) -> ScriptJSON:
 
     full_text = (script.hook + " " + " ".join(s.narration for s in script.scenes)).lower()
     has_cliche = any(phrase in full_text for phrase in BANNED_AI_PHRASES)
-    if not has_cliche:
+    has_ugly_catalog_in_hook = bool(re.search(r"\b[A-Z]{2,}\s*[A-Z]?\d{3,}", script.hook))
+    if not has_cliche and not has_ugly_catalog_in_hook:
         # Fast path: still run lightweight polish only when needed or keep tight
         return script
 
@@ -771,10 +775,10 @@ def check_claims_with_model(script: ScriptJSON, fact: dict[str, Any]) -> list[st
     """
     from google.genai import types
 
-    client = _get_gemini_client()
-    settings = get_settings()
-
-    prompt = f"""You are a strict fact-checker. Check if EVERY claim in the script below follows logically from the fact record. Report ONLY claims that are NOT supported by the fact record.
+    prompt = f"""You are a fact-checker for short-form storytelling videos.
+Check the script against the FACT RECORD below.
+- REJECT (report as violation) any fabricated concrete stats, fake dates, fake names, or contradicted historical/scientific claims.
+- ALLOW vivid descriptive phrasing, mystery framing ("a rogue mystery planet"), and clearly-framed theoretical "what-if" implications ("theoretically", "could", "imagine") that logically follow from the fact's scale/physics.
 
 FACT RECORD:
 - Title: {fact.get('title', '')}
