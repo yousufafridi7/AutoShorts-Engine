@@ -604,31 +604,68 @@
     host.innerHTML = `<div style="margin-top:60px;width:100%;">${itemsHtml}</div>`;
   }
 
-  // Layout 10: player_stat_card (football, no photos/crests)
+  // Layout 10: player_stat_card (animated real-resemblance portrait or animated player character)
   function renderPlayerStatCard(localT, dur, params, host, svg) {
-    svg.innerHTML = '';
     const p = easeOutBack(localT / 0.55);
     const stats = Array.isArray(params.stats) ? params.stats.slice(0, 4) : [
-      { label: 'GOALS', value: '91' },
-      { label: 'YEAR', value: '2012' },
+      { label: 'GOALS', value: '13' },
+      { label: 'TOURNAMENT', value: '1958' },
     ];
+    const floatY = Math.sin(localT * 3.2) * 8;
+    const zoom = 1.0 + 0.08 * clamp(localT / Math.max(dur, 3), 0, 1);
+    const kickAngle = Math.sin(localT * 6.0) * 14;
+    const ballSpin = (localT * 180) % 360;
+    const jersey = String(params.jersey_number || '#10');
+    const hasPhoto = Boolean(params.image_data_uri);
+
+    svg.innerHTML = '';
+    const avatarHtml = hasPhoto ? `
+      <div style="position:relative;width:230px;height:230px;margin:0 auto 20px auto;border-radius:50%;padding:6px;
+                  background:linear-gradient(135deg,#4ade80,#ffd166);box-shadow:0 0 42px rgba(74,222,128,0.45);
+                  transform:translateY(${floatY.toFixed(1)}px);">
+        <div style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:#04210f;">
+          <img src="${params.image_data_uri}" style="width:100%;height:100%;object-fit:cover;object-position:center top;transform:scale(${zoom.toFixed(3)});" />
+        </div>
+      </div>
+    ` : `
+      <div style="width:220px;height:210px;margin:0 auto 14px auto;transform:translateY(${floatY.toFixed(1)}px);">
+        <svg viewBox="0 0 220 210" width="220" height="210">
+          <circle cx="110" cy="105" r="95" fill="rgba(74,222,128,0.12)" stroke="#4ade80" stroke-width="3"/>
+          <!-- Head & hair -->
+          <circle cx="105" cy="48" r="20" fill="#f3c6a5" stroke="#04210f" stroke-width="3"/>
+          <path d="M 85 44 Q 105 22 125 42" fill="#1e293b"/>
+          <!-- Jersey torso -->
+          <path d="M 75 72 L 135 72 L 145 128 L 65 128 Z" fill="#16a34a" stroke="#ffffff" stroke-width="3"/>
+          <text x="105" y="110" text-anchor="middle" fill="#ffd166" font-size="24" font-weight="900" font-family="Inter,sans-serif">${jersey.replace('#','')}</text>
+          <!-- Animated kicking leg -->
+          <g transform="translate(115,128) rotate(${kickAngle.toFixed(1)})">
+            <rect x="-8" y="0" width="16" height="44" rx="6" fill="#0f172a"/>
+            <rect x="-8" y="40" width="22" height="10" rx="4" fill="#ffd166"/>
+          </g>
+          <!-- Animated spinning ball -->
+          <g transform="translate(162,162) rotate(${ballSpin.toFixed(1)})">
+            <circle cx="0" cy="0" r="16" fill="#ffffff" stroke="#0f172a" stroke-width="3"/>
+            <polygon points="0,-7 6,-2 4,6 -4,6 -6,-2" fill="#0f172a"/>
+          </g>
+        </svg>
+      </div>
+    `;
+
     let statBoxes = '';
     stats.forEach((st, idx) => {
       const sp = clamp((localT - 0.15 - idx * 0.15) / 0.35, 0, 1);
       statBoxes += `
-        <div style="padding:22px;border-radius:16px;background:rgba(6,78,59,0.55);border:2px solid #4ade80;text-align:center;opacity:${sp.toFixed(2)};">
-          <div style="font-size:22px;font-weight:800;color:#bbf7d0;">${String(st.label || '').toUpperCase()}</div>
-          <div style="margin-top:8px;font-size:52px;font-weight:900;color:#ffd166;">${st.value || ''}</div>
+        <div style="padding:18px;border-radius:16px;background:rgba(6,78,59,0.55);border:2px solid #4ade80;text-align:center;opacity:${sp.toFixed(2)};">
+          <div style="font-size:20px;font-weight:800;color:#bbf7d0;">${String(st.label || '').toUpperCase()}</div>
+          <div style="margin-top:6px;font-size:46px;font-weight:900;color:#ffd166;">${st.value || ''}</div>
         </div>`;
     });
     host.innerHTML = `
-      <div style="margin-top:50px;width:100%;padding:36px;border-radius:28px;background:rgba(6,24,16,0.92);
-                  border:3px solid #4ade80;transform:scale(${lerp(0.85, 1.0, clamp(p, 0, 1.05)).toFixed(3)});">
-        <div style="display:flex;align-items:center;gap:20px;margin-bottom:28px;">
-          <div style="width:72px;height:72px;border-radius:50%;background:#4ade80;color:#04210f;display:flex;align-items:center;justify-content:center;font-size:36px;font-weight:900;">#</div>
-          <div style="font-size:44px;font-weight:900;color:#ffffff;">${String(params.name || 'PLAYER RECORD').toUpperCase()}</div>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">${statBoxes}</div>
+      <div style="margin-top:24px;width:100%;padding:30px;border-radius:28px;background:rgba(6,24,16,0.92);
+                  border:3px solid #4ade80;text-align:center;transform:scale(${lerp(0.85, 1.0, clamp(p, 0, 1.05)).toFixed(3)});">
+        ${avatarHtml}
+        <div style="font-size:42px;font-weight:900;color:#ffffff;margin-bottom:20px;">${String(params.name || 'PLAYER RECORD').toUpperCase()}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">${statBoxes}</div>
       </div>
     `;
   }

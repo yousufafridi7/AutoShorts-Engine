@@ -34,22 +34,20 @@
   </div>
 </div>
 
-{% if failed_videos and current_role == 'owner' %}
-<div class="card" style="border-color:var(--primary);">
-  <h3 style="margin-bottom:12px; color:var(--primary);">FAILED JOBS ({{ failed_videos|length }})</h3>
+{% if revision_videos and current_role == 'owner' %}
+<div class="card" style="border-color:var(--gold);">
+  <h3 style="margin-bottom:12px;">REVISION QUEUE ({{ revision_videos|length }})</h3>
   <table>
-    <tr><th>ID</th><th>Niche</th><th>Idea</th><th>Error</th><th>Action</th></tr>
-    {% for v in failed_videos %}
+    <tr><th>ID</th><th>Niche</th><th>Idea</th><th>Your Feedback</th><th>Status</th><th>Action</th></tr>
+    {% for v in revision_videos %}
     <tr>
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
       <td><span class="badge">{{ v.niche }}</span></td>
       <td>{{ v.fact_title }}</td>
-      <td style="color:var(--primary); font-family:var(--font-mono); font-size:12px; max-width:340px;">{{ v.error }}</td>
+      <td style="font-family:var(--font-mono); font-size:12px; max-width:340px;">{{ v.feedback_note }}</td>
+      <td><span class="badge">{{ v.status }}</span></td>
       <td>
-        <form method="post" action="{{ url_for('retry_video', video_id=v.id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-muted">RETRY</button>
-        </form>
+        <a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">VIEW</a>
       </td>
     </tr>
     {% endfor %}

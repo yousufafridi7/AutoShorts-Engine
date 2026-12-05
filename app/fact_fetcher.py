@@ -358,3 +358,34 @@ def import_discovered_facts(
     return {"inserted": inserted, "skipped": skipped, "errors": errors}
 
 
+def fetch_player_image_data_uri(player_name: str, timeout: int = 10) -> str | None:
+    """Fetch a public Wikipedia/Wikimedia Commons portrait for a player as a base64 data URI."""
+    import base64
+
+    name = (player_name or "").strip()
+    if not name:
+        return None
+    slug = quote(name.replace(" ", "_"), safe="")
+    summary_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{slug}"
+    try:
+        req = Request(summary_url, headers={"User-Agent": "AutoShortsEngine/1.0"})
+        with urlopen(req, timeout=timeout) as resp:
+            summary = json.loads(resp.read().decode("utf-8"))
+        img_url = (
+            (summary.get("thumbnail") or {}).get("source")
+            or (summary.get("originalimage") or {}).get("source")
+        )
+        if not img_url:
+            return None
+        img_req = Request(img_url, headers={"User-Agent": "AutoShortsEngine/1.0"})
+        with urlopen(img_req, timeout=timeout) as img_resp:
+            ctype = (img_resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+            raw = img_resp.read(2 * 1024 * 1024 + 1)
+        if not raw or len(raw) > 2 * 1024 * 1024:
+            return None
+        b64 = base64.b64encode(raw).decode("ascii")
+        return f"data:{ctype};base64,{b64}"
+    except Exception:
+        return None
+
+

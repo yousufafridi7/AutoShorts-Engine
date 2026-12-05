@@ -453,8 +453,9 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
    - ranked_list: items (list of {{rank, label, value}})
    - vs_split: left_label, right_label, left_value, right_value, comparison
    - tactical_pitch_arrow: headline, subtext
-   - player_stat_card: name, stats (list of {{label, value}})
+   - player_stat_card: name (EXACT full player name e.g. "Just Fontaine" so the engine auto-animates a real-resemblance player portrait/character for 3-5s), jersey_number (optional), stats (list of {{label, value}})
    - trophy_spotlight: trophy_name, year, winner, subtext
+   - FOOTBALL PLAYER STATS RULE: Whenever a football video features a specific player's stats or records, ALWAYS include a `player_stat_card` scene with `parameters.name` set to the player's full name!
    - score_timeline: events (list of {{time, team, score}})
    - planet_reveal: planet_name, fact_text, scale_value
    - solar_orbit_swallow: body_name, comparison_text, scale_factor

@@ -78,11 +78,20 @@ def _build_render_payload(
             last_end = render_scenes[-1]["end"] if render_scenes else 0.0
             st, en = last_end, last_end + 3.0
 
+        params = dict(sc.get("parameters", {}) or {})
+        layout_id = sc.get("layout", "kinetic_headline")
+        if layout_id in ("player_stat_card", "image_parallax") and params.get("name") and not params.get("image_data_uri"):
+            from app.fact_fetcher import fetch_player_image_data_uri
+
+            data_uri = fetch_player_image_data_uri(str(params["name"]))
+            if data_uri:
+                params["image_data_uri"] = data_uri
+
         render_scenes.append({
-            "layout": sc.get("layout", "kinetic_headline"),
+            "layout": layout_id,
             "start": st,
             "end": en,
-            "params": sc.get("parameters", {}),
+            "params": params,
         })
 
     return {

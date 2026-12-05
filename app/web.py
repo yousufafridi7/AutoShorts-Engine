@@ -210,12 +210,13 @@ def create_app(settings: Settings | None = None) -> Flask:
             ).fetchall()
             status_counts = {r["status"]: r["cnt"] for r in counts_rows}
 
-            # Failed jobs
-            failed_videos = conn.execute(
+            # Revision queue (videos sent back with owner feedback)
+            revision_videos = conn.execute(
                 """
                 SELECT v.*, f.title AS fact_title
                 FROM videos v JOIN facts f ON f.id = v.fact_id
-                WHERE v.status = 'failed'
+                WHERE v.feedback_note IS NOT NULL AND TRIM(v.feedback_note) != ''
+                  AND v.status IN ('queued', 'scripted', 'voiced', 'rendered', 'pending_review')
                 ORDER BY v.updated_at DESC
                 """
             ).fetchall()
@@ -249,7 +250,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             low_fact_warnings=low_fact_warnings,
             status_counts=status_counts,
             status_filter=status_filter,
-            failed_videos=failed_videos,
+            revision_videos=revision_videos,
             videos=videos,
         )
 
