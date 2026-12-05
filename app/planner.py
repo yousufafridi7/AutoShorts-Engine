@@ -55,7 +55,7 @@ FORMAT_LAYOUT_AFFINITY = {
     "head_to_head": ["vs_split", "player_stat_card", "scale_bar_counter"],
     "mystery_reveal": ["kinetic_headline", "planet_reveal", "image_parallax", "trophy_spotlight"],
     "timeline": ["timeline_warp", "score_timeline", "ranked_list"],
-    "deep_dive": ["scale_bar_counter", "image_parallax", "kinetic_headline", "player_stat_card"],
+    "deep_dive": ["scale_bar_counter", "image_parallax", "kinetic_headline", "player_stat_card", "tactical_pitch_arrow"],
     "common_mistake": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow"],
 }
 

@@ -20,7 +20,7 @@
     background: radial-gradient(circle at 45% 35%, #0e1322 0%, #05060b 65%, #000000 100%);
   }
   #stage.light-mode {
-    background: #EAE8E3 !important;
+    background: #F6F6F4 !important;
     color: #111111;
   }
   .grid-bg {
@@ -48,17 +48,23 @@
     padding-bottom: 2px;
   }
   #stage.light-mode #niche-pill {
-    background: rgba(220, 38, 38, 0.12);
-    border-color: #dc2626;
-    color: #dc2626;
+    background: #FFD600;
+    border: 2.5px solid #000000;
+    color: #000000;
+    box-shadow: 4px 4px 0 #000000;
   }
   #stage.light-mode .cap-word {
     color: #111111;
-    text-shadow: 0 3px 0 rgba(255,255,255,0.9);
+    text-shadow: none;
   }
   #stage.light-mode .cap-word.active {
-    color: #dc2626;
-    text-shadow: 0 3px 0 rgba(255,255,255,0.95);
+    background: #FFD600;
+    color: #000000;
+    padding: 2px 14px;
+    border-radius: 12px;
+    border: 3px solid #000000;
+    box-shadow: 4px 4px 0 #000000;
+    text-shadow: none;
   }
   .vignette {
     position: absolute;
@@ -404,42 +410,78 @@
     `;
   }
 
-  // Layout 3: tactical_pitch_arrow (generic copyright-safe football SVG)
+  // Layout 3: tactical_pitch_arrow (@fut.productions dark-mode tilted tactical pitch)
   function renderTacticalPitchArrow(localT, dur, params, host, svg) {
     const pIn = easeOutCubic(localT / 0.45);
-    const pDraw = easeOutCubic(clamp((localT - 0.2) / Math.max(0.8, dur * 0.6), 0, 1));
-    const title = (params.headline || 'TACTICAL PLAY').toUpperCase();
+    const pDraw = easeOutCubic(clamp((localT - 0.18) / Math.max(0.8, dur * 0.55), 0, 1));
+    const kicker = (params.kicker || 'THE TACTICAL FILE').toUpperCase();
+    const rawTitle = (params.headline || 'TACTICAL BREAKDOWN').toUpperCase();
+    const words = rawTitle.split(/\s+/);
+    const splitAt = Math.max(1, Math.ceil(words.length / 2));
+    const topPart = words.slice(0, splitAt).join(' ');
+    const botPart = words.slice(splitAt).join(' ');
     const note = params.subtext || '';
+    const pulseR = 26 + 10 * Math.abs(Math.sin(localT * 4.5));
 
-    // Generic tactical SVG pitch inside safe region (x:80..880, y:400..940)
-    const dashTotal = 520;
+    // Isometric tilted pitch trapezoid (x: 110..870, y: 540..980)
+    const dashTotal = 460;
     const dashOffset = lerp(dashTotal, 0, pDraw);
+
+    const nodes = [
+      { n: '1', x: 490, y: 940, active: false },
+      { n: '2', x: 240, y: 845, active: false },
+      { n: '4', x: 380, y: 830, active: true },
+      { n: '5', x: 600, y: 830, active: false },
+      { n: '3', x: 740, y: 845, active: false },
+      { n: '8', x: 320, y: 715, active: false },
+      { n: '6', x: 490, y: 730, active: true },
+      { n: '10', x: 660, y: 715, active: false },
+      { n: '7', x: 260, y: 600, active: false },
+      { n: '9', x: 490, y: 585, active: true },
+      { n: '11', x: 720, y: 600, active: false },
+    ];
+
+    const playersSvg = nodes.map((nd) => `
+      ${nd.active ? `<circle cx="${nd.x}" cy="${nd.y}" r="${pulseR.toFixed(1)}" fill="none" stroke="#ff3b00" stroke-width="2.5" opacity="0.55"/>` : ''}
+      <circle cx="${nd.x}" cy="${nd.y}" r="20" fill="${nd.active ? '#ff3b00' : '#1e2028'}" stroke="${nd.active ? '#ffd166' : 'rgba(255,255,255,0.5)'}" stroke-width="3"/>
+      <text x="${nd.x}" y="${nd.y + 7}" text-anchor="middle" font-size="18" font-weight="900" fill="#ffffff">${nd.n}</text>
+    `).join('');
 
     svg.innerHTML = `
       <g opacity="${pIn.toFixed(2)}">
-        <rect x="80" y="420" width="800" height="500" rx="24" fill="rgba(16, 110, 62, 0.38)" stroke="#4ade80" stroke-width="4"/>
-        <line x1="480" y1="420" x2="480" y2="920" stroke="rgba(255,255,255,0.4)" stroke-width="3"/>
-        <circle cx="480" cy="670" r="78" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="3"/>
-        <rect x="740" y="550" width="140" height="240" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="3"/>
+        <!-- Dark obsidian tilted pitch -->
+        <polygon points="180,545 800,545 900,985 80,985" fill="#0d0e12" stroke="rgba(255,255,255,0.35)" stroke-width="3"/>
+        <!-- Alternating dark turf stripes -->
+        <polygon points="164,615 816,615 832,685 148,685" fill="rgba(255,255,255,0.035)"/>
+        <polygon points="132,755 848,755 864,825 116,825" fill="rgba(255,255,255,0.035)"/>
+        <polygon points="100,895 880,895 896,965 84,965" fill="rgba(255,255,255,0.035)"/>
+        <!-- Midfield & penalty box lines -->
+        <line x1="132" y1="755" x2="848" y2="755" stroke="rgba(255,255,255,0.28)" stroke-width="2.5"/>
+        <ellipse cx="490" cy="755" rx="75" ry="38" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2.5"/>
+        <polygon points="330,545 650,545 675,630 305,630" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="2.5"/>
 
-        <!-- Generic player markers (no club crests/photos) -->
-        <circle cx="220" cy="760" r="26" fill="#38bdf8" stroke="#ffffff" stroke-width="4"/>
-        <text x="220" y="769" text-anchor="middle" font-size="24" font-weight="900" fill="#04101f">A</text>
+        <!-- Glowing red tactical formation lines -->
+        <polyline points="240,845 380,830 600,830 740,845" fill="none" stroke="#ff3b00" stroke-width="3.5" opacity="0.75"/>
+        <polyline points="320,715 490,730 660,715" fill="none" stroke="#ff3b00" stroke-width="3.5" opacity="0.75"/>
 
-        <circle cx="520" cy="540" r="26" fill="#38bdf8" stroke="#ffffff" stroke-width="4"/>
-        <text x="520" y="549" text-anchor="middle" font-size="24" font-weight="900" fill="#04101f">B</text>
-
-        <!-- Curved animated trajectory arrow -->
-        <path d="M 245 745 Q 400 460 760 650" fill="none" stroke="#ffd166" stroke-width="8"
+        <!-- Animated white dashed attack vector -->
+        <path d="M 380 830 Q 410 680 490 585" fill="none" stroke="#ffffff" stroke-width="4" stroke-dasharray="10 8" opacity="${pDraw.toFixed(2)}"/>
+        <path d="M 490 730 Q 610 650 720 600" fill="none" stroke="#ffd166" stroke-width="5"
               stroke-linecap="round" stroke-dasharray="${dashTotal}" stroke-dashoffset="${dashOffset.toFixed(1)}"/>
-        <circle cx="760" cy="650" r="${(14 * pDraw).toFixed(1)}" fill="#ffd166"/>
+
+        ${playersSvg}
       </g>
     `;
 
     host.innerHTML = `
-      <div style="margin-top:20px;width:100%;opacity:${pIn.toFixed(2)};">
-        <div style="font-size:44px;font-weight:900;color:#ffffff;">${title}</div>
-        ${note ? `<div style="margin-top:8px;font-size:28px;color:#bbf7d0;font-weight:600;">${note}</div>` : ''}
+      <div style="margin-top:16px;width:100%;text-align:center;opacity:${pIn.toFixed(2)};">
+        <div style="display:inline-flex;align-items:center;gap:10px;padding:6px 16px;background:rgba(255,59,0,0.12);border-left:4px solid #ff3b00;margin-bottom:14px;">
+          <span style="font-size:21px;font-weight:800;letter-spacing:3px;color:#e2e8f0;">${kicker}</span>
+        </div>
+        <div style="font-size:52px;font-weight:900;line-height:1.08;letter-spacing:-0.5px;">
+          <span style="color:#ff3b00;">${topPart}</span>${botPart ? `<br><span style="color:#ffffff;">${botPart}</span>` : ''}
+        </div>
+        ${note ? `<div style="margin-top:10px;font-size:26px;color:#cbd5e1;font-weight:600;">${note}</div>` : ''}
       </div>
     `;
   }
