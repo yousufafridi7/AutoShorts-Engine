@@ -364,8 +364,34 @@ def create_app(settings: Settings | None = None) -> Flask:
             approve_video(conn, video_id)
             conn.commit()
         _sync_up()
-        flash(f"Video #{video_id} approved!", "success")
-        return redirect(url_for("review_video", video_id=video_id))
+        flash(f"Video #{video_id} approved and moved to Ayan's Batch!", "success")
+        return redirect(url_for("dashboard", status="pending_review"))
+
+    @flask_app.post("/videos/batch-approve")
+    @owner_required
+    def batch_approve_route():
+        raw_ids = request.form.getlist("video_ids")
+        video_ids: list[int] = []
+        for raw in raw_ids:
+            try:
+                video_ids.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        if not video_ids:
+            flash("Select at least one video to approve.", "error")
+            return redirect(url_for("dashboard", status="pending_review"))
+        approved_count = 0
+        with get_connection(cfg.db_path) as conn:
+            for vid in video_ids:
+                try:
+                    approve_video(conn, vid)
+                    approved_count += 1
+                except ValueError:
+                    continue
+            conn.commit()
+        _sync_up()
+        flash(f"Batch approved {approved_count} video(s) for Ayan's Batch!", "success")
+        return redirect(url_for("dashboard", status="pending_review"))
 
     @flask_app.post("/videos/<int:video_id>/reject")
     @login_required

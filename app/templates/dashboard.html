@@ -143,11 +143,28 @@
   </div>
 
   {% else %}
+  {% set show_batch_approve = (current_role == 'owner' and status_filter == 'pending_review' and videos) %}
+  {% if show_batch_approve %}
+  <form id="batch-approve-form" method="post" action="{{ url_for('batch_approve_route') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+      <label style="font-family:var(--font-mono); font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer;">
+        <input type="checkbox" id="select-all-videos" onclick="toggleSelectAll(this)"> SELECT ALL ({{ videos|length }})
+      </label>
+      <div style="display:flex; gap:8px;">
+        <button type="submit" class="btn btn-green">APPROVE SELECTED</button>
+        <button type="button" class="btn" onclick="approveAllVisible()">APPROVE ALL ({{ videos|length }})</button>
+      </div>
+    </div>
+  {% endif %}
   <table>
-    <tr><th>ID</th><th>Niche</th><th>Title</th><th>Status</th><th>1-Click Post (YT / FB / TT)</th><th>Action</th></tr>
+    <tr>{% if show_batch_approve %}<th></th>{% endif %}<th>ID</th><th>Niche</th><th>Title</th><th>Status</th><th>1-Click Post (YT / FB / TT)</th><th>Action</th></tr>
     {% for v in videos %}
     {% set caption_text = ((v.title or v.fact_title or '') ~ '\n\n' ~ (v.description or '') ~ '\n\n' ~ (v.hashtags or '')) | trim %}
-    <tr>
+    <tr id="video-row-{{ v.id }}">
+      {% if show_batch_approve %}
+      <td><input type="checkbox" class="video-check" name="video_ids" value="{{ v.id }}"></td>
+      {% endif %}
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
       <td><span class="badge">{{ v.niche }}</span></td>
       <td>
@@ -174,12 +191,22 @@
           <span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">APPROVE FIRST</span>
         {% endif %}
       </td>
-      <td><a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">WATCH &amp; REVIEW</a></td>
+      <td>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <a class="btn" href="{{ url_for('review_video', video_id=v.id) }}">WATCH &amp; REVIEW</a>
+          {% if show_batch_approve %}
+          <button type="button" class="btn btn-green" onclick="quickApprove({{ v.id }})">APPROVE</button>
+          {% endif %}
+        </div>
+      </td>
     </tr>
     {% else %}
-    <tr><td colspan="6" style="font-family:var(--font-mono); color:var(--muted);">NOTHING IN THIS QUEUE.</td></tr>
+    <tr><td colspan="{% if show_batch_approve %}7{% else %}6{% endif %}" style="font-family:var(--font-mono); color:var(--muted);">NOTHING IN THIS QUEUE.</td></tr>
     {% endfor %}
   </table>
+  {% if show_batch_approve %}
+  </form>
+  {% endif %}
   {% endif %}
 </div>
 
@@ -228,6 +255,26 @@ async function oneClickPost(btn, videoId, platform, uploadUrl) {
       }
     }
   } catch (e) {}
+}
+function toggleSelectAll(master) {
+  document.querySelectorAll(".video-check").forEach(cb => { cb.checked = master.checked; });
+}
+function approveAllVisible() {
+  document.querySelectorAll(".video-check").forEach(cb => { cb.checked = true; });
+  const form = document.getElementById("batch-approve-form");
+  if (form) form.submit();
+}
+function quickApprove(videoId) {
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = `/videos/${videoId}/approve`;
+  const csrf = document.createElement("input");
+  csrf.type = "hidden";
+  csrf.name = "csrf_token";
+  csrf.value = CSRF_TOKEN;
+  form.appendChild(csrf);
+  document.body.appendChild(form);
+  form.submit();
 }
 </script>
 {% endblock %}
