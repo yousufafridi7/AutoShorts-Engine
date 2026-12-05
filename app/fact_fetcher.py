@@ -359,8 +359,9 @@ def import_discovered_facts(
 
 
 def fetch_player_image_data_uri(player_name: str, timeout: int = 10) -> str | None:
-    """Fetch a public Wikipedia/Wikimedia Commons portrait for a player as a base64 data URI."""
+    """Fetch a crisp, high-res Wikipedia/Wikimedia Commons portrait as a base64 data URI."""
     import base64
+    import re
 
     name = (player_name or "").strip()
     if not name:
@@ -371,20 +372,35 @@ def fetch_player_image_data_uri(player_name: str, timeout: int = 10) -> str | No
         req = Request(summary_url, headers={"User-Agent": "AutoShortsEngine/1.0"})
         with urlopen(req, timeout=timeout) as resp:
             summary = json.loads(resp.read().decode("utf-8"))
-        img_url = (
-            (summary.get("thumbnail") or {}).get("source")
-            or (summary.get("originalimage") or {}).get("source")
-        )
-        if not img_url:
+        orig = summary.get("originalimage") or {}
+        thumb = summary.get("thumbnail") or {}
+
+        # Reject tiny thumbnails or ultra-wide banners/SVGs so only crisp portraits are used
+        w = int(orig.get("width") or thumb.get("width") or 0)
+        h = int(orig.get("height") or thumb.get("height") or 0)
+        if w < 300 or h < 300 or (h > 0 and (w / h) > 1.75):
             return None
-        img_req = Request(img_url, headers={"User-Agent": "AutoShortsEngine/1.0"})
-        with urlopen(img_req, timeout=timeout) as img_resp:
-            ctype = (img_resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
-            raw = img_resp.read(2 * 1024 * 1024 + 1)
-        if not raw or len(raw) > 2 * 1024 * 1024:
-            return None
-        b64 = base64.b64encode(raw).decode("ascii")
-        return f"data:{ctype};base64,{b64}"
+
+        thumb_src = thumb.get("source") or ""
+        orig_src = orig.get("source") or ""
+        # Prefer an 800px Wikimedia thumbnail for fast crisp rendering, falling back to originalimage
+        hi_thumb = re.sub(r"/\d+px-", "/800px-", thumb_src) if "/thumb/" in thumb_src else ""
+        candidates = [u for u in (hi_thumb, orig_src, thumb_src) if u and not u.lower().endswith(".svg")]
+
+        for img_url in candidates:
+            try:
+                img_req = Request(img_url, headers={"User-Agent": "AutoShortsEngine/1.0"})
+                with urlopen(img_req, timeout=timeout) as img_resp:
+                    ctype = (img_resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+                    if not ctype.startswith("image/"):
+                        continue
+                    raw = img_resp.read(2 * 1024 * 1024 + 1)
+                if raw and 8192 <= len(raw) <= 2 * 1024 * 1024:
+                    b64 = base64.b64encode(raw).decode("ascii")
+                    return f"data:{ctype};base64,{b64}"
+            except Exception:
+                continue
+        return None
     except Exception:
         return None
 
