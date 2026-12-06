@@ -374,14 +374,14 @@ def run_nightly_batch(
                 "SELECT COUNT(*) FROM facts WHERE niche = ? AND status = 'verified'",
                 (niche,),
             ).fetchone()[0]
-            if v_cnt < 6:
+            if v_cnt < 14:
                 from app.fact_fetcher import (
                     fetch_football_wiki_facts,
                     fetch_nasa_apod_facts,
                     generate_viral_ideas,
                     import_discovered_facts,
                 )
-                ideas = generate_viral_ideas(niche, count=6)
+                ideas = generate_viral_ideas(niche, count=10)
                 valid_ideas = [i for i in ideas if "error" not in i]
                 if not valid_ideas:
                     valid_ideas = (
