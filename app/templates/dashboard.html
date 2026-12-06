@@ -83,12 +83,12 @@
     {% set tags_txt = v.hashtags or '' %}
     {% set all_txt = (title_txt ~ '\n\n' ~ desc_txt ~ '\n\n' ~ tags_txt) | trim %}
     <div class="card" style="background:var(--bg); margin-bottom:18px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-        <div>
-          <span class="badge">#{{ v.id }} &bull; {{ v.niche }}</span>
-          <strong style="font-size:18px; margin-left:8px;">{{ title_txt }}</strong>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:nowrap; gap:14px; margin-bottom:12px;">
+        <div style="flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;">
+          <span class="badge" style="flex-shrink:0;">#{{ v.id }} &bull; {{ v.niche }}</span>
+          <strong style="font-size:18px; line-height:1.3;">{{ title_txt }}</strong>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <div style="display:flex; gap:6px; flex-wrap:nowrap; flex-shrink:0;">
           <a class="btn btn-gold" href="{{ url_for('serve_video_media', video_id=v.id, download=1) }}">&#8595; DOWNLOAD MP4</a>
           <button type="button" class="btn {% if v.scheduled_youtube %}btn-green{% endif %}" data-copy="{{ all_txt }}" onclick="oneClickPost(this, {{ v.id }}, 'youtube', 'https://studio.youtube.com/')">{% if v.scheduled_youtube %}&#10003; {% endif %}YT</button>
           <button type="button" class="btn {% if v.scheduled_facebook %}btn-green{% endif %}" data-copy="{{ all_txt }}" onclick="oneClickPost(this, {{ v.id }}, 'facebook', 'https://business.facebook.com/latest/reels_composer')">{% if v.scheduled_facebook %}&#10003; {% endif %}FB</button>
