@@ -178,6 +178,26 @@ def ensure_video_local(mp4_path: Path, video_id: int) -> bool:
         return False
 
 
+def is_render_workflow_running() -> bool:
+    """Return True if nightly-render.yml already has a queued or in_progress run."""
+    if not is_cloud_sync_enabled():
+        return False
+    repo, headers = _cfg()
+    for st in ("in_progress", "queued"):
+        try:
+            r = requests.get(
+                f"https://api.github.com/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs",
+                headers=headers,
+                params={"status": st, "per_page": 1},
+                timeout=15,
+            )
+            if r.status_code == 200 and r.json().get("total_count", 0) > 0:
+                return True
+        except Exception:
+            return True  # fail-safe: avoid overlapping runs on transient API errors
+    return False
+
+
 def trigger_github_render_workflow() -> tuple[bool, str]:
     """Trigger the GitHub Actions nightly-render workflow remotely."""
     if not is_cloud_sync_enabled():

@@ -28,6 +28,7 @@ from flask import (
 from app.cloud_sync import (
     ensure_video_local,
     is_cloud_sync_enabled,
+    is_render_workflow_running,
     sync_db_down,
     sync_db_if_stale,
     sync_db_up,
@@ -130,12 +131,25 @@ def create_app(settings: Settings | None = None) -> Flask:
     # Health & Auth
     # -----------------------------------------------------------------------
 
+    _last_auto_chain = [0.0]
+
     @flask_app.get("/health")
     def health():
+        sync_db_if_stale(cfg.db_path)
         with get_connection(cfg.db_path) as conn:
             fact_count = conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
             video_count = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
-        return jsonify({"status": "ok", "facts": fact_count, "videos": video_count})
+            backlog = conn.execute(
+                "SELECT COUNT(*) FROM videos WHERE status IN ('scripted', 'voiced')"
+            ).fetchone()[0]
+        if is_cloud_sync_enabled() and backlog > 0 and (time.time() - _last_auto_chain[0] >= 180):
+            _last_auto_chain[0] = time.time()
+            try:
+                if not is_render_workflow_running():
+                    trigger_github_render_workflow()
+            except Exception:
+                pass
+        return jsonify({"status": "ok", "facts": fact_count, "videos": video_count, "backlog": backlog})
 
     @flask_app.route("/login", methods=["GET", "POST"])
     def login():
