@@ -19,7 +19,12 @@ HEIGHT = 1920
 
 def _launch_browser(p):
     """Launch bundled Chromium if installed, else fall back to Edge on Windows dev."""
-    launch_args = ["--disable-gpu", "--no-sandbox"]
+    launch_args = [
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+        "--enable-webgl",
+        "--no-sandbox",
+    ]
     try:
         return p.chromium.launch(headless=True, args=launch_args)
     except Exception:

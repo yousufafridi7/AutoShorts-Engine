@@ -87,7 +87,7 @@ def main() -> None:
             res = run_nightly_batch(
                 conn,
                 settings,
-                max_process_jobs=6,
+                max_process_jobs=5,
                 on_job_done=_sync_single_job,
             )
         finally:

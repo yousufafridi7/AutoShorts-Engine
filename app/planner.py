@@ -120,6 +120,7 @@ class SceneParameters(BaseModel):
     winner: str | None = None
     light_flip: bool | None = Field(default=None, description="Set true on the Contrarian Snapback / shocking reveal scene to trigger a light-mode pattern interrupt")
     mood: str | None = Field(default=None, description="Visual mood: 'scary' (dark crimson storm/eclipse), 'hype', 'mystery', or 'normal'")
+    scene_3d: str | None = Field(default=None, description="3D background set matching this scene: 'observatory_dish', 'waveform_tunnel', 'void_planet_noir', 'earth_satellite', 'abyss_beacon', 'stadium_bowl_3d', 'tactical_pitch_3d', or 'trophy_pedestal_3d'")
 
 
 class ScriptScene(BaseModel):

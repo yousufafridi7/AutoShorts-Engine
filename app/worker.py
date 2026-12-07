@@ -39,6 +39,44 @@ def _load_json(raw: str | None, default: Any) -> Any:
         return default
 
 
+VALID_3D_SCENES = {
+    "observatory_dish",
+    "waveform_tunnel",
+    "void_planet_noir",
+    "earth_satellite",
+    "abyss_beacon",
+    "stadium_bowl_3d",
+    "tactical_pitch_3d",
+    "trophy_pedestal_3d",
+}
+
+
+def _pick_3d_scene(niche: str, layout_id: str, narration: str, params: dict[str, Any]) -> str:
+    """Deterministically match the Three.js 3D background set to the exact script beat."""
+    explicit = params.get("scene_3d")
+    if isinstance(explicit, str) and explicit in VALID_3D_SCENES:
+        return explicit
+
+    txt = (narration or "").lower()
+    if niche == "football":
+        if layout_id == "tactical_pitch_arrow" or any(w in txt for w in ("tactic", "formation", "offside", "card", "rule", "pass", "keeper", "match")):
+            return "tactical_pitch_3d"
+        if layout_id in ("trophy_spotlight", "player_stat_card") or any(w in txt for w in ("trophy", "cup", "record", "goals", "scored", "title", "champions")):
+            return "trophy_pedestal_3d"
+        return "stadium_bowl_3d"
+
+    # Space niche: match scene to spoken concepts
+    if any(w in txt for w in ("signal", "telescope", "radio", "nasa", "radar", "observatory", "detected", "satellite")):
+        return "observatory_dish"
+    if any(w in txt for w in ("earth", "sun", "orbit", "solar", "moon", "gravity")):
+        return "earth_satellite"
+    if layout_id == "scale_bar_counter" or any(w in txt for w in ("times", "percent", "mph", "frequency", "million", "billion", "speed")):
+        return "waveform_tunnel"
+    if layout_id == "timeline_warp" or any(w in txt for w in ("what if", "never", "forever", "universe", "silence", "alone", "end")):
+        return "abyss_beacon"
+    return "void_planet_noir"
+
+
 def _build_render_payload(
     niche: str,
     script_json: dict[str, Any],
@@ -57,16 +95,24 @@ def _build_render_payload(
     if has_hook and seg_timings:
         hook_timing = seg_timings[0]
         first_scene = raw_scenes[0] if raw_scenes else {}
+        hook_params = {
+            "kicker": f"{niche.upper()} FACT",
+            "headline": script_json.get("hook", ""),
+            "subtext": first_scene.get("parameters", {}).get("kicker", ""),
+            "mood": first_scene.get("parameters", {}).get("mood"),
+        }
+        hook_params["scene_3d"] = _pick_3d_scene(
+            niche,
+            "kinetic_headline",
+            script_json.get("hook", ""),
+            hook_params,
+        )
+
         render_scenes.append({
             "layout": "kinetic_headline",
             "start": hook_timing["start"],
             "end": hook_timing["end"],
-            "params": {
-                "kicker": f"{niche.upper()} FACT",
-                "headline": script_json.get("hook", ""),
-                "subtext": first_scene.get("parameters", {}).get("kicker", ""),
-                "mood": first_scene.get("parameters", {}).get("mood"),
-            },
+            "params": hook_params,
         })
 
     for idx, sc in enumerate(raw_scenes):
@@ -86,6 +132,13 @@ def _build_render_payload(
             data_uri = fetch_player_image_data_uri(str(params["name"]))
             if data_uri:
                 params["image_data_uri"] = data_uri
+
+        params["scene_3d"] = _pick_3d_scene(
+            niche,
+            layout_id,
+            sc.get("narration", ""),
+            params,
+        )
 
         render_scenes.append({
             "layout": layout_id,
