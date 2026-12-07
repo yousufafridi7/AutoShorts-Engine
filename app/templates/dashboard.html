@@ -23,7 +23,10 @@
   <div class="card" style="display:flex; flex-direction:column; gap:10px; justify-content:center;">
     <form method="post" action="{{ url_for('download_weekly') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-gold" style="width:100%;">DOWNLOAD WEEKLY ZIP + CSV</button>
+      <input type="hidden" name="niche" value="{{ niche_filter }}">
+      <button type="submit" class="btn btn-gold" style="width:100%;">
+        {% if niche_filter in ('space', 'football') %}DOWNLOAD {{ niche_filter|upper }} ZIP + CSV{% else %}DOWNLOAD WEEKLY ZIP + CSV{% endif %}
+      </button>
     </form>
     {% if current_role == 'owner' %}
     <form method="post" action="{{ url_for('trigger_batch') }}">
@@ -60,14 +63,20 @@
     <h3 style="font-size:24px;">{% if current_role == 'reviewer' %}AYAN'S POSTING BATCH{% else %}VIDEO QUEUE{% endif %}</h3>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
       {% if current_role == 'owner' %}
-        <a href="{{ url_for('dashboard', status='pending_review') }}" class="badge" style="{% if status_filter == 'pending_review' %}background:var(--charcoal); color:#fff;{% endif %}">NEEDS REVIEW</a>
-        <a href="{{ url_for('dashboard', status='approved') }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">AYAN'S BATCH</a>
+        <a href="{{ url_for('dashboard', status='pending_review', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'pending_review' %}background:var(--charcoal); color:#fff;{% endif %}">NEEDS REVIEW</a>
+        <a href="{{ url_for('dashboard', status='approved', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">AYAN'S BATCH</a>
       {% else %}
-        <a href="{{ url_for('dashboard', status='approved') }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">READY TO POST</a>
+        <a href="{{ url_for('dashboard', status='approved', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">READY TO POST</a>
       {% endif %}
-      <a href="{{ url_for('dashboard', status='scheduled') }}" class="badge" style="{% if status_filter == 'scheduled' %}background:var(--charcoal); color:#fff;{% endif %}">POSTED</a>
-      <a href="{{ url_for('dashboard', status='all') }}" class="badge" style="{% if status_filter == 'all' %}background:var(--charcoal); color:#fff;{% endif %}">ALL</a>
+      <a href="{{ url_for('dashboard', status='scheduled', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'scheduled' %}background:var(--charcoal); color:#fff;{% endif %}">POSTED</a>
+      <a href="{{ url_for('dashboard', status='all', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'all' %}background:var(--charcoal); color:#fff;{% endif %}">ALL</a>
     </div>
+  </div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:16px;">
+    <span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">CHANNEL:</span>
+    <a href="{{ url_for('dashboard', status=status_filter, niche='all') }}" class="badge" style="{% if niche_filter == 'all' %}background:var(--gold); color:#111;{% endif %}">ALL ({{ niche_counts.get('all', 0) }})</a>
+    <a href="{{ url_for('dashboard', status=status_filter, niche='space') }}" class="badge" style="{% if niche_filter == 'space' %}background:var(--gold); color:#111;{% endif %}">SPACE ({{ niche_counts.get('space', 0) }})</a>
+    <a href="{{ url_for('dashboard', status=status_filter, niche='football') }}" class="badge" style="{% if niche_filter == 'football' %}background:var(--gold); color:#111;{% endif %}">FOOTBALL ({{ niche_counts.get('football', 0) }})</a>
   </div>
 
   {% if current_role == 'reviewer' and status_filter == 'approved' %}
@@ -119,18 +128,32 @@
 
   <div id="batch-mode-view" style="display:none;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
-      <p style="font-family:var(--font-mono); font-size:12px;">Download all approved MP4s + schedule.csv in 1 click, or copy metadata below:</p>
-      <form method="post" action="{{ url_for('download_weekly') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-gold">&#8595; DOWNLOAD ALL MP4s + CSV (ZIP)</button>
-      </form>
+      <p style="font-family:var(--font-mono); font-size:12px;">Download Space &amp; Football MP4s + schedule.csv separately or together:</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <form method="post" action="{{ url_for('download_weekly') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="niche" value="space">
+          <button type="submit" class="btn btn-gold">&#8595; SPACE ZIP + CSV</button>
+        </form>
+        <form method="post" action="{{ url_for('download_weekly') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="niche" value="football">
+          <button type="submit" class="btn btn-gold">&#8595; FOOTBALL ZIP + CSV</button>
+        </form>
+        <form method="post" action="{{ url_for('download_weekly') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="niche" value="all">
+          <button type="submit" class="btn btn-muted">&#8595; ALL ZIP + CSV</button>
+        </form>
+      </div>
     </div>
     <table>
-      <tr><th>ID</th><th>Title</th><th>Description</th><th>Hashtags</th><th>Copy</th></tr>
+      <tr><th>ID</th><th>Niche</th><th>Title</th><th>Description</th><th>Hashtags</th><th>Copy</th></tr>
       {% for v in videos %}
       {% set all_txt = ((v.title or v.fact_title or '') ~ '\n\n' ~ (v.description or '') ~ '\n\n' ~ (v.hashtags or '')) | trim %}
       <tr>
         <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
+        <td><span class="badge">{{ v.niche }}</span></td>
         <td><strong>{{ v.title or v.fact_title }}</strong></td>
         <td style="font-size:12px; color:var(--muted); max-width:300px;">{{ v.description }}</td>
         <td style="font-family:var(--font-mono); font-size:11px; color:var(--primary);">{{ v.hashtags }}</td>

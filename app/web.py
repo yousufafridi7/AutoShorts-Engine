@@ -180,6 +180,9 @@ def create_app(settings: Settings | None = None) -> Flask:
         sync_db_if_stale(cfg.db_path)
         default_status = "approved" if session.get("role") == "reviewer" else "pending_review"
         status_filter = request.args.get("status", default_status)
+        niche_filter = request.args.get("niche", "all").strip().lower()
+        if niche_filter not in ("all", "space", "football"):
+            niche_filter = "all"
         with get_connection(cfg.db_path) as conn:
             # Buffer days left: approved/downloaded unscheduled videos / 4 per day
             ready_unscheduled = conn.execute(
@@ -221,25 +224,40 @@ def create_app(settings: Settings | None = None) -> Flask:
                 """
             ).fetchall()
 
-            # Filtered videos
+            # Per-niche counts for current status tab
+            niche_counts = {"space": 0, "football": 0}
             if status_filter == "all":
-                videos = conn.execute(
-                    """
-                    SELECT v.*, f.title AS fact_title
-                    FROM videos v JOIN facts f ON f.id = v.fact_id
-                    ORDER BY v.id DESC LIMIT 100
-                    """
+                nc_rows = conn.execute(
+                    "SELECT niche, COUNT(*) AS cnt FROM videos GROUP BY niche"
                 ).fetchall()
             else:
-                videos = conn.execute(
-                    """
-                    SELECT v.*, f.title AS fact_title
-                    FROM videos v JOIN facts f ON f.id = v.fact_id
-                    WHERE v.status = ?
-                    ORDER BY v.id DESC LIMIT 100
-                    """,
+                nc_rows = conn.execute(
+                    "SELECT niche, COUNT(*) AS cnt FROM videos WHERE status = ? GROUP BY niche",
                     (status_filter,),
                 ).fetchall()
+            for r in nc_rows:
+                niche_counts[r["niche"]] = r["cnt"]
+            niche_counts["all"] = niche_counts["space"] + niche_counts["football"]
+
+            # Filtered videos (status + niche toggle)
+            where_clauses = []
+            params: list[Any] = []
+            if status_filter != "all":
+                where_clauses.append("v.status = ?")
+                params.append(status_filter)
+            if niche_filter in ("space", "football"):
+                where_clauses.append("v.niche = ?")
+                params.append(niche_filter)
+            where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
+            videos = conn.execute(
+                f"""
+                SELECT v.*, f.title AS fact_title
+                FROM videos v JOIN facts f ON f.id = v.fact_id
+                {where_sql}
+                ORDER BY v.id DESC LIMIT 100
+                """,
+                tuple(params),
+            ).fetchall()
 
         return render_template(
             "dashboard.html",
@@ -250,6 +268,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             low_fact_warnings=low_fact_warnings,
             status_counts=status_counts,
             status_filter=status_filter,
+            niche_filter=niche_filter,
+            niche_counts=niche_counts,
             revision_videos=revision_videos,
             videos=videos,
         )
@@ -499,19 +519,33 @@ def create_app(settings: Settings | None = None) -> Flask:
     @flask_app.post("/download/weekly")
     @login_required
     def download_weekly():
+        niche_param = (request.form.get("niche") or request.args.get("niche") or "all").strip().lower()
+        if niche_param not in ("all", "space", "football"):
+            niche_param = "all"
         with get_connection(cfg.db_path) as conn:
-            rows = conn.execute(
-                """
-                SELECT v.*, f.source_name, f.source_url
-                FROM videos v JOIN facts f ON f.id = v.fact_id
-                WHERE v.status = 'approved'
-                ORDER BY v.niche, v.id ASC
-                """
-            ).fetchall()
+            if niche_param in ("space", "football"):
+                rows = conn.execute(
+                    """
+                    SELECT v.*, f.source_name, f.source_url
+                    FROM videos v JOIN facts f ON f.id = v.fact_id
+                    WHERE v.status = 'approved' AND v.niche = ?
+                    ORDER BY v.id ASC
+                    """,
+                    (niche_param,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT v.*, f.source_name, f.source_url
+                    FROM videos v JOIN facts f ON f.id = v.fact_id
+                    WHERE v.status = 'approved'
+                    ORDER BY v.niche, v.id ASC
+                    """
+                ).fetchall()
 
             if not rows:
                 flash("No approved videos ready for download.", "info")
-                return redirect(url_for("dashboard"))
+                return redirect(url_for("dashboard", niche=niche_param))
 
             mem_zip = io.BytesIO()
             csv_buf = io.StringIO()
@@ -568,11 +602,12 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         _sync_up()
         mem_zip.seek(0)
+        prefix = f"autoshorts_{niche_param}" if niche_param != "all" else "autoshorts_weekly"
         return send_file(
             mem_zip,
             mimetype="application/zip",
             as_attachment=True,
-            download_name=f"autoshorts_weekly_{datetime.now(timezone.utc).strftime('%Y%m%d')}.zip",
+            download_name=f"{prefix}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.zip",
         )
 
     # -----------------------------------------------------------------------
