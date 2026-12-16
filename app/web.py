@@ -589,10 +589,31 @@ def create_app(settings: Settings | None = None) -> Flask:
                 ).fetchall()
 
             if not rows:
-                flash("No approved videos ready for download.", "info")
+                flash("No approved videos ready for download (approve videos in NEEDS REVIEW first).", "info")
                 return redirect(url_for("dashboard", niche=niche_param))
 
-            mem_zip = io.BytesIO()
+            import tempfile
+            from concurrent.futures import ThreadPoolExecutor
+            from flask import after_this_request
+
+            # Resolve paths and fetch any missing MP4s from storage-v1 in parallel
+            prepared: list[tuple[Any, Path, str]] = []
+            used_names: set[str] = set()
+            to_fetch: list[tuple[Path, int]] = []
+            for row in rows:
+                file_paths = json.loads(row["file_paths"] or "{}")
+                mp4_str = file_paths.get("mp4")
+                mp4_path = Path(mp4_str) if mp4_str else (cfg.output_dir / f"video_{row['id']}.mp4")
+                mp4_path.parent.mkdir(parents=True, exist_ok=True)
+                filename = _safe_title_filename(row["title"] or row["fact_title"], row["id"], used_names)
+                prepared.append((row, mp4_path, filename))
+                if not mp4_path.exists() and is_cloud_sync_enabled():
+                    to_fetch.append((mp4_path, row["id"]))
+
+            if to_fetch:
+                with ThreadPoolExecutor(max_workers=6) as pool:
+                    list(pool.map(lambda item: ensure_video_local(item[0], item[1]), to_fetch))
+
             csv_buf = io.StringIO()
             writer = csv.writer(csv_buf)
             writer.writerow([
@@ -602,18 +623,13 @@ def create_app(settings: Settings | None = None) -> Flask:
             start_date = datetime.now(timezone.utc).date() + timedelta(days=1)
             niche_counters: dict[str, int] = defaultdict(int)
             downloaded_ids: list[int] = []
-            used_names: set[str] = set()
 
-            with zipfile.ZipFile(mem_zip, "w", compression=zipfile.ZIP_STORED) as zf:
-                for row in rows:
-                    file_paths = json.loads(row["file_paths"] or "{}")
-                    mp4_str = file_paths.get("mp4")
-                    mp4_path = Path(mp4_str) if mp4_str else (cfg.output_dir / f"video_{row['id']}.mp4")
-                    mp4_path.parent.mkdir(parents=True, exist_ok=True)
-                    filename = _safe_title_filename(row["title"] or row["fact_title"], row["id"], used_names)
+            tmp_zip = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+            tmp_zip_path = Path(tmp_zip.name)
+            tmp_zip.close()
 
-                    if not mp4_path.exists() and is_cloud_sync_enabled():
-                        ensure_video_local(mp4_path, row["id"])
+            with zipfile.ZipFile(tmp_zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
+                for row, mp4_path, filename in prepared:
                     if mp4_path.exists():
                         zf.write(mp4_path, arcname=filename)
 
@@ -648,10 +664,18 @@ def create_app(settings: Settings | None = None) -> Flask:
             conn.commit()
 
         _sync_up()
-        mem_zip.seek(0)
+
+        @after_this_request
+        def _cleanup_tmp_zip(response):
+            try:
+                tmp_zip_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            return response
+
         prefix = f"autoshorts_{niche_param}" if niche_param != "all" else "autoshorts_weekly"
         return send_file(
-            mem_zip,
+            tmp_zip_path,
             mimetype="application/zip",
             as_attachment=True,
             download_name=f"{prefix}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.zip",
