@@ -27,12 +27,34 @@
     {% endif %}
 
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <span class="badge">{{ video.niche }} &bull; {{ video.status }}</span>
+        <button type="button" class="btn btn-muted" style="padding:6px 12px;" data-caption="{{ caption_text }}" onclick="copyText(this)">COPY ALL FOR POSTING</button>
       </div>
-      <h2 style="font-size:32px; margin-bottom:8px;">{{ video.title or video.fact_title }}</h2>
-      <p style="color:var(--muted); margin-bottom:8px;">{{ video.description }}</p>
-      <p style="font-family:var(--font-mono); font-size:12px; color:var(--primary);">{{ video.hashtags }}</p>
+
+      <div style="margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <span style="font-family:var(--font-mono); font-size:11px; font-weight:800; letter-spacing:1px;">TITLE</span>
+          <button type="button" class="badge" style="cursor:pointer;" data-caption="{{ video.title or video.fact_title }}" onclick="copyText(this)">COPY</button>
+        </div>
+        <div style="background:var(--bg); padding:10px 12px; border:2px solid var(--charcoal); font-size:20px; font-weight:800;">{{ video.title or video.fact_title }}</div>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <span style="font-family:var(--font-mono); font-size:11px; font-weight:800; letter-spacing:1px;">DESCRIPTION</span>
+          <button type="button" class="badge" style="cursor:pointer;" data-caption="{{ video.description or '' }}" onclick="copyText(this)">COPY</button>
+        </div>
+        <div style="background:var(--bg); padding:10px 12px; border:2px solid var(--charcoal); color:var(--charcoal); font-size:14px; line-height:1.45;">{{ video.description }}</div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <span style="font-family:var(--font-mono); font-size:11px; font-weight:800; letter-spacing:1px;">HASHTAGS</span>
+          <button type="button" class="badge" style="cursor:pointer;" data-caption="{{ video.hashtags or '' }}" onclick="copyText(this)">COPY</button>
+        </div>
+        <div style="background:var(--bg); padding:10px 12px; border:2px solid var(--charcoal); font-family:var(--font-mono); font-size:13px; color:var(--primary);">{{ video.hashtags }}</div>
+      </div>
 
       <div style="background:var(--bg); padding:12px 14px; border:2px solid var(--charcoal); margin-top:14px;">
         <div style="font-family:var(--font-mono); font-size:11px; font-weight:700; margin-bottom:4px;">VERIFIED IDEA &amp; SOURCE</div>

@@ -230,7 +230,7 @@ def test_full_dashboard_flow_take_approve_and_weekly_zip(tmp_path: Path):
 
     with zipfile.ZipFile(io.BytesIO(r_zip.data), "r") as zf:
         names = zf.namelist()
-        assert f"space_video_{vid_id}.mp4" in names
+        assert "Test Video Title.mp4" in names
         assert "schedule.csv" in names
         csv_text = zf.read("schedule.csv").decode("utf-8")
         rows = list(csv.DictReader(io.StringIO(csv_text)))

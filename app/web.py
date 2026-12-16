@@ -68,6 +68,24 @@ LOGIN_WINDOW_SEC = 300
 LOGIN_MAX_ATTEMPTS = 8
 
 
+def _safe_title_filename(title: str | None, video_id: int, used_names: set[str] | None = None) -> str:
+    """Build a clean, OS-safe MP4 filename from the video's title."""
+    import re
+
+    raw = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", (title or "").strip())
+    raw = re.sub(r"\s+", " ", raw).strip(" .")
+    if not raw:
+        raw = f"video_{video_id}"
+    if len(raw) > 75:
+        raw = raw[:75].rstrip(" .")
+    candidate = f"{raw}.mp4"
+    if used_names is not None:
+        if candidate.lower() in used_names:
+            candidate = f"{raw} (#{video_id}).mp4"
+        used_names.add(candidate.lower())
+    return candidate
+
+
 def create_app(settings: Settings | None = None) -> Flask:
     """Create and configure the Flask application."""
     cfg = settings or get_settings()
@@ -240,7 +258,11 @@ def create_app(settings: Settings | None = None) -> Flask:
 
             # Per-niche counts for current status tab
             niche_counts = {"space": 0, "football": 0}
-            if status_filter == "all":
+            if status_filter == "approved":
+                nc_rows = conn.execute(
+                    "SELECT niche, COUNT(*) AS cnt FROM videos WHERE status IN ('approved', 'downloaded') GROUP BY niche"
+                ).fetchall()
+            elif status_filter == "all":
                 nc_rows = conn.execute(
                     "SELECT niche, COUNT(*) AS cnt FROM videos GROUP BY niche"
                 ).fetchall()
@@ -256,7 +278,9 @@ def create_app(settings: Settings | None = None) -> Flask:
             # Filtered videos (status + niche toggle)
             where_clauses = []
             params: list[Any] = []
-            if status_filter != "all":
+            if status_filter == "approved":
+                where_clauses.append("v.status IN ('approved', 'downloaded')")
+            elif status_filter != "all":
                 where_clauses.append("v.status = ?")
                 params.append(status_filter)
             if niche_filter in ("space", "football"):
@@ -356,24 +380,31 @@ def create_app(settings: Settings | None = None) -> Flask:
     @login_required
     def serve_video_media(video_id: int):
         with get_connection(cfg.db_path) as conn:
-            row = conn.execute("SELECT niche, file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
+            row = conn.execute(
+                """
+                SELECT v.niche, v.title, v.file_paths, f.title AS fact_title
+                FROM videos v LEFT JOIN facts f ON f.id = v.fact_id
+                WHERE v.id = ?
+                """,
+                (video_id,),
+            ).fetchone()
         if not row:
             abort(404)
         file_paths = json.loads(row["file_paths"] or "{}")
         mp4_str = file_paths.get("mp4")
-        if not mp4_str:
-            abort(404)
-        mp4_path = Path(mp4_str).resolve()
+        mp4_path = Path(mp4_str).resolve() if mp4_str else (cfg.output_dir / f"video_{video_id}.mp4").resolve()
+        mp4_path.parent.mkdir(parents=True, exist_ok=True)
         if not mp4_path.exists() and is_cloud_sync_enabled():
             ensure_video_local(mp4_path, video_id)
         if not mp4_path.exists():
             abort(404)
         as_dl = request.args.get("download") == "1"
+        dl_name = _safe_title_filename(row["title"] or row["fact_title"], video_id)
         return send_file(
             mp4_path,
             mimetype="video/mp4",
             as_attachment=as_dl,
-            download_name=f"{row['niche']}_video_{video_id}.mp4",
+            download_name=dl_name,
         )
 
     @flask_app.post("/videos/<int:video_id>/take")
@@ -540,9 +571,9 @@ def create_app(settings: Settings | None = None) -> Flask:
             if niche_param in ("space", "football"):
                 rows = conn.execute(
                     """
-                    SELECT v.*, f.source_name, f.source_url
+                    SELECT v.*, f.title AS fact_title, f.source_name, f.source_url
                     FROM videos v JOIN facts f ON f.id = v.fact_id
-                    WHERE v.status = 'approved' AND v.niche = ?
+                    WHERE v.status IN ('approved', 'downloaded') AND v.niche = ?
                     ORDER BY v.id ASC
                     """,
                     (niche_param,),
@@ -550,9 +581,9 @@ def create_app(settings: Settings | None = None) -> Flask:
             else:
                 rows = conn.execute(
                     """
-                    SELECT v.*, f.source_name, f.source_url
+                    SELECT v.*, f.title AS fact_title, f.source_name, f.source_url
                     FROM videos v JOIN facts f ON f.id = v.fact_id
-                    WHERE v.status = 'approved'
+                    WHERE v.status IN ('approved', 'downloaded')
                     ORDER BY v.niche, v.id ASC
                     """
                 ).fetchall()
@@ -571,17 +602,19 @@ def create_app(settings: Settings | None = None) -> Flask:
             start_date = datetime.now(timezone.utc).date() + timedelta(days=1)
             niche_counters: dict[str, int] = defaultdict(int)
             downloaded_ids: list[int] = []
+            used_names: set[str] = set()
 
-            with zipfile.ZipFile(mem_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            with zipfile.ZipFile(mem_zip, "w", compression=zipfile.ZIP_STORED) as zf:
                 for row in rows:
                     file_paths = json.loads(row["file_paths"] or "{}")
                     mp4_str = file_paths.get("mp4")
-                    mp4_path = Path(mp4_str) if mp4_str else None
-                    filename = f"{row['niche']}_video_{row['id']}.mp4"
+                    mp4_path = Path(mp4_str) if mp4_str else (cfg.output_dir / f"video_{row['id']}.mp4")
+                    mp4_path.parent.mkdir(parents=True, exist_ok=True)
+                    filename = _safe_title_filename(row["title"] or row["fact_title"], row["id"], used_names)
 
-                    if mp4_path and not mp4_path.exists() and is_cloud_sync_enabled():
+                    if not mp4_path.exists() and is_cloud_sync_enabled():
                         ensure_video_local(mp4_path, row["id"])
-                    if mp4_path and mp4_path.exists():
+                    if mp4_path.exists():
                         zf.write(mp4_path, arcname=filename)
 
                     idx = niche_counters[row["niche"]]

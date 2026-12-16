@@ -466,7 +466,10 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
 10. Description: include "Source: {fact['source_name']}" credit, max 300 chars.
 11. 3-5 hashtags relevant to the topic (without # prefix).
 12. Sound events: whoosh on scene transitions, thud on reveals, reveal on counter completions.
-13. This is a HALAL channel: NO music references, NO inappropriate content.
+13. HASHTAGS RULE (5-7 researched tags): Use 2 high-reach niche tags + 2 viral community tags + 1-2 topic-specific tags + #shorts.
+   - Space examples: #space #astronomy #spacetok #astronomyfacts #universe #science #shorts (+ topic tag like #blackhole #exoplanets #nasa)
+   - Football examples: #football #soccer #futbol #footballanalysis #premierleague #championsleague #shorts (+ topic tag like #worldcup #fifa)
+14. This is a HALAL channel: NO music references, NO inappropriate content.
 """
 
 
