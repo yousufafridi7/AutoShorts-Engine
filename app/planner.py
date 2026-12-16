@@ -469,7 +469,12 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
 13. HASHTAGS RULE (5-7 researched tags): Use 2 high-reach niche tags + 2 viral community tags + 1-2 topic-specific tags + #shorts.
    - Space examples: #space #astronomy #spacetok #astronomyfacts #universe #science #shorts (+ topic tag like #blackhole #exoplanets #nasa)
    - Football examples: #football #soccer #futbol #footballanalysis #premierleague #championsleague #shorts (+ topic tag like #worldcup #fifa)
-14. This is a HALAL channel: NO music references, NO inappropriate content.
+14. TITLE RULE (NO AI SLOP — HUMAN CREATOR STYLE, max 60 chars):
+   - NEVER use colons (`"X: Y"`), `"That Changed ... Forever"`, `"How a ..."` textbook phrasing, `"Discover..."`, or clunky catalog IDs in the title.
+   - Write short, punchy, human-curiosity titles like a top YouTube/Reels creator:
+     * Good Space examples: `"1 Second Here Equals 1,000 Years on Earth"`, `"This Star Could Swallow 10 Billion Suns"`, `"The Planet Where It Rains Molten Iron"`
+     * Good Football examples: `"This Match Was So Boring FIFA Changed the Rules"`, `"How Traffic Lights Invented Red Cards"`, `"Why Nobody Broke This 1958 World Cup Record"`
+15. This is a HALAL channel: NO music references, NO inappropriate content.
 """
 
 
