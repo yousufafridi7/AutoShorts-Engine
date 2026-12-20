@@ -63,20 +63,20 @@
     <h3 style="font-size:24px;">{% if current_role == 'reviewer' %}AYAN'S POSTING BATCH{% else %}VIDEO QUEUE{% endif %}</h3>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
       {% if current_role == 'owner' %}
-        <a href="{{ url_for('dashboard', status='pending_review', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'pending_review' %}background:var(--charcoal); color:#fff;{% endif %}">NEEDS REVIEW</a>
-        <a href="{{ url_for('dashboard', status='approved', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">AYAN'S BATCH</a>
+        <a href="{{ url_for('dashboard', status='pending_review', niche=niche_filter) }}" class="badge{% if status_filter == 'pending_review' %} badge-active{% endif %}">NEEDS REVIEW</a>
+        <a href="{{ url_for('dashboard', status='approved', niche=niche_filter) }}" class="badge{% if status_filter == 'approved' %} badge-active{% endif %}">AYAN'S BATCH</a>
       {% else %}
-        <a href="{{ url_for('dashboard', status='approved', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'approved' %}background:var(--charcoal); color:#fff;{% endif %}">READY TO POST</a>
+        <a href="{{ url_for('dashboard', status='approved', niche=niche_filter) }}" class="badge{% if status_filter == 'approved' %} badge-active{% endif %}">READY TO POST</a>
       {% endif %}
-      <a href="{{ url_for('dashboard', status='scheduled', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'scheduled' %}background:var(--charcoal); color:#fff;{% endif %}">POSTED</a>
-      <a href="{{ url_for('dashboard', status='all', niche=niche_filter) }}" class="badge" style="{% if status_filter == 'all' %}background:var(--charcoal); color:#fff;{% endif %}">ALL</a>
+      <a href="{{ url_for('dashboard', status='scheduled', niche=niche_filter) }}" class="badge{% if status_filter == 'scheduled' %} badge-active{% endif %}">POSTED</a>
+      <a href="{{ url_for('dashboard', status='all', niche=niche_filter) }}" class="badge{% if status_filter == 'all' %} badge-active{% endif %}">ALL</a>
     </div>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:16px;">
     <span style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">CHANNEL:</span>
-    <a href="{{ url_for('dashboard', status=status_filter, niche='all') }}" class="badge" style="{% if niche_filter == 'all' %}background:var(--gold); color:#111;{% endif %}">ALL ({{ niche_counts.get('all', 0) }})</a>
+    <a href="{{ url_for('dashboard', status=status_filter, niche='all') }}" class="badge{% if niche_filter == 'all' %} badge-gold{% endif %}">ALL ({{ niche_counts.get('all', 0) }})</a>
     {% for n in (all_niches or ('space', 'football')) %}
-    <a href="{{ url_for('dashboard', status=status_filter, niche=n) }}" class="badge" style="{% if niche_filter == n %}background:var(--gold); color:#111;{% endif %}">{{ n|replace('_', ' ')|upper }} ({{ niche_counts.get(n, 0) }})</a>
+    <a href="{{ url_for('dashboard', status=status_filter, niche=n) }}" class="badge{% if niche_filter == n %} badge-gold{% endif %}">{{ n|replace('_', ' ')|upper }} ({{ niche_counts.get(n, 0) }})</a>
     {% endfor %}
   </div>
 

@@ -92,7 +92,7 @@
     <h3 style="font-size:24px;">IDEAS &amp; FACT BANK</h3>
     <div style="display:flex; gap:6px; flex-wrap:wrap;">
       {% for st in ['all', 'verified', 'draft', 'used', 'rejected'] %}
-        <a href="{{ url_for('facts_page', niche=niche_filter, status=st) }}" class="badge" style="{% if status_filter == st %}background:var(--charcoal); color:#fff;{% endif %}">{{ st }}</a>
+        <a href="{{ url_for('facts_page', niche=niche_filter, status=st) }}" class="badge{% if status_filter == st %} badge-active{% endif %}">{{ st }}</a>
       {% endfor %}
     </div>
   </div>
