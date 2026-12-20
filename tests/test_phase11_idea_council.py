@@ -129,3 +129,42 @@ def test_run_idea_council_offline_end_to_end_with_dedup_and_gate(tmp_path: Path)
         assert any("Baarle-Hertog" in t for t in titles)
         assert any("OCCRP" in t for t in titles)
         assert all(a["council_score"] >= 8.0 for a in approved)
+
+
+def test_dark_mode_toggle_rendered_on_login_and_dashboard(tmp_path: Path) -> None:
+    import re
+    from app.config import Settings
+    from app.db import create_user
+    from app.web import create_app
+
+    cfg = Settings(
+        flask_env="testing",
+        secret_key="test-secret-darkmode",
+        db_path=tmp_path / "dm.db",
+        output_dir=tmp_path / "out",
+        assets_dir=tmp_path / "assets",
+        gemini_api_key="",
+        gemini_writer_model="gemini-3.5-flash",
+        gemini_checker_model="gemini-3.5-flash-lite",
+        default_voice="am_michael",
+        default_voice_speed=1.06,
+        safe_top_px=250,
+        safe_bottom_px=450,
+        safe_right_px=160,
+        halal_no_music=True,
+    )
+    init_db(cfg.db_path)
+    with get_connection(cfg.db_path) as conn:
+        create_user(conn, "yousuf", "pass1234", role="owner")
+        conn.commit()
+
+    client = create_app(cfg).test_client()
+    login_html = client.get("/login").get_data(as_text=True)
+    assert 'id="theme-toggle"' in login_html
+    assert 'data-theme="dark"' in login_html
+
+    csrf = re.search(r'name="csrf_token"\s+value="([^"]+)"', login_html).group(1)
+    client.post("/login", data={"csrf_token": csrf, "username": "yousuf", "password": "pass1234"})
+    dash_html = client.get("/").get_data(as_text=True)
+    assert 'id="theme-toggle"' in dash_html
+    assert "autoshorts_theme" in dash_html

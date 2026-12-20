@@ -7,6 +7,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('autoshorts_theme');
+        var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
   <style>
     :root {
       --bg: #E8E6E1;
@@ -17,9 +28,22 @@
       --muted: #6E6E6E;
       --border: #D5D3CF;
       --green: #15803D;
+      --gold: #FACC15;
       --font-poster: 'Anton', 'Impact', sans-serif;
       --font-body: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
       --font-mono: 'JetBrains Mono', monospace;
+    }
+    html[data-theme="dark"] {
+      --bg: #08090C;
+      --surface: #161A22;
+      --paper: #101218;
+      --primary: #E22729;
+      --charcoal: #F3F4F6;
+      --muted: #94A3B8;
+      --border: #262C3A;
+      --green: #22C55E;
+      --gold: #FACC15;
+      color-scheme: dark;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -33,7 +57,14 @@
         linear-gradient(to right, rgba(23, 23, 23, 0.025) 1px, transparent 1px),
         linear-gradient(to bottom, rgba(23, 23, 23, 0.025) 1px, transparent 1px);
       background-size: 20px 20px, 40px 40px, 40px 40px;
+      transition: background-color 0.18s ease, color 0.18s ease;
       -webkit-font-smoothing: antialiased;
+    }
+    html[data-theme="dark"] body {
+      background-image:
+        radial-gradient(rgba(226, 39, 41, 0.16) 1px, transparent 0),
+        linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
     }
     a { color: var(--primary); text-decoration: none; font-weight: 700; }
     a:hover { text-decoration: underline; }
@@ -45,6 +76,11 @@
       padding: 28px 32px;
       position: relative;
       box-shadow: 8px 8px 0px rgba(23, 23, 23, 0.15);
+      transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    html[data-theme="dark"] .poster-container {
+      border-color: var(--border);
+      box-shadow: 8px 8px 0px rgba(226, 39, 41, 0.28), 0 0 0 1px rgba(226, 39, 41, 0.14);
     }
     .crosshair {
       position: absolute;
@@ -77,9 +113,69 @@
     }
     .meta-tag { display: flex; align-items: center; gap: 8px; }
     .square-bullet { width: 10px; height: 10px; background: var(--primary); display: inline-block; }
-    .nav-links { display: flex; align-items: center; gap: 16px; }
+    .nav-links { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
     .nav-links a { color: var(--charcoal); padding: 4px 8px; border: 1px solid transparent; }
     .nav-links a:hover { border-color: var(--charcoal); text-decoration: none; background: var(--surface); }
+
+    /* Tactile top-right Dark/Light switch */
+    .theme-switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      color: var(--charcoal);
+      border: 2px solid var(--charcoal);
+      padding: 4px 10px 4px 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 3px 3px 0px rgba(23, 23, 23, 0.18);
+      transition: transform 0.12s ease, border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .theme-switch:hover {
+      border-color: var(--primary);
+      transform: translate(-1px, -1px);
+      box-shadow: 4px 4px 0px var(--primary);
+    }
+    .theme-switch .ts-track {
+      width: 34px;
+      height: 18px;
+      border: 1.5px solid var(--charcoal);
+      background: #E2E8F0;
+      position: relative;
+      display: inline-block;
+      transition: background-color 0.18s ease, border-color 0.18s ease;
+    }
+    .theme-switch .ts-thumb {
+      position: absolute;
+      top: 1px;
+      left: 1px;
+      width: 13px;
+      height: 13px;
+      background: #171717;
+      transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.18s ease;
+    }
+    html[data-theme="dark"] .theme-switch {
+      border-color: #384152;
+      box-shadow: 3px 3px 0px rgba(226, 39, 41, 0.35);
+    }
+    html[data-theme="dark"] .theme-switch .ts-track {
+      background: #0B0D12;
+      border-color: var(--primary);
+    }
+    html[data-theme="dark"] .theme-switch .ts-thumb {
+      transform: translateX(16px);
+      background: var(--primary);
+      box-shadow: 0 0 8px rgba(226, 39, 41, 0.75);
+    }
+    .guest-theme-bar {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 14px;
+    }
 
     .hazard-tape {
       background: var(--charcoal);
@@ -96,12 +192,22 @@
       margin-bottom: 22px;
       border: 1px solid var(--charcoal);
     }
+    html[data-theme="dark"] .hazard-tape {
+      background: #050608;
+      color: var(--charcoal);
+      border-color: var(--primary);
+    }
     .card {
       background: var(--surface);
       border: 2px solid var(--charcoal);
       padding: 20px;
       margin-bottom: 20px;
       box-shadow: 4px 4px 0px rgba(23, 23, 23, 0.1);
+      transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    html[data-theme="dark"] .card {
+      border-color: var(--border);
+      box-shadow: 4px 4px 0px rgba(0, 0, 0, 0.55);
     }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-bottom: 20px; }
     .stat-label { font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.8px; }
@@ -117,18 +223,34 @@
       transition: all 0.12s ease;
       text-decoration: none;
     }
+    html[data-theme="dark"] .btn {
+      background: #232936;
+      border-color: #3B4457;
+      color: #F8FAFC;
+      box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.5);
+    }
     .btn:hover { background: var(--primary); border-color: var(--primary); color: #FFFFFF; text-decoration: none; }
     .btn-gold { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
     .btn-gold:hover { background: var(--charcoal); border-color: var(--charcoal); }
+    html[data-theme="dark"] .btn-gold { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+    html[data-theme="dark"] .btn-gold:hover { background: #B91C1C; border-color: #F87171; }
     .btn-green { background: var(--green); border-color: var(--green); color: #FFFFFF; }
+    html[data-theme="dark"] .btn-green { background: #16A34A; border-color: #22C55E; color: #FFFFFF; }
     .btn-red { background: #B91C1C; border-color: #B91C1C; color: #FFFFFF; }
     .btn-muted { background: var(--surface); color: var(--charcoal); border-color: var(--charcoal); }
+    html[data-theme="dark"] .btn-muted { background: #11151D; color: #E2E8F0; border-color: #384152; }
     .btn-muted:hover { background: var(--charcoal); color: #FFFFFF; }
+    html[data-theme="dark"] .btn-muted:hover { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
 
     .badge {
       display: inline-block; padding: 3px 9px;
       font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-transform: uppercase;
       border: 1.5px solid var(--charcoal); background: var(--bg); color: var(--charcoal);
+    }
+    html[data-theme="dark"] .badge {
+      border-color: #384152;
+      background: #0D1017;
+      color: #E2E8F0;
     }
     .flash {
       padding: 12px 16px; margin-bottom: 16px; border: 2px solid var(--charcoal);
@@ -142,14 +264,35 @@
       background: #FEF2F2; border: 2px solid var(--primary); color: var(--primary);
       font-family: var(--font-mono); font-size: 12px; font-weight: 700;
     }
+    html[data-theme="dark"] .warn-banner {
+      background: rgba(226, 39, 41, 0.14);
+      border-color: var(--primary);
+      color: #FCA5A5;
+    }
 
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
     th { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid var(--charcoal); }
+    html[data-theme="dark"] th { border-bottom-color: #384152; }
+    html[data-theme="dark"] tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
     input, select, textarea {
       width: 100%; padding: 9px 12px; border: 2px solid var(--charcoal);
       background: var(--surface); color: var(--charcoal); font-family: var(--font-body); font-size: 14px; margin-top: 4px;
     }
+    html[data-theme="dark"] input,
+    html[data-theme="dark"] select,
+    html[data-theme="dark"] textarea {
+      background: #0B0D12;
+      border-color: #384152;
+      color: #F3F4F6;
+    }
+    html[data-theme="dark"] input:focus,
+    html[data-theme="dark"] select:focus,
+    html[data-theme="dark"] textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    html[data-theme="dark"] .top-meta { border-bottom-color: #2D3546; }
     label { display: block; margin-bottom: 12px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--charcoal); }
     h2, h3 { font-family: var(--font-poster); text-transform: uppercase; letter-spacing: 0.5px; }
   </style>
@@ -172,11 +315,22 @@
         <a href="{{ url_for('facts_page') }}">FACT BANK</a>
         <a href="{{ url_for('analytics_page') }}">ANALYTICS</a>
         <span style="color:var(--muted);">OP: {{ current_user }} [{{ current_role }}]</span>
+        <button type="button" id="theme-toggle" class="theme-switch" role="switch" aria-checked="false" aria-label="Toggle dark mode" onclick="toggleTheme()">
+          <span class="ts-track"><span class="ts-thumb"></span></span>
+          <span id="theme-label">DARK</span>
+        </button>
         <form method="post" action="{{ url_for('logout') }}" style="display:inline;">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-muted" style="padding:5px 10px;">LOGOUT</button>
         </form>
       </div>
+    </div>
+    {% else %}
+    <div class="guest-theme-bar">
+      <button type="button" id="theme-toggle" class="theme-switch" role="switch" aria-checked="false" aria-label="Toggle dark mode" onclick="toggleTheme()">
+        <span class="ts-track"><span class="ts-thumb"></span></span>
+        <span id="theme-label">DARK</span>
+      </button>
     </div>
     {% endif %}
 
@@ -188,6 +342,23 @@
 
     {% block content %}{% endblock %}
   </div>
+  <script>
+    function syncThemeUI() {
+      var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      var btn = document.getElementById('theme-toggle');
+      var lbl = document.getElementById('theme-label');
+      if (btn) btn.setAttribute('aria-checked', isDark ? 'true' : 'false');
+      if (lbl) lbl.textContent = isDark ? 'LIGHT' : 'DARK';
+    }
+    function toggleTheme() {
+      var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      var next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('autoshorts_theme', next); } catch (e) {}
+      syncThemeUI();
+    }
+    syncThemeUI();
+  </script>
 </body>
 </html>
 
