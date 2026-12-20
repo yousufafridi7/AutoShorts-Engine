@@ -45,6 +45,42 @@ BANNED_SLOP_PATTERNS = (
 )
 _BANNED_RE = re.compile("|".join(BANNED_SLOP_PATTERNS), re.IGNORECASE)
 
+UNCLE_NEWS_BLOCKED_DOMAINS = (
+    "ca.gov",
+    "cbp.gov",
+    ".gov",
+    "boredpanda.com",
+    "ndtv.com",
+    "indiatimes.com",
+    "adelaidenow.com",
+    "businessupturn.com",
+    "elconstitucional",
+    "usmuslims",
+    "dongqiudi",
+    "dailymail.co.uk",
+    "thesun.co.uk",
+    "mirror.co.uk",
+    "express.co.uk",
+    "msn.com",
+    "yahoo.com",
+)
+_BOX_SCORE_RE = re.compile(r"\b\d+\s*[-–]\s*\d+\b.*(?:win|loss|beat|stun|draw|defeat|thrash)", re.IGNORECASE)
+_BOX_SCORE_ALT_RE = re.compile(r"(?:win|loss|beat|stun|draw|defeat).*\b\d+\s*[-–]\s*\d+\b", re.IGNORECASE)
+
+
+def is_blocked_uncle_source(url: str = "", source_name: str = "", title: str = "") -> bool:
+    """Block .gov press releases, clickbait/SEO tabloid blogs, and routine match box-scores."""
+    hay = f"{url} {source_name}".lower()
+    for dom in UNCLE_NEWS_BLOCKED_DOMAINS:
+        if dom == ".gov":
+            if re.search(r"\.gov(?:/|$|\s|\))", hay):
+                return True
+        elif dom in hay:
+            return True
+    if title and (_BOX_SCORE_RE.search(title) or _BOX_SCORE_ALT_RE.search(title)):
+        return True
+    return False
+
 CONFLICT_HOOK_WORDS = (
     "banned",
     "collapsed",
@@ -422,6 +458,8 @@ def fetch_live_trending_ideas(niche: str, count: int = 8) -> list[dict[str, Any]
         if not title or not url.startswith("http"):
             continue
         if not is_anti_slop_clean(title, summary):
+            continue
+        if is_blocked_uncle_source(url, str(c.get("source_name") or ""), title):
             continue
         tk = _normalize_title_key(title)
         if not tk or tk in seen_titles or url in seen_urls:

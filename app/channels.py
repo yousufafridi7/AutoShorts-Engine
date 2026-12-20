@@ -29,8 +29,8 @@ CHANNELS: dict[str, dict[str, Any]] = {
     },
     "dark_anime": {
         "id": "dark_anime",
-        "label": "Dark Anime",
-        "pill_text": "DARK ANIME",
+        "label": "YAMI",
+        "pill_text": "YAMI",
         "style_preset": "anime_25d",
         "voice_preset": "verlo_deep",
         "voice_speed": 0.96,
@@ -40,8 +40,8 @@ CHANNELS: dict[str, dict[str, Any]] = {
     },
     "geopolitics_jh": {
         "id": "geopolitics_jh",
-        "label": "Geopolitics",
-        "pill_text": "MAP BRIEF",
+        "label": "MAPIT",
+        "pill_text": "MAPIT",
         "style_preset": "johnny_harris",
         "voice_preset": "verlo_deep",
         "voice_speed": 0.96,
@@ -51,8 +51,8 @@ CHANNELS: dict[str, dict[str, Any]] = {
     },
     "sarcastic_cartoon": {
         "id": "sarcastic_cartoon",
-        "label": "Sarcastic Cartoon",
-        "pill_text": "HOT TAKE",
+        "label": "SNARK",
+        "pill_text": "SNARK",
         "style_preset": "cartoon_sarcastic",
         "voice_preset": "am_michael",
         "voice_speed": 1.08,
@@ -62,8 +62,8 @@ CHANNELS: dict[str, dict[str, Any]] = {
     },
     "internet_drama": {
         "id": "internet_drama",
-        "label": "Internet Drama",
-        "pill_text": "CASE FILE",
+        "label": "CLIPD",
+        "pill_text": "CLIPD",
         "style_preset": "sunnyv2_kinetic",
         "voice_preset": "verlo_deep",
         "voice_speed": 0.98,

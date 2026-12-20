@@ -5,10 +5,15 @@
 {% if current_role == 'owner' %}
 <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
   <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+    <form method="post" action="{{ url_for('run_council_route') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="niche" value="all">
+      <button type="submit" class="btn btn-green">&#9889; RUN 4-AGENT IDEA COUNCIL (ALL 6 CHANNELS)</button>
+    </form>
     <form method="post" action="{{ url_for('fetch_radar_route') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="niche" value="all">
-      <button type="submit" class="btn btn-green">&#9889; FETCH LIVE TRENDING (ALL 6 CHANNELS)</button>
+      <button type="submit" class="btn btn-muted">FETCH LIVE TRENDING (ALL 6 CHANNELS)</button>
     </form>
     <form method="post" action="{{ url_for('fetch_radar_route') }}" style="display:flex; gap:6px; align-items:center;">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

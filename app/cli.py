@@ -45,6 +45,12 @@ def main() -> None:
     r_parser.add_argument("--count", type=int, default=5, help="Ideas per channel")
     r_parser.add_argument("--import-db", action="store_true", help="Import & auto-verify into SQLite DB")
 
+    c_parser = sub.add_parser("run-council", help="Run 4-Agent Idea Council (70/30 evergreen/timely, >=8.0 gate)")
+    c_parser.add_argument("--niche", default="all", help="Channel niche or 'all'")
+    c_parser.add_argument("--count", type=int, default=5, help="Approved ideas per channel")
+    c_parser.add_argument("--no-llm", action="store_true", help="Run deterministic offline strategist/critic")
+    c_parser.add_argument("--import-db", action="store_true", help="Import & auto-verify into SQLite DB")
+
     args = parser.parse_args()
     settings = get_settings()
     if is_cloud_sync_enabled():
@@ -81,6 +87,35 @@ def main() -> None:
             if is_cloud_sync_enabled():
                 sync_db_up(settings.db_path)
             print(f"Imported & auto-verified {total_inserted} new live idea(s).")
+
+    elif args.command == "run-council":
+        from app.channels import ALL_NICHES
+        from app.fact_fetcher import import_discovered_facts
+        from app.idea_council import run_idea_council
+
+        targets = list(ALL_NICHES) if args.niche == "all" else [args.niche]
+        total_inserted = 0
+        with get_connection(settings.db_path) as conn:
+            for ch in targets:
+                ideas = run_idea_council(
+                    ch,
+                    count=args.count,
+                    conn=conn,
+                    use_llm=(not args.no_llm),
+                )
+                print(f"[{ch}] council approved {len(ideas)} idea(s) (>=8.0/10)")
+                for item in ideas:
+                    print(
+                        f"  ({item['council_score']:4.1f} | {item['bucket']:9s}) "
+                        f"{item['title']} — {item['source_name']}"
+                    )
+                if args.import_db and ideas:
+                    res = import_discovered_facts(conn, ideas, auto_verify=True)
+                    total_inserted += res["inserted"]
+        if args.import_db:
+            if is_cloud_sync_enabled():
+                sync_db_up(settings.db_path)
+            print(f"Imported & auto-verified {total_inserted} council idea(s).")
 
     elif args.command == "run-batch":
         max_jobs = int(os.environ.get("MAX_BATCH_JOBS", "12"))

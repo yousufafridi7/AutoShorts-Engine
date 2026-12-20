@@ -447,9 +447,9 @@ def run_nightly_batch(
                     generate_viral_ideas,
                     import_discovered_facts,
                 )
-                from app.trend_radar import fetch_live_trending_ideas
+                from app.idea_council import run_idea_council
 
-                valid_ideas = fetch_live_trending_ideas(niche, count=10)
+                valid_ideas = run_idea_council(niche, count=10, conn=conn)
                 if not valid_ideas:
                     ideas = generate_viral_ideas(niche, count=10)
                     valid_ideas = [i for i in ideas if "error" not in i]

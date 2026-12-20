@@ -806,6 +806,32 @@ def create_app(settings: Settings | None = None) -> Flask:
                 tmp_csv.unlink()
         return redirect(url_for("facts_page"))
 
+    @flask_app.post("/facts/council")
+    @owner_required
+    def run_council_route():
+        from app.idea_council import run_all_channels_council, run_idea_council
+
+        niche = (request.form.get("niche") or "all").strip().lower()
+        with get_connection(cfg.db_path) as conn:
+            if niche == "all":
+                council_map = run_all_channels_council(per_channel=5, conn=conn)
+                discovered = [item for items in council_map.values() for item in items]
+                redirect_niche = "all"
+            elif niche in VALID_NICHES:
+                discovered = run_idea_council(niche, count=6, conn=conn)
+                redirect_niche = niche
+            else:
+                flash(f"Unknown channel: {niche}", "error")
+                return redirect(url_for("facts_page"))
+            res = import_discovered_facts(conn, discovered, auto_verify=True)
+        _sync_up()
+        flash(
+            f"Idea Council (70/30, >=8.0/10) imported & auto-verified {res['inserted']} idea(s) "
+            f"({res['skipped']} duplicates skipped).",
+            "success",
+        )
+        return redirect(url_for("facts_page", niche=redirect_niche, status="verified"))
+
     @flask_app.post("/facts/radar")
     @owner_required
     def fetch_radar_route():
