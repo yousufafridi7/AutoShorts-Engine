@@ -17,7 +17,7 @@ from app.trend_radar import is_blocked_uncle_source
 def test_locked_short_channel_names() -> None:
     assert get_channel("dark_anime")["label"] == "YAMI"
     assert get_channel("geopolitics_jh")["label"] == "MAPIT"
-    assert get_channel("sarcastic_cartoon")["label"] == "SNARK"
+    assert get_channel("sarcastic_cartoon")["label"] == "SNARK."
     assert get_channel("internet_drama")["label"] == "CLIPD"
 
 

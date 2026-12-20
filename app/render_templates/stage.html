@@ -285,10 +285,10 @@
     const pillLabels = {
       space: 'SPACE ARCHIVE',
       football: 'FOOTBALL ARCHIVE',
-      dark_anime: 'DARK ANIME',
-      geopolitics_jh: 'MAP BRIEF',
-      sarcastic_cartoon: 'HOT TAKE',
-      internet_drama: 'CASE FILE',
+      dark_anime: 'YAMI',
+      geopolitics_jh: 'MAPIT',
+      sarcastic_cartoon: 'SNARK.',
+      internet_drama: 'CLIPD',
     };
     pill.textContent = pillLabels[window.SCENE_DATA.niche] || 'SPACE ARCHIVE';
     document.getElementById('stars-far').style.display = isSpace ? 'block' : 'none';
@@ -297,10 +297,10 @@
     const baseBgs = {
       football_3d: 'radial-gradient(circle at 45% 35%, #0b2418 0%, #04110b 65%, #010503 100%)',
       space_3d: 'radial-gradient(circle at 45% 35%, #0e1322 0%, #05060b 65%, #000000 100%)',
-      anime_25d: 'linear-gradient(180deg, #05070d 0%, #111827 58%, #220b10 100%)',
-      johnny_harris: '#F2EDE2',
-      cartoon_sarcastic: '#FFFDF7',
-      sunnyv2_kinetic: 'radial-gradient(circle at 50% 35%, #161b26 0%, #0b0d12 72%, #050608 100%)',
+      anime_25d: 'radial-gradient(circle at 50% 35%, #1B1035 0%, #0A0614 72%)',
+      johnny_harris: '#0F2421',
+      cartoon_sarcastic: '#FACC15',
+      sunnyv2_kinetic: 'radial-gradient(circle at 50% 35%, #151924 0%, #090B10 72%, #040507 100%)',
     };
     document.getElementById('stage').dataset.baseBg = baseBgs[stylePreset] || baseBgs.space_3d;
     document.getElementById('stage').style.background = document.getElementById('stage').dataset.baseBg;
@@ -772,16 +772,17 @@
     host.innerHTML = `<div style="margin-top:60px;width:100%;">${html}</div>`;
   }
 
-  // Vertical Style Pack: anime_25d (dark_anime)
+  // Vertical Style Pack: anime_25d (YAMI — Indigo/Violet/Cyan + 0.2s slash cut)
   function renderAnimeKeyframe25D(localT, dur, params, host, svg) {
     const k = clamp(localT / Math.max(0.5, dur), 0, 1);
     const scale = lerp(1.04, 1.16, k);
     const panX = lerp(-14, 14, k);
+    const cutOp = localT < 0.22 ? (1 - localT / 0.22) * 0.72 : 0;
     let rainLines = '';
     for (let i = 0; i < 42; i++) {
       const rx = ((i * 67 + localT * 190) % 1160) - 40;
       const ry = ((i * 113 + localT * 1380) % 2040) - 60;
-      rainLines += `<line x1="${rx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${(rx - 14).toFixed(1)}" y2="${(ry + 68).toFixed(1)}" stroke="rgba(186,230,253,0.34)" stroke-width="2.2"/>`;
+      rainLines += `<line x1="${rx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${(rx - 14).toFixed(1)}" y2="${(ry + 68).toFixed(1)}" stroke="rgba(56,189,248,0.34)" stroke-width="2.2"/>`;
     }
     svg.innerHTML = rainLines;
     const bgUri = params.image_data_uri || '';
@@ -789,48 +790,50 @@
       ? `<img src="${bgUri}" style="position:absolute;inset:-40px;width:calc(100% + 80px);height:calc(100% + 80px);object-fit:cover;transform:scale(${scale.toFixed(3)}) translateX(${panX.toFixed(1)}px);opacity:0.92;border-radius:18px;"/>`
       : '';
     host.innerHTML = `
-      <div style="position:relative;width:100%;height:100%;overflow:hidden;border:3px solid rgba(226,39,41,0.55);border-radius:20px;background:#070a12;">
+      <div style="position:relative;width:100%;height:100%;overflow:hidden;border:3px solid rgba(168,85,247,0.68);border-radius:20px;background:#0A0614;">
         ${imgHtml}
-        <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(5,7,13,0.22) 0%, rgba(5,7,13,0.82) 100%);"></div>
+        <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(10,6,20,0.22) 0%, rgba(10,6,20,0.86) 100%);"></div>
+        <div style="position:absolute;inset:0;background:linear-gradient(115deg, transparent 35%, rgba(168,85,247,0.85) 49%, rgba(56,189,248,0.95) 51%, transparent 65%);opacity:${cutOp.toFixed(2)};pointer-events:none;"></div>
         <div style="position:absolute;left:36px;right:36px;bottom:84px;text-align:left;">
-          <div style="font-size:22px;font-weight:800;letter-spacing:3px;color:#ef4444;">${params.kicker || 'DARK ANIME'}</div>
-          <div style="font-size:58px;font-weight:900;line-height:1.05;color:#ffffff;margin-top:8px;">${String(params.headline || '').toUpperCase()}</div>
-          ${params.subtext ? `<div style="font-size:28px;color:#e2e8f0;margin-top:12px;">${params.subtext}</div>` : ''}
+          <div style="font-size:22px;font-weight:800;letter-spacing:3px;color:#38BDF8;">${params.kicker || 'YAMI'}</div>
+          <div style="font-size:58px;font-weight:900;line-height:1.05;color:#F1F5F9;margin-top:8px;">${String(params.headline || '').toUpperCase()}</div>
+          ${params.subtext ? `<div style="font-size:28px;color:#CBD5E1;margin-top:12px;">${params.subtext}</div>` : ''}
         </div>
       </div>`;
   }
 
-  // Vertical Style Pack: johnny_harris (geopolitics_jh)
+  // Vertical Style Pack: johnny_harris (MAPIT — Olive/Sand/Orange + 0.2s snap pan)
   function renderGeoMapHighlight(localT, dur, params, host, svg) {
     const k = clamp(localT / Math.max(0.5, dur), 0, 1);
     const hlW = Math.round(clamp((k - 0.18) / 0.45, 0, 1) * 100);
     const dash = Math.round((1 - clamp(k / 0.7, 0, 1)) * 680);
+    const snapY = localT < 0.22 ? lerp(48, 0, localT / 0.22) : 0;
     svg.innerHTML = `
-      <path d="M180,980 Q510,640 820,860" fill="none" stroke="#D62828" stroke-width="8" stroke-dasharray="14 10"/>
-      <path d="M180,980 Q510,640 820,860" fill="none" stroke="#D62828" stroke-width="10" stroke-linecap="round" stroke-dasharray="680" stroke-dashoffset="${dash}"/>
-      <circle cx="180" cy="980" r="14" fill="#161616" stroke="#F2EDE2" stroke-width="5"/>
-      <circle cx="820" cy="860" r="16" fill="#D62828" stroke="#161616" stroke-width="5"/>
+      <path d="M180,980 Q510,640 820,860" fill="none" stroke="rgba(233,223,200,0.45)" stroke-width="6" stroke-dasharray="14 10"/>
+      <path d="M180,980 Q510,640 820,860" fill="none" stroke="#F97316" stroke-width="10" stroke-linecap="round" stroke-dasharray="680" stroke-dashoffset="${dash}"/>
+      <circle cx="180" cy="980" r="14" fill="#E9DFC8" stroke="#0F2421" stroke-width="5"/>
+      <circle cx="820" cy="860" r="16" fill="#F97316" stroke="#0F2421" stroke-width="5"/>
     `;
     host.innerHTML = `
-      <div style="margin-top:34px;text-align:left;background:#FAF7F0;border:5px solid #161616;padding:34px 36px;box-shadow:12px 12px 0 #161616;color:#161616;">
-        <div style="display:flex;justify-content:space-between;border-bottom:3px solid #161616;padding-bottom:10px;font-size:18px;font-weight:800;letter-spacing:2px;">
-          <span style="color:#D62828;">${params.kicker || 'ARCHIVAL BRIEF'}</span>
-          <span>GEOJSON</span>
+      <div style="margin-top:34px;text-align:left;background:#E9DFC8;border:5px solid #0F2421;padding:34px 36px;box-shadow:12px 12px 0 #F97316;color:#0F2421;transform:translateY(${snapY.toFixed(1)}px);">
+        <div style="display:flex;justify-content:space-between;border-bottom:3px solid #0F2421;padding-bottom:10px;font-size:18px;font-weight:800;letter-spacing:2px;">
+          <span style="color:#F97316;">${params.kicker || 'MAPIT'}</span>
+          <span>ATLAS</span>
         </div>
         <div style="font-size:52px;font-weight:900;line-height:1.06;margin-top:16px;">${String(params.headline || '').toUpperCase()}</div>
         <div style="margin-top:18px;font-family:Georgia,serif;font-size:31px;line-height:1.45;">
-          <span style="background:linear-gradient(90deg,rgba(232,197,71,0.85),rgba(232,197,71,0.85)) no-repeat 0 0/${hlW}% 100%;padding:2px 6px;">${params.subtext || 'Real borders. Hidden tradeoffs.'}</span>
+          <span style="background:linear-gradient(90deg,rgba(249,115,22,0.36),rgba(249,115,22,0.36)) no-repeat 0 0/${hlW}% 100%;padding:2px 6px;">${params.subtext || 'Every border has a story.'}</span>
         </div>
       </div>`;
   }
 
-  // Vertical Style Pack: cartoon_sarcastic (sarcastic_cartoon)
+  // Vertical Style Pack: cartoon_sarcastic (SNARK. — Hazard Yellow/Cream/Coral + 0.18s pop cut)
   function renderCartoonPanel(localT, dur, params, host, svg) {
     svg.innerHTML = '';
     const bob = Math.sin(localT * 5.2) * 8;
-    const zoom = lerp(0.98, 1.04, clamp(localT / Math.max(0.5, dur), 0, 1));
+    const popS = localT < 0.18 ? lerp(0.88, 1.0, localT / 0.18) : lerp(1.0, 1.04, clamp(localT / Math.max(0.5, dur), 0, 1));
     host.innerHTML = `
-      <div style="margin-top:24px;padding:32px;background:#FFFDF7;border:7px solid #111111;border-radius:26px;box-shadow:14px 14px 0 #111111;color:#111111;transform:scale(${zoom.toFixed(3)});">
+      <div style="margin-top:24px;padding:32px;background:#FFFDF5;border:7px solid #111111;border-radius:26px;box-shadow:14px 14px 0 #111111;color:#111111;transform:scale(${popS.toFixed(3)});">
         <div style="background:#FACC15;border:5px solid #111111;border-radius:22px;padding:24px 26px;font-size:40px;font-weight:900;line-height:1.15;text-align:center;">
           ${params.headline || 'OH GREAT. ANOTHER GENIUS IDEA.'}
         </div>
@@ -842,35 +845,36 @@
             <line x1="12" y1="-62" x2="44" y2="-56" stroke="#111111" stroke-width="9" stroke-linecap="round"/>
             <circle cx="-26" cy="-38" r="8" fill="#111111"/>
             <circle cx="28" cy="-38" r="8" fill="#111111"/>
-            <line x1="-24" y1="-2" x2="26" y2="-8" stroke="#111111" stroke-width="8" stroke-linecap="round"/>
+            <line x1="-24" y1="-2" x2="26" y2="-8" stroke="#F43F5E" stroke-width="9" stroke-linecap="round"/>
           </g>
         </svg>
         ${params.subtext ? `<div style="margin-top:8px;font-size:26px;font-weight:800;color:#475569;">${params.subtext}</div>` : ''}
       </div>`;
   }
 
-  // Vertical Style Pack: sunnyv2_kinetic (internet_drama)
+  // Vertical Style Pack: sunnyv2_kinetic (CLIPD — Pitch/White/Alert Red + 0.18s bracket flash)
   function renderCreatorCardCrash(localT, dur, params, host, svg) {
     svg.innerHTML = '';
     const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const snap = localT < 0.18 ? lerp(0.92, 1.0, localT / 0.18) : 1.0;
     const ringOff = Math.round((1 - clamp((k - 0.12) / 0.42, 0, 1)) * 780);
     const lineOff = Math.round((1 - clamp((k - 0.25) / 0.55, 0, 1)) * 900);
     host.innerHTML = `
-      <div style="margin-top:26px;text-align:left;">
-        <div style="background:#FFFFFF;color:#111111;border-radius:20px;padding:30px 32px;box-shadow:0 24px 60px rgba(0,0,0,0.6), 10px 10px 0 #E63946;transform:rotate(-1.2deg);">
-          <div style="font-size:22px;font-weight:800;color:#64748B;">${params.kicker || '@CREATOR · POST-EXPOSÉ'}</div>
+      <div style="margin-top:26px;text-align:left;transform:scale(${snap.toFixed(3)});">
+        <div style="background:#FFFFFF;color:#111111;border-radius:20px;padding:30px 32px;box-shadow:0 24px 60px rgba(0,0,0,0.6), 10px 10px 0 #FF2E43;transform:rotate(-1.2deg);">
+          <div style="font-size:22px;font-weight:800;color:#3B82F6;">${params.kicker || '@CLIPD · RECEIPT'}</div>
           <div style="margin-top:12px;font-size:38px;font-weight:800;line-height:1.25;">
             <span style="position:relative;display:inline-block;">${params.headline || 'The downfall started overnight.'}
               <svg viewBox="0 0 320 90" preserveAspectRatio="none" style="position:absolute;left:-14px;top:-12px;width:calc(100% + 28px);height:calc(100% + 24px);overflow:visible;pointer-events:none;">
-                <path d="M18,45 C14,8 306,8 306,45 C306,82 14,82 14,47" fill="none" stroke="#E63946" stroke-width="6" stroke-linecap="round" stroke-dasharray="780" stroke-dashoffset="${ringOff}"/>
+                <path d="M18,45 C14,8 306,8 306,45 C306,82 14,82 14,47" fill="none" stroke="#FF2E43" stroke-width="6" stroke-linecap="round" stroke-dasharray="780" stroke-dashoffset="${ringOff}"/>
               </svg>
             </span>
           </div>
           ${params.subtext ? `<div style="margin-top:14px;font-size:22px;color:#475569;">${params.subtext}</div>` : ''}
         </div>
-        <svg viewBox="0 0 760 280" style="width:100%;height:260px;margin-top:44px;background:rgba(15,19,27,0.88);border:2px solid rgba(255,255,255,0.14);border-radius:16px;">
+        <svg viewBox="0 0 760 280" style="width:100%;height:260px;margin-top:44px;background:rgba(15,19,27,0.88);border:2px solid rgba(255,46,67,0.35);border-radius:16px;">
           <line x1="40" y1="230" x2="720" y2="230" stroke="rgba(255,255,255,0.2)" stroke-width="3"/>
-          <path d="M60,72 L210,60 L360,68 L450,56 L540,188 L640,214 L705,222" fill="none" stroke="#E63946" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="900" stroke-dashoffset="${lineOff}"/>
+          <path d="M60,72 L210,60 L360,68 L450,56 L540,188 L640,214 L705,222" fill="none" stroke="#FF2E43" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="900" stroke-dashoffset="${lineOff}"/>
         </svg>
       </div>`;
   }
