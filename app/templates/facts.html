@@ -4,16 +4,30 @@
 
 {% if current_role == 'owner' %}
 <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-  <div style="display:flex; gap:10px; flex-wrap:wrap;">
+  <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+    <form method="post" action="{{ url_for('fetch_radar_route') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="niche" value="all">
+      <button type="submit" class="btn btn-green">&#9889; FETCH LIVE TRENDING (ALL 6 CHANNELS)</button>
+    </form>
+    <form method="post" action="{{ url_for('fetch_radar_route') }}" style="display:flex; gap:6px; align-items:center;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="niche" style="width:auto; margin:0; padding:8px 10px;">
+        {% for n in (all_niches or ('space', 'football')) %}
+        <option value="{{ n }}">{{ n|replace('_', ' ')|upper }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-gold">SCAN CHANNEL</button>
+    </form>
     <form method="post" action="{{ url_for('generate_ideas_route') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="niche" value="space">
-      <button type="submit" class="btn btn-gold">GENERATE VIRAL SPACE IDEAS</button>
+      <button type="submit" class="btn btn-muted">GENERATE VIRAL SPACE IDEAS</button>
     </form>
     <form method="post" action="{{ url_for('generate_ideas_route') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="niche" value="football">
-      <button type="submit" class="btn btn-green">GENERATE VIRAL FOOTBALL IDEAS</button>
+      <button type="submit" class="btn btn-muted">GENERATE VIRAL FOOTBALL IDEAS</button>
     </form>
     <form method="post" action="{{ url_for('discover_facts_route') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

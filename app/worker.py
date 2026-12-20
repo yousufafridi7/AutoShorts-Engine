@@ -23,8 +23,8 @@ from app.sound import mix_halal_soundtrack
 from app.voice import synthesize_script
 
 MAX_RETRIES = 2
-TARGET_UNSCHEDULED_STOCK = 28
-NIGHTLY_BATCH_LIMIT = 8
+TARGET_UNSCHEDULED_STOCK = 42
+NIGHTLY_BATCH_LIMIT = 12
 
 
 def _now_iso() -> str:
@@ -447,15 +447,20 @@ def run_nightly_batch(
                     generate_viral_ideas,
                     import_discovered_facts,
                 )
-                ideas = generate_viral_ideas(niche, count=10)
-                valid_ideas = [i for i in ideas if "error" not in i]
+                from app.trend_radar import fetch_live_trending_ideas
+
+                valid_ideas = fetch_live_trending_ideas(niche, count=10)
                 if not valid_ideas:
+                    ideas = generate_viral_ideas(niche, count=10)
+                    valid_ideas = [i for i in ideas if "error" not in i]
+                if not valid_ideas and niche in ("space", "football"):
                     valid_ideas = (
                         fetch_football_wiki_facts(per_topic=2)
                         if niche == "football"
                         else fetch_nasa_apod_facts(count=5)
                     )
-                import_discovered_facts(conn, valid_ideas, auto_verify=True)
+                if valid_ideas:
+                    import_discovered_facts(conn, valid_ideas, auto_verify=True)
 
         for _ in range(per_niche_target):
             if len(created_ids) >= needed:

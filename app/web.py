@@ -806,6 +806,32 @@ def create_app(settings: Settings | None = None) -> Flask:
                 tmp_csv.unlink()
         return redirect(url_for("facts_page"))
 
+    @flask_app.post("/facts/radar")
+    @owner_required
+    def fetch_radar_route():
+        from app.trend_radar import fetch_all_channels_radar, fetch_live_trending_ideas
+
+        niche = (request.form.get("niche") or "all").strip().lower()
+        if niche == "all":
+            radar_map = fetch_all_channels_radar(per_channel=5)
+            discovered = [item for items in radar_map.values() for item in items]
+            redirect_niche = "all"
+        elif niche in VALID_NICHES:
+            discovered = fetch_live_trending_ideas(niche, count=8)
+            redirect_niche = niche
+        else:
+            flash(f"Unknown channel: {niche}", "error")
+            return redirect(url_for("facts_page"))
+
+        with get_connection(cfg.db_path) as conn:
+            res = import_discovered_facts(conn, discovered, auto_verify=True)
+        _sync_up()
+        flash(
+            f"Live Trend Radar imported & auto-verified {res['inserted']} idea(s) ({res['skipped']} duplicates skipped).",
+            "success",
+        )
+        return redirect(url_for("facts_page", niche=redirect_niche, status="verified"))
+
     @flask_app.post("/facts/discover")
     @owner_required
     def discover_facts_route():

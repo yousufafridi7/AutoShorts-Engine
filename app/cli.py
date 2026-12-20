@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,6 +40,11 @@ def main() -> None:
 
     sub.add_parser("run-batch", help="Run one nightly batch cycle")
 
+    r_parser = sub.add_parser("fetch-radar", help="Pull live zero-slop trending ideas")
+    r_parser.add_argument("--niche", default="all", help="Channel niche or 'all'")
+    r_parser.add_argument("--count", type=int, default=5, help="Ideas per channel")
+    r_parser.add_argument("--import-db", action="store_true", help="Import & auto-verify into SQLite DB")
+
     args = parser.parse_args()
     settings = get_settings()
     if is_cloud_sync_enabled():
@@ -55,7 +61,29 @@ def main() -> None:
         out = backup_sqlite_db(settings.db_path, Path(args.dest))
         print(f"Database backed up to {out}")
 
+    elif args.command == "fetch-radar":
+        from app.channels import ALL_NICHES
+        from app.fact_fetcher import import_discovered_facts
+        from app.trend_radar import fetch_live_trending_ideas
+
+        targets = list(ALL_NICHES) if args.niche == "all" else [args.niche]
+        total_inserted = 0
+        for ch in targets:
+            ideas = fetch_live_trending_ideas(ch, count=args.count)
+            print(f"[{ch}] fetched {len(ideas)} live idea(s)")
+            for item in ideas:
+                print(f"  ({item['trend_score']:5.1f} | {item['freshness']:9s}) {item['title']} — {item['source_name']}")
+            if args.import_db and ideas:
+                with get_connection(settings.db_path) as conn:
+                    res = import_discovered_facts(conn, ideas, auto_verify=True)
+                    total_inserted += res["inserted"]
+        if args.import_db:
+            if is_cloud_sync_enabled():
+                sync_db_up(settings.db_path)
+            print(f"Imported & auto-verified {total_inserted} new live idea(s).")
+
     elif args.command == "run-batch":
+        max_jobs = int(os.environ.get("MAX_BATCH_JOBS", "12"))
         conn = get_connection(settings.db_path)
         res = None
         synced_ids: set[int] = set()
@@ -87,7 +115,7 @@ def main() -> None:
             res = run_nightly_batch(
                 conn,
                 settings,
-                max_process_jobs=5,
+                max_process_jobs=max_jobs,
                 on_job_done=_sync_single_job,
             )
         finally:
