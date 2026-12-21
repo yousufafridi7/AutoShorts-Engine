@@ -1,7 +1,8 @@
-"""Render 1 current-settings 1080x1920 30fps sample each for ORBX (space) and MatchMystery (football)."""
+"""Render upgraded dead-center Flux-powered samples for ORBX (space) and MatchMystery (football)."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ if str(ROOT) not in sys.path:
 
 from app.channels import CHANNELS
 from app.config import get_settings
+from app.media_gen import generate_football_backdrop_uri, generate_space_keyframe_uri
 from app.renderer import render_video_mp4
 from app.sound import mix_halal_soundtrack
 from app.voice import get_ffmpeg_exe, synthesize_script
@@ -23,12 +25,42 @@ WORK_ROOT = ROOT / "output" / "samples_4ch"
 QA_DIR = WORK_ROOT / "qa"
 
 
+def _load_dotenv_cf_creds() -> None:
+    env_file = ROOT / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        k = k.strip()
+        if k in ("CF_ACCOUNT_ID", "CF_API_TOKEN") and not os.environ.get(k):
+            os.environ[k] = v.strip().strip('"').strip("'")
+
+
 def _build_samples() -> list[dict[str, Any]]:
+    print("=== PREFETCHING FLUX SPACE & FOOTBALL BACKDROPS ($0.00) ===", flush=True)
+    sp_1 = generate_space_keyframe_uri("pitch black obsidian hot Jupiter exoplanet WASP-12b being torn apart by fiery orange host star, swirling plasma bridge pulled into star, awe inspiring deep space")
+    sp_2 = generate_space_keyframe_uri("close-up of a pitch black exoplanet absorbing light with razor thin glowing amber molten horizon rim, deep indigo cosmic void")
+    sp_3 = generate_space_keyframe_uri("massive blazing solar flare corona erupting near a dark gas giant planet, intense golden amber and electric cyan plasma shockwaves")
+    sp_4 = generate_space_keyframe_uri("egg shaped tidally distorted dark exoplanet orbiting perilously close to a gigantic radiant yellow orange star, dramatic gas tail trailing into star")
+    sp_5 = generate_space_keyframe_uri("dramatic deep space wide shot of a star slowly swallowing a dark glowing planet into blazing light, cosmic finale")
+    print(f"  [ORBX Flux] got {sum(1 for x in (sp_1,sp_2,sp_3,sp_4,sp_5) if x)}/5 JPEGs", flush=True)
+
+    fb_1 = generate_football_backdrop_uri("dramatic 1958 vintage night football stadium pitch with towering bright floodlights cutting through dark misty air, emerald grass perspective, empty arena")
+    fb_2 = generate_football_backdrop_uri("moody dark emerald football pitch center circle at night under golden stadium spotlights, fine rain droplets illuminated in beams")
+    fb_3 = generate_football_backdrop_uri("high angle atmospheric view of a dark night soccer stadium illuminated by soft green turf lights and misty beams")
+    fb_4 = generate_football_backdrop_uri("dramatic night football goal net backlit by bright stadium floodlights, dark emerald bokeh stadium crowd behind")
+    fb_5 = generate_football_backdrop_uri("single dramatic warm golden spotlight beam shining down on empty emerald football turf at midnight in misty stadium")
+    print(f"  [MatchMystery Flux] got {sum(1 for x in (fb_1,fb_2,fb_3,fb_4,fb_5) if x)}/5 JPEGs", flush=True)
+
     return [
         {
             "niche": "space",
             "filename": "05_ORBX_Space_Sample.mp4",
             "qa_prefix": "orbx",
+            "hook_params": {"image_data_uri": sp_1},
             "script": {
                 "hook": "NASA found a pitch-black alien world being eaten alive by its own star.",
                 "scenes": [
@@ -36,22 +68,23 @@ def _build_samples() -> list[dict[str, Any]]:
                         "layout": "planet_reveal",
                         "narration": "Called WASP-12b, this scorching gas giant absorbs ninety-four percent of all starlight hitting its atmosphere.",
                         "parameters": {
-                            "kicker": "EXOPLANET FILE",
+                            "kicker": "ORBX // EXOPLANET",
                             "planet_name": "WASP-12b",
                             "scale_value": "94% LIGHT ABSORBED",
                             "fact_text": "Darker than fresh asphalt in deep space.",
-                            "mood": "scary",
+                            "image_data_uri": sp_2,
                         },
                     },
                     {
                         "layout": "scale_bar_counter",
                         "narration": "Its dayside blasts past four thousand degrees Fahrenheit, hot enough to rip gas molecules right apart.",
                         "parameters": {
-                            "label": "SURFACE HEAT",
+                            "label": "DAYSIDE TEMPERATURE",
                             "target_value": 4000,
                             "unit": "°F",
-                            "fill_percent": 95,
+                            "fill_percent": 94,
                             "subtext": "Hot enough to rip molecules apart.",
+                            "image_data_uri": sp_3,
                         },
                     },
                     {
@@ -61,15 +94,17 @@ def _build_samples() -> list[dict[str, Any]]:
                             "body_name": "TIDAL STRETCH",
                             "scale_factor": "1.1 DAYS",
                             "comparison_text": "Stretched into an egg by gravity.",
+                            "image_data_uri": sp_4,
                         },
                     },
                     {
                         "layout": "kinetic_headline",
                         "narration": "Astronomers estimate it only has about ten million years left before vanishing inside its star.",
                         "parameters": {
-                            "kicker": "COUNTDOWN",
+                            "kicker": "ORBX // COUNTDOWN",
                             "headline": "10 MILLION YEARS LEFT",
                             "subtext": "Completely swallowed by its star.",
+                            "image_data_uri": sp_5,
                             "light_flip": True,
                         },
                     },
@@ -80,6 +115,7 @@ def _build_samples() -> list[dict[str, Any]]:
             "niche": "football",
             "filename": "06_MatchMystery_Football_Sample.mp4",
             "qa_prefix": "matchmystery",
+            "hook_params": {"bg_data_uri": fb_1},
             "script": {
                 "hook": "One striker scored thirteen goals in a single World Cup, using borrowed boots.",
                 "scenes": [
@@ -90,6 +126,7 @@ def _build_samples() -> list[dict[str, Any]]:
                             "kicker": "1958 RECORD",
                             "name": "Just Fontaine",
                             "jersey_number": "#17",
+                            "bg_data_uri": fb_2,
                             "stats": [
                                 {"label": "GOALS", "value": "13"},
                                 {"label": "MATCHES", "value": "6"},
@@ -105,12 +142,14 @@ def _build_samples() -> list[dict[str, Any]]:
                             "kicker": "1958 SWEDEN",
                             "headline": "CLINICAL IN THE BOX",
                             "subtext": "Four goals in the third-place match alone.",
+                            "bg_data_uri": fb_3,
                         },
                     },
                     {
                         "layout": "score_timeline",
                         "narration": "He opened with a hat-trick against Paraguay, buried West Germany, and ended on thirteen total goals.",
                         "parameters": {
+                            "bg_data_uri": fb_4,
                             "events": [
                                 {"time": "VS PAR", "team": "HAT-TRICK", "score": "3 GOALS"},
                                 {"time": "VS GER", "team": "FOUR GOALS", "score": "4 GOALS"},
@@ -126,6 +165,7 @@ def _build_samples() -> list[dict[str, Any]]:
                             "trophy_name": "GOLDEN BOOT RECORD",
                             "winner": "JUST FONTAINE",
                             "subtext": "Not even Pelé, Ronaldo, or Mbappé beat it.",
+                            "bg_data_uri": fb_5,
                             "light_flip": True,
                         },
                     },
@@ -136,6 +176,7 @@ def _build_samples() -> list[dict[str, Any]]:
 
 
 def main() -> None:
+    _load_dotenv_cf_creds()
     cfg = get_settings()
     OUT_DESKTOP.mkdir(parents=True, exist_ok=True)
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
@@ -156,6 +197,9 @@ def main() -> None:
             speed=float(ch["voice_speed"]),
         )
         payload = _build_render_payload(niche, spec["script"], voice_res, cfg)
+        if payload["scenes"] and spec.get("hook_params"):
+            payload["scenes"][0]["params"].update(spec["hook_params"])
+
         scene_starts = [s["start"] for s in payload["scenes"]]
         final_audio = mix_halal_soundtrack(
             voice_res["mastered_wav"],
@@ -167,18 +211,17 @@ def main() -> None:
         out_mp4 = OUT_DESKTOP / spec["filename"]
         render_video_mp4(payload, final_audio, out_mp4)
 
-        dur = float(payload["duration"])
-        for idx, frac in enumerate((0.14, 0.45, 0.85)):
-            ts = max(0.5, min(dur - 0.5, dur * frac))
-            qa_png = QA_DIR / f"qa_{spec['qa_prefix']}_{idx+1}.png"
+        for idx, sc in enumerate(payload["scenes"]):
+            mid_t = sc["start"] + (sc["end"] - sc["start"]) * 0.55
+            qa_png = QA_DIR / f"qa_{spec['qa_prefix']}_b{idx+1}.png"
             subprocess.run(
-                [ffmpeg, "-y", "-ss", f"{ts:.2f}", "-i", str(out_mp4), "-frames:v", "1", str(qa_png)],
+                [ffmpeg, "-y", "-ss", f"{mid_t:.2f}", "-i", str(out_mp4), "-frames:v", "1", str(qa_png)],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
 
         mb = out_mp4.stat().st_size / (1024 * 1024)
         print(
-            f"DONE: {out_mp4.name} | {len(payload['scenes'])} beats | {dur:.1f}s | {mb:.2f} MB",
+            f"DONE: {out_mp4.name} | {len(payload['scenes'])} beats | {payload['duration']:.1f}s | {mb:.2f} MB",
             flush=True,
         )
 

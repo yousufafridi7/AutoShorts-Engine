@@ -141,6 +141,118 @@ def generate_anime_keyframe_uri(
     return _build_offline_anime_svg_uri(prompt)
 
 
+def generate_themed_keyframe_uri(
+    prompt: str,
+    style_prefix: str,
+    *,
+    account_id: str | None = None,
+    api_token: str | None = None,
+    timeout: int = 60,
+    cache_dir: Path | None = None,
+) -> str:
+    """
+    Generate a themed 9:16 keyframe via Cloudflare Workers AI Flux free tier with disk caching.
+    Returns '' when CF credentials are unset or fail so callers can keep clean offline fallbacks.
+    """
+    acct = (account_id if account_id is not None else os.environ.get("CF_ACCOUNT_ID", "")).strip()
+    token = (api_token if api_token is not None else os.environ.get("CF_API_TOKEN", "")).strip()
+    if not acct or not token:
+        return ""
+
+    cdir = cache_dir if cache_dir is not None else FLUX_CACHE_DIR
+    styled_prompt = f"{style_prefix}: {prompt[:320]}"
+    cache_file = cdir / f"{_cache_key(styled_prompt)}.jpg"
+    if cache_file.exists() and cache_file.stat().st_size > 2048:
+        b64 = base64.b64encode(cache_file.read_bytes()).decode("ascii")
+        return f"data:image/jpeg;base64,{b64}"
+
+    url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{CF_FLUX_MODEL}"
+    body = json.dumps({"prompt": styled_prompt, "steps": 4}).encode("utf-8")
+    req = Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": DEFAULT_UA,
+        },
+        method="POST",
+    )
+    import time as _time
+    for attempt in range(3):
+        try:
+            with urlopen(req, timeout=timeout) as resp:
+                raw = resp.read()
+            img_bytes: bytes | None = None
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+                b64_img = (payload.get("result") or {}).get("image")
+                if b64_img:
+                    img_bytes = base64.b64decode(b64_img)
+            except Exception:
+                if raw[:2] == b"\xff\xd8":
+                    img_bytes = raw
+            if img_bytes and len(img_bytes) > 1024:
+                try:
+                    cdir.mkdir(parents=True, exist_ok=True)
+                    cache_file.write_bytes(img_bytes)
+                except OSError:
+                    pass
+                return "data:image/jpeg;base64," + base64.b64encode(img_bytes).decode("ascii")
+        except HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="ignore")[:200]
+            except Exception:
+                pass
+            print(f"[Flux] attempt {attempt+1} HTTP {exc.code}: {err_body}", flush=True)
+            if attempt < 2:
+                _time.sleep(2.5)
+        except (URLError, TimeoutError, OSError) as exc:
+            print(f"[Flux] attempt {attempt+1} net error: {exc}", flush=True)
+            if attempt < 2:
+                _time.sleep(2.5)
+    return ""
+
+
+def generate_space_keyframe_uri(
+    prompt: str,
+    *,
+    account_id: str | None = None,
+    api_token: str | None = None,
+    timeout: int = 60,
+    cache_dir: Path | None = None,
+) -> str:
+    """Generate photorealistic deep-space astrophotography keyframe for ORBX."""
+    style = (
+        "photorealistic NASA deep space astrophotography, cinematic IMAX cosmic scale, "
+        "razor sharp starfield, volumetric nebula glow, dramatic cyan and molten amber lighting, "
+        "vertical 9:16 composition, no text, no watermark"
+    )
+    return generate_themed_keyframe_uri(
+        prompt, style, account_id=account_id, api_token=api_token, timeout=timeout, cache_dir=cache_dir
+    )
+
+
+def generate_football_backdrop_uri(
+    prompt: str,
+    *,
+    account_id: str | None = None,
+    api_token: str | None = None,
+    timeout: int = 60,
+    cache_dir: Path | None = None,
+) -> str:
+    """Generate moody floodlit dark football stadium backdrop for MatchMystery."""
+    style = (
+        "cinematic dark night football stadium documentary still, dramatic emerald turf floodlights "
+        "cutting through stadium mist, shallow depth of field, moody high contrast broadcast photography, "
+        "vertical 9:16 composition, no text, no logos, no watermark"
+    )
+    return generate_themed_keyframe_uri(
+        prompt, style, account_id=account_id, api_token=api_token, timeout=timeout, cache_dir=cache_dir
+    )
+
+
 def _lonlat_to_tile_float(lon: float, lat: float, zoom: int) -> tuple[float, float]:
     n = float(2 ** zoom)
     xf = (lon + 180.0) / 360.0 * n

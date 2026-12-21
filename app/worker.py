@@ -206,6 +206,19 @@ def _build_render_payload(
                 if p_uri:
                     params["photo_uri"] = p_uri
 
+        if niche == "space" and params.get("flux_prompt") and not params.get("image_data_uri"):
+            from app.media_gen import generate_space_keyframe_uri
+
+            s_uri = generate_space_keyframe_uri(str(params["flux_prompt"]))
+            if s_uri:
+                params["image_data_uri"] = s_uri
+        elif niche == "football" and params.get("flux_prompt") and not params.get("bg_data_uri"):
+            from app.media_gen import generate_football_backdrop_uri
+
+            f_uri = generate_football_backdrop_uri(str(params["flux_prompt"]))
+            if f_uri:
+                params["bg_data_uri"] = f_uri
+
         params["scene_3d"] = _pick_3d_scene(
             niche,
             layout_id,
