@@ -121,7 +121,7 @@
     flex-wrap: wrap;
     justify-content: center;
     align-items: center;
-    gap: 10px 18px;
+    gap: 10px 30px;
     z-index: 30;
     text-align: center;
   }
@@ -156,15 +156,42 @@
   }
   #stage.snark-mode #retention-wrap { background: rgba(17,17,17,0.16) !important; }
   #stage.snark-mode #retention-fill { background: linear-gradient(90deg, #111111, #F43F5E) !important; }
-  #stage.yami-mode #niche-pill { background: rgba(27,16,53,0.92); border-color: #A855F7; color: #38BDF8; }
-  #stage.yami-mode .cap-word.active { color: #38BDF8; text-shadow: 0 6px 0 #000, 0 0 28px rgba(168,85,247,0.85); }
+  #stage.yami-mode #niche-pill { background: rgba(10,6,20,0.88); border-color: #A855F7; color: #38BDF8; }
+  #stage.yami-mode .cap-word {
+    color: #FFFFFF;
+    text-shadow: 0 4px 0 #05030B, 0 0 18px rgba(0,0,0,0.95), -2px -2px 0 #05030B, 2px -2px 0 #05030B, -2px 2px 0 #05030B, 2px 2px 0 #05030B;
+  }
+  #stage.yami-mode .cap-word.active { color: #38BDF8; text-shadow: 0 4px 0 #05030B, 0 0 28px rgba(168,85,247,0.95); }
   #stage.yami-mode #retention-fill { background: linear-gradient(90deg, #38BDF8, #A855F7) !important; }
   #stage.mapit-mode #niche-pill { background: rgba(15,36,33,0.94); border-color: #F97316; color: #E9DFC8; }
-  #stage.mapit-mode .cap-word.active { color: #F97316; text-shadow: 0 6px 0 #000, 0 0 24px rgba(249,115,22,0.65); }
+  #stage.mapit-mode .cap-word {
+    background: rgba(15,36,33,0.86);
+    padding: 4px 16px;
+    border-radius: 10px;
+    color: #E9DFC8;
+    font-size: 56px;
+    text-shadow: none;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+  }
+  #stage.mapit-mode .cap-word.active {
+    background: #F97316;
+    color: #0F2421;
+    text-shadow: none;
+    transform: scale(1.07) translateY(-2px);
+  }
   #stage.mapit-mode #retention-fill { background: linear-gradient(90deg, #E9DFC8, #F97316) !important; }
+  #stage.clipd-mode .grid-bg {
+    background-image: radial-gradient(rgba(255,255,255,0.11) 1.6px, transparent 0);
+    background-size: 36px 36px;
+  }
   #stage.clipd-mode #niche-pill { background: rgba(9,11,16,0.95); border-color: #FF2E43; color: #FFFFFF; }
-  #stage.clipd-mode .cap-word.active { color: #FF2E43; text-shadow: 0 6px 0 #000, 0 0 24px rgba(255,46,67,0.75); }
+  #stage.clipd-mode .cap-word {
+    color: #FFFFFF;
+    text-shadow: 0 5px 0 #000, 0 10px 24px rgba(0,0,0,0.95);
+  }
+  #stage.clipd-mode .cap-word.active { color: #FF2E43; text-shadow: 0 5px 0 #000, 0 0 26px rgba(255,46,67,0.85); }
   #stage.clipd-mode #retention-fill { background: linear-gradient(90deg, #3B82F6, #FF2E43) !important; }
+  .centered-cap { font-size: 58px !important; }
 
   /* Optional Safe-Zone Preview Overlay */
   #safe-zone-overlay {
@@ -182,6 +209,7 @@
 <div id="stage">
   <canvas id="gl-3d" width="1080" height="1920" style="position:absolute;inset:0;width:1080px;height:1920px;z-index:1;pointer-events:none;opacity:0.88;"></canvas>
   <canvas id="geo-canvas" width="1080" height="1920" style="position:absolute;inset:0;width:1080px;height:1920px;z-index:2;pointer-events:none;display:none;"></canvas>
+  <div id="fullbleed-host" style="position:absolute;inset:0;width:1080px;height:1920px;z-index:4;pointer-events:none;overflow:hidden;"></div>
   <div class="grid-bg"></div>
 
   <svg id="bg-svg" viewBox="0 0 1080 1920">
@@ -293,20 +321,78 @@
     showSafeZones: false
   };
 
+  window.__IMG_CACHE = {};
+  window.__PRELOAD_PROMISE = Promise.resolve();
+
+  function preloadDataUri(uri, jobs) {
+    if (!uri || typeof uri !== 'string' || window.__IMG_CACHE[uri]) return;
+    const img = new Image();
+    window.__IMG_CACHE[uri] = img;
+    jobs.push(new Promise((resolve) => {
+      img.onload = () => resolve();
+      img.onerror = () => resolve();
+      img.src = uri;
+    }));
+  }
+
   window.initScene = function(payload) {
     window.SCENE_DATA = Object.assign(window.SCENE_DATA, payload || {});
     const sz = window.SCENE_DATA.safeZones || { top: 250, bottom: 450, right: 160 };
-    const content = document.getElementById('safe-content');
-    content.style.top = sz.top + 'px';
-    content.style.bottom = sz.bottom + 'px';
-    content.style.right = sz.right + 'px';
-
-    const cap = document.getElementById('caption-box');
-    cap.style.right = sz.right + 'px';
-    cap.style.bottom = (sz.bottom + 20) + 'px';
-
-    const pill = document.getElementById('niche-pill');
     const stylePreset = window.SCENE_DATA.style_preset || (window.SCENE_DATA.niche === 'football' ? 'football_3d' : 'space_3d');
+    const isNewVertical = ['anime_25d', 'johnny_harris', 'cartoon_sarcastic', 'sunnyv2_kinetic'].includes(stylePreset);
+
+    const content = document.getElementById('safe-content');
+    const cap = document.getElementById('caption-box');
+    const retWrap = document.getElementById('retention-wrap');
+    const pill = document.getElementById('niche-pill');
+
+    if (isNewVertical) {
+      // Truly centered layout for all 4 expanded Shorts channels (zero left bias!)
+      content.style.top = '188px';
+      content.style.left = '64px';
+      content.style.right = '64px';
+      content.style.bottom = '420px';
+      cap.style.left = '64px';
+      cap.style.right = '64px';
+      cap.style.bottom = '280px';
+      retWrap.style.top = '156px';
+      retWrap.style.left = '64px';
+      retWrap.style.right = '64px';
+      pill.style.padding = '7px 18px';
+      pill.style.fontSize = '18px';
+      pill.style.marginBottom = '16px';
+    } else {
+      content.style.top = sz.top + 'px';
+      content.style.left = '60px';
+      content.style.right = sz.right + 'px';
+      content.style.bottom = sz.bottom + 'px';
+      cap.style.left = '60px';
+      cap.style.right = sz.right + 'px';
+      cap.style.bottom = (sz.bottom + 20) + 'px';
+      retWrap.style.top = '222px';
+      retWrap.style.left = '60px';
+      retWrap.style.right = sz.right + 'px';
+      pill.style.padding = '10px 22px';
+      pill.style.fontSize = '22px';
+      pill.style.marginBottom = '24px';
+    }
+
+    // Preload all base64 URIs & map tiles so frame 0 has zero blank cuts
+    const preloadJobs = [];
+    (window.SCENE_DATA.scenes || []).forEach(sc => {
+      const p = sc.params || {};
+      ['image_data_uri', 'image_data_uri_2', 'photo_uri', 'photo_uri_2'].forEach(k => {
+        if (p[k]) preloadDataUri(p[k], preloadJobs);
+      });
+      if (p.sat_map && Array.isArray(p.sat_map.tiles)) {
+        p.sat_map.tiles.forEach(tl => {
+          if (tl.img_uri) preloadDataUri(tl.img_uri, preloadJobs);
+          if (tl.label_uri) preloadDataUri(tl.label_uri, preloadJobs);
+        });
+      }
+    });
+    window.__PRELOAD_PROMISE = Promise.all(preloadJobs);
+
     const isFootball = window.SCENE_DATA.niche === 'football';
     const isSpace = window.SCENE_DATA.niche === 'space';
     const pillLabels = {
@@ -807,74 +893,252 @@
     host.innerHTML = `<div style="margin-top:60px;width:100%;">${html}</div>`;
   }
 
-  // Vertical Style Pack: anime_25d (YAMI — Indigo/Violet/Cyan + 0.2s slash cut)
-  function renderAnimeKeyframe25D(localT, dur, params, host, svg) {
-    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
-    const scale = lerp(1.05, 1.19, k);
-    const panX = lerp(-18, 18, k);
-    const panY = lerp(-8, 12, k);
-    const cutOp = localT < 0.22 ? (1 - localT / 0.22) * 0.78 : 0;
-    let rainLines = '';
-    for (let i = 0; i < 64; i++) {
-      const rx = ((i * 67 + localT * 210) % 1180) - 50;
-      const ry = ((i * 113 + localT * 1450) % 2080) - 80;
-      rainLines += `<line x1="${rx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${(rx - 16).toFixed(1)}" y2="${(ry + 82).toFixed(1)}" stroke="rgba(56,189,248,${(0.2 + (i % 3) * 0.14).toFixed(2)})" stroke-width="${(1.8 + (i % 2)).toFixed(1)}"/>`;
+  // =========================================================================
+  // YAMI (dark_anime) — Full-bleed 9:16 Flux cinema + diagonal manga splits
+  // =========================================================================
+  function _buildAnimeRainSvg(localT, showBurst, burstColor) {
+    let out = '';
+    for (let i = 0; i < 68; i++) {
+      const rx = ((i * 67 + localT * 230) % 1180) - 50;
+      const ry = ((i * 113 + localT * 1550) % 2080) - 80;
+      out += `<line x1="${rx.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${(rx - 18).toFixed(1)}" y2="${(ry + 92).toFixed(1)}" stroke="rgba(56,189,248,${(0.16 + (i % 3) * 0.12).toFixed(2)})" stroke-width="${(1.5 + (i % 2)).toFixed(1)}"/>`;
     }
-    if (localT < 0.26) {
-      const sp = (1 - localT / 0.26) * 0.75;
-      for (let i = 0; i < 20; i++) {
-        const a = (i / 20) * Math.PI * 2;
-        rainLines += `<line x1="${(540 + Math.cos(a) * 180).toFixed(1)}" y1="${(840 + Math.sin(a) * 180).toFixed(1)}" x2="${(540 + Math.cos(a) * 900).toFixed(1)}" y2="${(840 + Math.sin(a) * 900).toFixed(1)}" stroke="rgba(168,85,247,${sp.toFixed(2)})" stroke-width="5"/>`;
+    // Floating violet/cyan embers
+    for (let j = 0; j < 18; j++) {
+      const ex = (j * 97 + Math.sin(localT * 1.4 + j) * 45) % 1080;
+      const ey = (1920 - ((j * 163 + localT * (110 + (j % 4) * 35)) % 2000));
+      const col = j % 2 === 0 ? '#A855F7' : '#38BDF8';
+      out += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${(2.5 + (j % 3) * 1.8).toFixed(1)}" fill="${col}" opacity="0.55"/>`;
+    }
+    if (showBurst && localT < 0.24) {
+      const sp = (1 - localT / 0.24) * 0.72;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        out += `<line x1="${(540 + Math.cos(a) * 160).toFixed(1)}" y1="${(920 + Math.sin(a) * 160).toFixed(1)}" x2="${(540 + Math.cos(a) * 1100).toFixed(1)}" y2="${(920 + Math.sin(a) * 1100).toFixed(1)}" stroke="${burstColor || 'rgba(168,85,247,0.85)'}" stroke-width="5" opacity="${sp.toFixed(2)}"/>`;
       }
     }
-    svg.innerHTML = rainLines;
+    return out;
+  }
+
+  function _cameraTransform(motion, k, localT) {
+    if (motion === 'zoom_out') return `scale(${lerp(1.22, 1.04, k).toFixed(3)}) translate(0px,0px)`;
+    if (motion === 'pan_left') return `scale(1.16) translate(${lerp(42, -42, k).toFixed(1)}px,0px)`;
+    if (motion === 'pan_right') return `scale(1.16) translate(${lerp(-42, 42, k).toFixed(1)}px,0px)`;
+    if (motion === 'shake') {
+      const decay = Math.max(0, 1 - localT * 1.4);
+      const sx = Math.sin(localT * 58) * 18 * decay;
+      const sy = Math.cos(localT * 49) * 14 * decay;
+      return `scale(${lerp(1.08, 1.24, k).toFixed(3)}) translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
+    }
+    return `scale(${lerp(1.04, 1.20, k).toFixed(3)}) translate(0px,${lerp(-14, 14, k).toFixed(1)}px)`;
+  }
+
+  function renderAnimeKeyframe25D(localT, dur, params, host, svg) {
+    const fb = document.getElementById('fullbleed-host');
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const motion = params.camera_motion || 'zoom_in';
+    const cutOp = localT < 0.20 ? (1 - localT / 0.20) * 0.72 : 0;
     const bgUri = params.image_data_uri || '';
-    const imgHtml = bgUri
-      ? `<img src="${bgUri}" style="position:absolute;inset:-40px;width:calc(100% + 80px);height:calc(100% + 80px);object-fit:cover;transform:scale(${scale.toFixed(3)}) translate(${panX.toFixed(1)}px,${panY.toFixed(1)}px);opacity:0.95;"/>`
-      : '';
+
+    svg.innerHTML = _buildAnimeRainSvg(localT, true, '#A855F7');
+    if (fb.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
+      fb.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      fb.innerHTML = `
+        <div style="position:absolute;inset:0;background:#05030B;overflow:hidden;">
+          ${bgUri ? `<img id="fb-img-main" src="${bgUri}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:contrast(1.12) saturate(1.14);will-change:transform;"/>` : ''}
+          <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(10,6,20,0.68) 0%, rgba(10,6,20,0.08) 28%, rgba(10,6,20,0.12) 64%, rgba(10,6,20,0.88) 100%);"></div>
+          <div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 48%, transparent 40%, rgba(5,3,11,0.62) 100%);"></div>
+          <div style="position:absolute;top:0;left:0;right:0;height:82px;background:#05030B;"></div>
+          <div style="position:absolute;bottom:0;left:0;right:0;height:82px;background:#05030B;"></div>
+          <div id="fb-cut-flash" style="position:absolute;inset:0;background:linear-gradient(118deg, transparent 36%, rgba(168,85,247,0.9) 49%, rgba(56,189,248,1) 51%, transparent 64%);opacity:0;"></div>
+        </div>`;
+    }
+    const imgMain = document.getElementById('fb-img-main');
+    if (imgMain) imgMain.style.transform = _cameraTransform(motion, k, localT);
+    const cutEl = document.getElementById('fb-cut-flash');
+    if (cutEl) cutEl.style.opacity = cutOp.toFixed(2);
+
+    const op = clamp(localT / 0.22, 0, 1);
+    const popY = lerp(24, 0, easeOutCubic(clamp(localT / 0.35, 0, 1)));
     host.innerHTML = `
-      <div style="position:relative;width:100%;height:100%;overflow:hidden;border:3px solid rgba(168,85,247,0.75);border-radius:22px;background:#0A0614;box-shadow:0 24px 60px rgba(0,0,0,0.75);">
-        ${imgHtml}
-        <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(10,6,20,0.18) 0%, rgba(10,6,20,0.42) 55%, rgba(10,6,20,0.92) 100%);"></div>
-        <div style="position:absolute;top:0;left:0;right:0;height:44px;background:#05030B;"></div>
-        <div style="position:absolute;bottom:0;left:0;right:0;height:44px;background:#05030B;"></div>
-        <div style="position:absolute;inset:0;background:linear-gradient(115deg, transparent 35%, rgba(168,85,247,0.9) 49%, rgba(56,189,248,1) 51%, transparent 65%);opacity:${cutOp.toFixed(2)};pointer-events:none;"></div>
-        <div style="position:absolute;left:34px;right:34px;top:64px;text-align:left;">
-          <div style="display:inline-block;background:rgba(10,6,20,0.88);border:2px solid #A855F7;padding:8px 18px;font-size:20px;font-weight:800;letter-spacing:3px;color:#38BDF8;">${params.kicker || 'YAMI'}</div>
-          <div style="font-size:56px;font-weight:900;line-height:1.05;color:#F1F5F9;margin-top:16px;text-shadow:0 4px 18px rgba(0,0,0,0.9);">${String(params.headline || '').toUpperCase()}</div>
-          ${params.subtext ? `<div style="font-size:26px;font-weight:700;color:#E2E8F0;margin-top:10px;text-shadow:0 3px 12px rgba(0,0,0,0.9);">${params.subtext}</div>` : ''}
+      <div style="width:100%;text-align:center;margin-top:8px;opacity:${op.toFixed(2)};transform:translateY(${popY.toFixed(1)}px);">
+        ${params.kicker ? `<div style="display:inline-block;background:rgba(10,6,20,0.84);border:2px solid #A855F7;padding:7px 20px;font-size:20px;font-weight:800;letter-spacing:3.5px;color:#38BDF8;border-radius:4px;">${params.kicker}</div>` : ''}
+        ${params.headline ? `<div style="margin-top:16px;font-size:60px;font-weight:900;line-height:1.05;color:#FFFFFF;text-transform:uppercase;text-shadow:0 5px 0 #05030B, 0 0 28px rgba(168,85,247,0.55);">${String(params.headline)}</div>` : ''}
+        ${params.subtext ? `<div style="margin-top:10px;font-size:26px;font-weight:700;color:#CBD5E1;text-shadow:0 3px 12px #000;">${params.subtext}</div>` : ''}
+      </div>`;
+  }
+
+  function renderAnimeMangaSplit(localT, dur, params, host, svg) {
+    const fb = document.getElementById('fullbleed-host');
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const slide = easeOutCubic(clamp(localT / 0.35, 0, 1));
+    const tx1 = lerp(-120, 0, slide);
+    const tx2 = lerp(120, 0, slide);
+    const img1 = params.image_data_uri || '';
+    const img2 = params.image_data_uri_2 || img1;
+    const zoom1 = lerp(1.06, 1.18, k);
+    const zoom2 = lerp(1.16, 1.05, k);
+
+    svg.innerHTML = _buildAnimeRainSvg(localT, true, '#38BDF8') + `
+      <line x1="-20" y1="1120" x2="1100" y2="800" stroke="#05030B" stroke-width="34"/>
+      <line x1="-20" y1="1120" x2="1100" y2="800" stroke="#A855F7" stroke-width="10"/>
+      <line x1="-20" y1="1120" x2="1100" y2="800" stroke="#38BDF8" stroke-width="4" opacity="0.9"/>`;
+
+    if (fb.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
+      fb.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      fb.innerHTML = `
+        <div style="position:absolute;inset:0;background:#05030B;">
+          <div id="fb-split-1" style="position:absolute;inset:0;clip-path:polygon(0 0, 100% 0, 100% 42%, 0 58%);overflow:hidden;will-change:transform;">
+            ${img1 ? `<img id="fb-split-img-1" src="${img1}" style="width:100%;height:100%;object-fit:cover;object-position:center 28%;filter:contrast(1.15) saturate(1.15);will-change:transform;"/>` : ''}
+            <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(10,6,20,0.65) 0%, rgba(10,6,20,0.08) 45%, rgba(10,6,20,0.35) 100%);"></div>
+          </div>
+          <div id="fb-split-2" style="position:absolute;inset:0;clip-path:polygon(0 58.5%, 100% 42.5%, 100% 100%, 0 100%);overflow:hidden;will-change:transform;">
+            ${img2 ? `<img id="fb-split-img-2" src="${img2}" style="width:100%;height:100%;object-fit:cover;object-position:center 40%;filter:contrast(1.16) saturate(1.18);will-change:transform;"/>` : ''}
+            <div style="position:absolute;inset:0;background:linear-gradient(180deg, rgba(10,6,20,0.22) 0%, rgba(10,6,20,0.88) 100%);"></div>
+          </div>
+          <div style="position:absolute;top:0;left:0;right:0;height:82px;background:#05030B;"></div>
+          <div style="position:absolute;bottom:0;left:0;right:0;height:82px;background:#05030B;"></div>
+        </div>`;
+    }
+    const sp1 = document.getElementById('fb-split-1'); if (sp1) sp1.style.transform = `translateX(${tx1.toFixed(1)}px)`;
+    const sp2 = document.getElementById('fb-split-2'); if (sp2) sp2.style.transform = `translateX(${tx2.toFixed(1)}px)`;
+    const si1 = document.getElementById('fb-split-img-1'); if (si1) si1.style.transform = `scale(${zoom1.toFixed(3)})`;
+    const si2 = document.getElementById('fb-split-img-2'); if (si2) si2.style.transform = `scale(${zoom2.toFixed(3)})`;
+
+    const badgeS = easeOutBack(clamp((localT - 0.12) / 0.35, 0, 1));
+    host.innerHTML = `
+      <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;text-align:center;">
+        ${params.kicker ? `<div style="background:rgba(10,6,20,0.9);border:2px solid #38BDF8;padding:7px 20px;font-size:20px;font-weight:800;letter-spacing:3px;color:#38BDF8;">${params.kicker}</div>` : ''}
+        <div style="margin-top:460px;transform:scale(${badgeS.toFixed(3)}) rotate(-4deg);background:#05030B;border:4px solid #A855F7;box-shadow:8px 8px 0 #38BDF8;padding:14px 32px;">
+          <div style="font-size:48px;font-weight:900;color:#FFFFFF;letter-spacing:1px;text-transform:uppercase;">${String(params.headline || 'SPLIT FRAME').toUpperCase()}</div>
         </div>
       </div>`;
   }
 
-  // Vertical Style Pack: johnny_harris (MAPIT — Real GeoJSON Olive/Sand/Orange + 0.2s snap pan)
-  function renderGeoMapHighlight(localT, dur, params, host, svg) {
+  function renderAnimeImpactQuote(localT, dur, params, host, svg) {
+    const fb = document.getElementById('fullbleed-host');
     const k = clamp(localT / Math.max(0.5, dur), 0, 1);
-    const hlW = Math.round(clamp((k - 0.16) / 0.42, 0, 1) * 100);
-    const dash = Math.round((1 - clamp(k / 0.68, 0, 1)) * 680);
-    const snapY = localT < 0.22 ? lerp(42, 0, easeOutCubic(localT / 0.22)) : 0;
+    const slam = easeOutBack(clamp(localT / 0.38, 0, 1));
+    const bgUri = params.image_data_uri || '';
 
-    // Render REAL Natural Earth country borders onto #geo-canvas when available
-    const geoC = document.getElementById('geo-canvas');
-    const countries = window.SCENE_DATA.geo_countries || [];
-    if (geoC && countries.length) {
-      const ctx = geoC.getContext('2d');
-      ctx.clearRect(0, 0, 1080, 1920);
-      ctx.fillStyle = '#0F2421';
+    svg.innerHTML = _buildAnimeRainSvg(localT, false, '#A855F7');
+    if (fb.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
+      fb.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      fb.innerHTML = `
+        <div style="position:absolute;inset:0;background:#05030B;overflow:hidden;">
+          ${bgUri ? `<img id="fb-img-quote" src="${bgUri}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(0.42) contrast(1.25) saturate(0.75);will-change:transform;"/>` : ''}
+          <div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 48%, rgba(168,85,247,0.22) 0%, rgba(5,3,11,0.88) 72%);"></div>
+        </div>`;
+    }
+    const iq = document.getElementById('fb-img-quote');
+    if (iq) iq.style.transform = `scale(${lerp(1.12, 1.02, k).toFixed(3)})`;
+
+    host.innerHTML = `
+      <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:0 24px;transform:scale(${lerp(1.32, 1.0, clamp(slam, 0, 1.08)).toFixed(3)});">
+        ${params.kicker ? `<div style="font-size:22px;font-weight:800;letter-spacing:5px;color:#38BDF8;margin-bottom:18px;">${params.kicker}</div>` : ''}
+        <div style="font-size:112px;font-weight:900;line-height:0.98;color:#FFFFFF;text-transform:uppercase;text-shadow:-5px 0 0 rgba(56,189,248,0.85), 5px 0 0 rgba(168,85,247,0.85), 0 12px 40px #000;">${String(params.big_stat || params.headline || 'ZERO MERCY')}</div>
+        <div style="width:${Math.round(lerp(0, 320, easeOutCubic(clamp(localT / 0.45, 0, 1))))}px;height:6px;background:linear-gradient(90deg,#38BDF8,#A855F7);margin:26px auto;border-radius:99px;"></div>
+        <div style="font-size:44px;font-weight:900;color:#F8FAFC;text-transform:uppercase;text-shadow:0 4px 18px #000;">${String(params.headline || '')}</div>
+        ${params.subtext ? `<div style="margin-top:16px;font-size:28px;font-weight:700;color:#CBD5E1;letter-spacing:1.5px;">${params.subtext}</div>` : ''}
+      </div>`;
+  }
+
+  // =========================================================================
+  // MAPIT (johnny_harris) — Real Esri Satellite + Carto Labels + Wikimedia Polaroids
+  // =========================================================================
+  function _lonLatToTileFloat(lon, lat, z) {
+    const n = Math.pow(2, z);
+    const xf = (lon + 180.0) / 360.0 * n;
+    const lc = Math.max(-85.0511, Math.min(85.0511, lat));
+    const lr = lc * Math.PI / 180.0;
+    const yf = (1.0 - Math.log(Math.tan(lr) + 1.0 / Math.cos(lr)) / Math.PI) / 2.0 * n;
+    return [xf, yf];
+  }
+
+  function _lonLatToScreen(lon, lat, satMap, zoomFactor, cx, cy) {
+    const [xf, yf] = _lonLatToTileFloat(lon, lat, satMap.zoom);
+    const tilePx = 256.0 * zoomFactor;
+    return [
+      cx + (xf - satMap.center_xf) * tilePx,
+      cy + (yf - satMap.center_yf) * tilePx,
+    ];
+  }
+
+  function _drawMapBackdrop(ctx, params, zoomFactor, dimAlpha, centerY) {
+    const satMap = params.sat_map;
+    const cx = 540;
+    const cy = centerY || 980;
+    ctx.clearRect(0, 0, 1080, 1920);
+    ctx.fillStyle = '#0F2421';
+    ctx.fillRect(0, 0, 1080, 1920);
+
+    if (satMap && Array.isArray(satMap.tiles) && satMap.tiles.length > 0) {
+      const tilePx = 256.0 * zoomFactor;
+      satMap.tiles.forEach(tl => {
+        const dx = cx + (tl.tx - satMap.center_xf) * tilePx;
+        const dy = cy + (tl.ty - satMap.center_yf) * tilePx;
+        const img = window.__IMG_CACHE[tl.img_uri];
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.drawImage(img, dx, dy, tilePx + 1, tilePx + 1);
+        }
+      });
+      // Subtle Johnny Harris dark olive grade + Carto labels crisp on top
+      ctx.fillStyle = `rgba(12, 28, 25, ${dimAlpha != null ? dimAlpha : 0.24})`;
       ctx.fillRect(0, 0, 1080, 1920);
+      satMap.tiles.forEach(tl => {
+        if (!tl.label_uri) return;
+        const dx = cx + (tl.tx - satMap.center_xf) * tilePx;
+        const dy = cy + (tl.ty - satMap.center_yf) * tilePx;
+        const lbl = window.__IMG_CACHE[tl.label_uri];
+        if (lbl && lbl.complete && lbl.naturalWidth > 0) {
+          ctx.drawImage(lbl, dx, dy, tilePx + 1, tilePx + 1);
+        }
+      });
+      // Clean watermark-free custom SVG/Canvas geographic labels from GPS coords
+      if (Array.isArray(params.map_labels) && params.map_labels.length) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        params.map_labels.forEach(lb => {
+          const [lx, ly] = _lonLatToScreen(lb.lon, lb.lat, satMap, zoomFactor, cx, cy);
+          const sz = lb.size || 24;
+          ctx.font = `900 ${sz}px system-ui, -apple-system, sans-serif`;
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = 'rgba(10, 20, 18, 0.88)';
+          ctx.strokeText(String(lb.text || '').toUpperCase(), lx, ly);
+          ctx.fillStyle = lb.color || 'rgba(233, 223, 200, 0.92)';
+          ctx.fillText(String(lb.text || '').toUpperCase(), lx, ly);
+        });
+        ctx.restore();
+      }
+      // Subtle tactical grid overlay
+      ctx.strokeStyle = 'rgba(233,223,200,0.08)';
+      ctx.lineWidth = 1.5;
+      for (let gx = 0; gx < 1080; gx += 180) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, 1920); ctx.stroke();
+      }
+      for (let gy = 0; gy < 1920; gy += 180) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(1080, gy); ctx.stroke();
+      }
+      return true;
+    }
+
+    // Offline fallback: Natural Earth vector map
+    const countries = window.SCENE_DATA.geo_countries || [];
+    if (countries.length) {
       const focusLon = Number(params.focus_lon != null ? params.focus_lon : 33.7);
       const focusLat = Number(params.focus_lat != null ? params.focus_lat : 21.9);
-      const zoom = lerp(2.6, 3.8, easeOutCubic(k));
+      const zoom = 2.8 * (zoomFactor / 1.8);
       const hiSet = new Set(Array.isArray(params.highlight_iso) ? params.highlight_iso : ['EGY', 'SDN']);
       const ll = (lon, lat) => [((lon - focusLon) / 180) * 1920, ((focusLat - lat) / 90) * 1080];
       ctx.save();
-      ctx.translate(490, 1040);
+      ctx.translate(cx, cy);
       ctx.scale(zoom, zoom);
       countries.forEach(ct => {
         const isHi = hiSet.has(ct.id);
-        ctx.fillStyle = isHi ? 'rgba(249,115,22,0.42)' : '#1D3A35';
+        ctx.fillStyle = isHi ? 'rgba(249,115,22,0.38)' : '#1D3A35';
         ctx.strokeStyle = isHi ? '#F97316' : 'rgba(233,223,200,0.45)';
-        ctx.lineWidth = (isHi ? 3.2 : 1.3) / zoom;
+        ctx.lineWidth = (isHi ? 3.0 : 1.3) / zoom;
         ct.rings.forEach(ring => {
           ctx.beginPath();
           ring.forEach(([lon, lat], i) => {
@@ -886,109 +1150,651 @@
           ctx.stroke();
         });
       });
-      // Pulsing target pin right at focusLon/focusLat
-      const [px, py] = ll(focusLon, focusLat);
-      ctx.fillStyle = 'rgba(249,115,22,0.32)';
-      ctx.beginPath(); ctx.arc(px, py, (20 + Math.sin(localT * 6) * 8) / zoom, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#F97316';
-      ctx.strokeStyle = '#E9DFC8';
-      ctx.lineWidth = 3 / zoom;
-      ctx.beginPath(); ctx.arc(px, py, 9 / zoom, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
+    return false;
+  }
 
-    svg.innerHTML = `
-      <path d="M170,1120 Q460,820 500,1040" fill="none" stroke="rgba(233,223,200,0.5)" stroke-width="5" stroke-dasharray="12 10"/>
-      <path d="M170,1120 Q460,820 500,1040" fill="none" stroke="#F97316" stroke-width="9" stroke-linecap="round" stroke-dasharray="680" stroke-dashoffset="${dash}"/>
-      <circle cx="170" cy="1120" r="12" fill="#E9DFC8" stroke="#0F2421" stroke-width="4"/>
-    `;
+  function _drawVectorLineSvg(pts, color, width, progress, dash) {
+    if (!pts || pts.length < 2) return '';
+    let total = 0;
+    const dParts = [];
+    for (let i = 0; i < pts.length; i++) {
+      dParts.push(`${i === 0 ? 'M' : 'L'}${pts[i][0].toFixed(1)},${pts[i][1].toFixed(1)}`);
+      if (i > 0) total += Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]);
+    }
+    const d = dParts.join(' ');
+    const dashAttr = dash ? `stroke-dasharray="${dash}"` : `stroke-dasharray="${total.toFixed(1)}" stroke-dashoffset="${((1 - progress) * total).toFixed(1)}"`;
+    return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${dashAttr}/>`;
+  }
+
+  function renderMapSatelliteFly(localT, dur, params, host, svg) {
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const zStart = Number(params.zoom_start != null ? params.zoom_start : 1.75);
+    const zEnd = Number(params.zoom_end != null ? params.zoom_end : 2.35);
+    const zoomF = lerp(zStart, zEnd, easeOutCubic(k));
+    const cy = 1010;
+    const geoC = document.getElementById('geo-canvas');
+    const hasSat = geoC ? _drawMapBackdrop(geoC.getContext('2d'), params, zoomF, 0.20, cy) : false;
+
+    const focusLon = Number(params.focus_lon != null ? params.focus_lon : 33.74);
+    const focusLat = Number(params.focus_lat != null ? params.focus_lat : 21.87);
+    let svgOut = '';
+
+    if (hasSat && params.sat_map) {
+      const [px, py] = _lonLatToScreen(focusLon, focusLat, params.sat_map, zoomF, 540, cy);
+      // Optional animated borders (e.g. 1899 straight ruler line vs 1902 crooked redraw)
+      if (Array.isArray(params.border_1) && params.border_1.length >= 2) {
+        const pts1 = params.border_1.map(([lo, la]) => _lonLatToScreen(lo, la, params.sat_map, zoomF, 540, cy));
+        svgOut += _drawVectorLineSvg(pts1, '#0F2421', 14, clamp(k / 0.45, 0, 1), null);
+        svgOut += _drawVectorLineSvg(pts1, '#E9DFC8', 7, clamp(k / 0.45, 0, 1), null);
+      }
+      if (Array.isArray(params.border_2) && params.border_2.length >= 2) {
+        const p2 = clamp((k - 0.30) / 0.50, 0, 1);
+        const pts2 = params.border_2.map(([lo, la]) => _lonLatToScreen(lo, la, params.sat_map, zoomF, 540, cy));
+        if (p2 > 0.01) {
+          svgOut += _drawVectorLineSvg(pts2, '#0F2421', 16, p2, null);
+          svgOut += _drawVectorLineSvg(pts2, '#F97316', 9, p2, null);
+        }
+      }
+      // Animated target radar pin
+      const ringR = 26 + ((localT * 42) % 68);
+      const ringOp = Math.max(0, 1 - (ringR - 26) / 68);
+      svgOut += `
+        <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${ringR.toFixed(1)}" fill="none" stroke="#F97316" stroke-width="4" opacity="${ringOp.toFixed(2)}"/>
+        <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="16" fill="#F97316" stroke="#E9DFC8" stroke-width="5"/>
+        <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="#0F2421"/>
+        <line x1="${(px - 38).toFixed(1)}" y1="${py.toFixed(1)}" x2="${(px - 22).toFixed(1)}" y2="${py.toFixed(1)}" stroke="#E9DFC8" stroke-width="3"/>
+        <line x1="${(px + 22).toFixed(1)}" y1="${py.toFixed(1)}" x2="${(px + 38).toFixed(1)}" y2="${py.toFixed(1)}" stroke="#E9DFC8" stroke-width="3"/>
+        <line x1="${px.toFixed(1)}" y1="${(py - 38).toFixed(1)}" x2="${px.toFixed(1)}" y2="${(py - 22).toFixed(1)}" stroke="#E9DFC8" stroke-width="3"/>
+        <line x1="${px.toFixed(1)}" y1="${(py + 22).toFixed(1)}" x2="${px.toFixed(1)}" y2="${(py + 38).toFixed(1)}" stroke="#E9DFC8" stroke-width="3"/>`;
+    }
+
+    svg.innerHTML = svgOut;
+    const coordLabel = `${Math.abs(focusLat).toFixed(2)}°${focusLat >= 0 ? 'N' : 'S'}  ${Math.abs(focusLon).toFixed(2)}°${focusLon >= 0 ? 'E' : 'W'}`;
+    const snapY = localT < 0.25 ? lerp(-34, 0, easeOutCubic(localT / 0.25)) : 0;
+    const hlW = Math.round(clamp((k - 0.14) / 0.45, 0, 1) * 100);
+    const legendHtml = (params.border_1 && params.border_2) ? `
+      <div style="display:flex;justify-content:center;gap:28px;margin-top:16px;font-size:20px;font-weight:900;letter-spacing:1.5px;">
+        <span style="display:inline-flex;align-items:center;gap:8px;background:rgba(15,36,33,0.92);color:#E9DFC8;padding:6px 14px;border:2px solid #E9DFC8;">
+          <span style="display:inline-block;width:24px;height:5px;background:#E9DFC8;"></span>${params.legend_1 || '1899 LINE'}
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:8px;background:rgba(15,36,33,0.92);color:#F97316;padding:6px 14px;border:2px solid #F97316;">
+          <span style="display:inline-block;width:24px;height:5px;background:#F97316;"></span>${params.legend_2 || '1902 LINE'}
+        </span>
+      </div>` : '';
+
     host.innerHTML = `
-      <div style="margin-top:22px;text-align:left;background:#E9DFC8;border:5px solid #0F2421;padding:30px 34px;box-shadow:12px 12px 0 #F97316;color:#0F2421;transform:translateY(${snapY.toFixed(1)}px);">
-        <div style="display:flex;justify-content:space-between;border-bottom:3px solid #0F2421;padding-bottom:10px;font-size:18px;font-weight:800;letter-spacing:2px;">
-          <span style="color:#F97316;">${params.kicker || 'MAPIT'}</span>
-          <span>${params.year || 'REAL BORDERS'}</span>
+      <div style="width:100%;max-width:860px;margin:10px auto 0 auto;text-align:center;transform:translateY(${snapY.toFixed(1)}px);">
+        <div style="display:inline-flex;align-items:center;gap:14px;background:rgba(15,36,33,0.94);border:3px solid #F97316;padding:8px 20px;font-size:19px;font-weight:800;letter-spacing:2.5px;color:#E9DFC8;">
+          <span style="color:#F97316;">●</span> ${params.kicker || 'MAPIT'} <span style="opacity:0.45;">|</span> ${params.year || coordLabel}
         </div>
-        <div style="font-size:48px;font-weight:900;line-height:1.06;margin-top:14px;">${String(params.headline || '').toUpperCase()}</div>
-        <div style="margin-top:16px;font-family:Georgia,serif;font-size:29px;line-height:1.42;">
-          <span style="background:linear-gradient(90deg,rgba(249,115,22,0.4),rgba(249,115,22,0.4)) no-repeat 0 0/${hlW}% 100%;padding:2px 6px;">${params.subtext || 'Every border has a story.'}</span>
+        <div style="margin-top:14px;background:#E9DFC8;border:5px solid #0F2421;padding:22px 30px;box-shadow:10px 10px 0 #F97316;color:#0F2421;">
+          <div style="font-size:50px;font-weight:900;line-height:1.05;letter-spacing:-0.5px;">${String(params.headline || '').toUpperCase()}</div>
+          ${params.subtext ? `<div style="margin-top:10px;font-family:Georgia,serif;font-size:28px;font-weight:700;"><span style="background:linear-gradient(90deg,rgba(249,115,22,0.42),rgba(249,115,22,0.42)) no-repeat 0 0/${hlW}% 100%;padding:2px 8px;">${params.subtext}</span></div>` : ''}
         </div>
+        ${legendHtml}
+        <div style="margin-top:860px;display:inline-block;background:rgba(15,36,33,0.9);border:2px solid rgba(233,223,200,0.45);padding:6px 16px;font-size:18px;font-weight:800;letter-spacing:2px;color:#E9DFC8;">GPS ${coordLabel}</div>
       </div>`;
   }
 
-  // Vertical Style Pack: cartoon_sarcastic (SNARK. — Hazard Yellow/Cream/Coral + expressive deadpan + 0.18s pop cut)
-  function renderCartoonPanel(localT, dur, params, host, svg) {
+  function renderMapPhotoPopup(localT, dur, params, host, svg) {
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const zoomF = lerp(1.9, 2.25, easeOutCubic(k));
+    const cy = 1180;
+    const geoC = document.getElementById('geo-canvas');
+    const hasSat = geoC ? _drawMapBackdrop(geoC.getContext('2d'), params, zoomF, 0.34, cy) : false;
+
+    const focusLon = Number(params.focus_lon != null ? params.focus_lon : 33.74);
+    const focusLat = Number(params.focus_lat != null ? params.focus_lat : 21.87);
+    let pinX = 540, pinY = 1230;
+    if (hasSat && params.sat_map) {
+      [pinX, pinY] = _lonLatToScreen(focusLon, focusLat, params.sat_map, zoomF, 540, cy);
+      pinX = clamp(pinX, 160, 920);
+      pinY = clamp(pinY, 1080, 1420);
+    }
+
+    const lineP = clamp((localT - 0.15) / 0.35, 0, 1);
+    const ringR = 22 + ((localT * 40) % 52);
+    const ringOp = Math.max(0, 1 - (ringR - 22) / 52);
+    svg.innerHTML = `
+      <line x1="540" y1="990" x2="${lerp(540, pinX, lineP).toFixed(1)}" y2="${lerp(990, pinY, lineP).toFixed(1)}" stroke="#F97316" stroke-width="6" stroke-dasharray="14 10"/>
+      <circle cx="${pinX.toFixed(1)}" cy="${pinY.toFixed(1)}" r="${ringR.toFixed(1)}" fill="none" stroke="#F97316" stroke-width="4" opacity="${ringOp.toFixed(2)}"/>
+      <circle cx="${pinX.toFixed(1)}" cy="${pinY.toFixed(1)}" r="15" fill="#F97316" stroke="#E9DFC8" stroke-width="5"/>`;
+
+    const swing = easeOutBack(clamp(localT / 0.42, 0, 1));
+    const rot = lerp(-6, 1.5, clamp(k * 1.4, 0, 1));
+    const imgZoom = lerp(1.02, 1.12, k);
+    const pUri = params.photo_uri || '';
+
+    if (host.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
+      host.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      host.innerHTML = `
+        <div style="width:100%;max-width:860px;margin:8px auto 0 auto;text-align:center;">
+          <div style="display:inline-block;background:rgba(15,36,33,0.95);border:3px solid #F97316;padding:7px 20px;font-size:19px;font-weight:800;letter-spacing:2.5px;color:#E9DFC8;">${params.kicker || 'MAPIT // FIELD PHOTO'}</div>
+          <div style="margin-top:14px;font-size:46px;font-weight:900;color:#E9DFC8;text-shadow:0 4px 16px rgba(0,0,0,0.95);">${String(params.headline || '').toUpperCase()}</div>
+          <div id="mp-polaroid" style="position:relative;margin:58px auto 0 auto;width:720px;background:#F5F0E4;border:5px solid #0F2421;padding:22px 22px 30px 22px;box-shadow:0 26px 64px rgba(0,0,0,0.68), 12px 12px 0 #F97316;will-change:transform;">
+            <div style="position:absolute;top:-22px;left:50%;transform:translateX(-50%);width:42px;height:42px;border-radius:50%;background:#F97316;border:5px solid #0F2421;box-shadow:0 6px 12px rgba(0,0,0,0.45);"></div>
+            <div style="width:100%;height:460px;background:#1D3A35;border:3px solid #0F2421;overflow:hidden;">
+              ${pUri ? `<img id="mp-img" src="${pUri}" style="width:100%;height:100%;object-fit:cover;will-change:transform;"/>` : `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#E9DFC8;font-size:32px;font-weight:900;">${params.photo_label || 'SATELLITE SITE'}</div>`}
+            </div>
+            <div style="margin-top:18px;font-family:Georgia,serif;font-size:32px;font-weight:700;color:#0F2421;">${params.photo_label || params.subtext || ''}</div>
+          </div>
+        </div>`;
+    }
+    const pol = document.getElementById('mp-polaroid');
+    if (pol) pol.style.transform = `scale(${lerp(0.76, 1.0, clamp(swing, 0, 1.08)).toFixed(3)}) rotate(${rot.toFixed(2)}deg)`;
+    const mi = document.getElementById('mp-img');
+    if (mi) mi.style.transform = `scale(${imgZoom.toFixed(3)})`;
+  }
+
+  function renderMapVsSplit(localT, dur, params, host, svg) {
     svg.innerHTML = '';
     const k = clamp(localT / Math.max(0.5, dur), 0, 1);
-    const shrug = Math.sin(localT * 5.0) * 9;
-    const browTilt = k > 0.25 ? -10 : 0;
-    const sideEye = k > 0.35 ? 10 : 0;
-    const popS = localT < 0.18 ? lerp(0.86, 1.0, easeOutBack(localT / 0.18)) : lerp(1.0, 1.03, k);
-    host.innerHTML = `
-      <div style="margin-top:20px;padding:30px;background:#FFFDF5;border:8px solid #111111;border-radius:26px;box-shadow:14px 14px 0 #111111;color:#111111;transform:scale(${popS.toFixed(3)});">
-        <div style="position:relative;background:#FACC15;border:6px solid #111111;border-radius:22px;padding:24px 26px;font-size:38px;font-weight:900;line-height:1.14;text-align:center;text-transform:uppercase;">
-          ${params.headline || 'OH GREAT. ANOTHER GENIUS IDEA.'}
-          <div style="position:absolute;bottom:-22px;left:46%;width:32px;height:32px;background:#FACC15;border-right:6px solid #111111;border-bottom:6px solid #111111;transform:rotate(45deg);"></div>
+    const geoC = document.getElementById('geo-canvas');
+    if (geoC) _drawMapBackdrop(geoC.getContext('2d'), params, 1.85, 0.56, 980);
+
+    const p = easeOutCubic(clamp(localT / 0.42, 0, 1));
+    const lx = lerp(-120, 0, p);
+    const rx = lerp(120, 0, p);
+    const vsS = easeOutBack(clamp((localT - 0.16) / 0.35, 0, 1));
+    const p1 = params.photo_uri || '';
+    const p2 = params.photo_uri_2 || '';
+
+    if (host.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
+      host.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      host.innerHTML = `
+        <div style="width:100%;max-width:920px;margin:20px auto 0 auto;text-align:center;">
+          <div style="display:inline-block;background:rgba(15,36,33,0.95);border:3px solid #F97316;padding:7px 20px;font-size:19px;font-weight:800;letter-spacing:2.5px;color:#E9DFC8;">${params.kicker || 'MAPIT // THE TRADE-OFF'}</div>
+          <div style="margin-top:16px;font-size:48px;font-weight:900;color:#E9DFC8;text-shadow:0 4px 16px rgba(0,0,0,0.95);">${String(params.headline || 'COMPARE THE LAND').toUpperCase()}</div>
+          <div style="position:relative;margin-top:42px;display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:stretch;">
+            <div id="mv-left" style="background:#E9DFC8;border:5px solid #0F2421;padding:14px 14px 22px 14px;box-shadow:8px 8px 0 #0F2421;color:#0F2421;will-change:transform;">
+              <div style="height:410px;background:#1D3A35;border:3px solid #0F2421;overflow:hidden;">
+                ${p1 ? `<img id="mv-img1" src="${p1}" style="width:100%;height:100%;object-fit:cover;will-change:transform;"/>` : ''}
+              </div>
+              <div style="margin-top:16px;font-size:32px;font-weight:900;">${String(params.left_label || 'SIDE A').toUpperCase()}</div>
+              <div style="margin-top:6px;font-size:24px;font-weight:800;color:#9A3412;">${params.left_value || ''}</div>
+            </div>
+            <div id="mv-right" style="background:#E9DFC8;border:5px solid #0F2421;padding:14px 14px 22px 14px;box-shadow:8px 8px 0 #F97316;color:#0F2421;will-change:transform;">
+              <div style="height:410px;background:#1D3A35;border:3px solid #0F2421;overflow:hidden;">
+                ${p2 ? `<img id="mv-img2" src="${p2}" style="width:100%;height:100%;object-fit:cover;will-change:transform;"/>` : ''}
+              </div>
+              <div style="margin-top:16px;font-size:32px;font-weight:900;">${String(params.right_label || 'SIDE B').toUpperCase()}</div>
+              <div style="margin-top:6px;font-size:24px;font-weight:800;color:#0F766E;">${params.right_value || ''}</div>
+            </div>
+            <div id="mv-vs" style="position:absolute;left:50%;top:42%;width:88px;height:88px;border-radius:50%;background:#F97316;border:6px solid #0F2421;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:900;color:#0F2421;box-shadow:0 8px 24px rgba(0,0,0,0.5);">VS</div>
+          </div>
+          ${params.comparison ? `<div style="margin-top:34px;display:inline-block;background:#0F2421;border:4px solid #F97316;color:#E9DFC8;padding:14px 28px;font-size:28px;font-weight:800;">${params.comparison}</div>` : ''}
+        </div>`;
+    }
+    const ml = document.getElementById('mv-left'); if (ml) ml.style.transform = `translateX(${lx.toFixed(1)}px)`;
+    const mr = document.getElementById('mv-right'); if (mr) mr.style.transform = `translateX(${rx.toFixed(1)}px)`;
+    const mv = document.getElementById('mv-vs'); if (mv) mv.style.transform = `translate(-50%,-50%) scale(${vsS.toFixed(3)})`;
+    const i1 = document.getElementById('mv-img1'); if (i1) i1.style.transform = `scale(${lerp(1.03, 1.12, k).toFixed(3)})`;
+    const i2 = document.getElementById('mv-img2'); if (i2) i2.style.transform = `scale(${lerp(1.03, 1.12, k).toFixed(3)})`;
+  }
+
+  function renderGeoMapHighlight(localT, dur, params, host, svg) {
+    renderMapSatelliteFly(localT, dur, params, host, svg);
+  }
+
+  // =========================================================================
+  // SNARK. (sarcastic_cartoon) — Full-screen 1080x1920 2D animated vector scenes
+  // =========================================================================
+  function _snarkTopBanner(headline, localT) {
+    const pop = easeOutBack(clamp(localT / 0.28, 0, 1));
+    return `
+      <div style="width:100%;max-width:900px;margin:10px auto 0 auto;text-align:center;transform:scale(${lerp(0.84, 1.0, clamp(pop, 0, 1.08)).toFixed(3)});">
+        <div style="position:relative;display:inline-block;background:#FFFDF5;border:7px solid #111111;border-radius:24px;padding:20px 30px;box-shadow:10px 10px 0 #111111;font-size:44px;font-weight:900;line-height:1.12;color:#111111;text-transform:uppercase;">
+          ${headline || ''}
         </div>
-        <svg viewBox="0 0 600 410" style="width:100%;height:400px;margin-top:34px;">
-          <circle cx="300" cy="235" r="158" fill="#FACC15" opacity="0.24"/>
-          <g transform="translate(300, ${(250 + shrug * 0.4).toFixed(1)})">
-            <rect x="-118" y="${(52 + shrug).toFixed(1)}" width="52" height="106" rx="22" fill="#1E293B" stroke="#111111" stroke-width="9" transform="rotate(-14 -92 100)"/>
-            <rect x="66" y="${(52 - shrug).toFixed(1)}" width="52" height="106" rx="22" fill="#1E293B" stroke="#111111" stroke-width="9" transform="rotate(14 92 100)"/>
-            <rect x="-86" y="45" width="172" height="145" rx="46" fill="#1E293B" stroke="#111111" stroke-width="10"/>
-            <circle cx="0" cy="-35" r="88" fill="#FDE68A" stroke="#111111" stroke-width="10"/>
-            <line x1="-44" y1="-58" x2="-12" y2="-54" stroke="#111111" stroke-width="9" stroke-linecap="round"/>
-            <line x1="12" y1="${(-62 + browTilt * 0.6).toFixed(1)}" x2="46" y2="-56" stroke="#111111" stroke-width="9" stroke-linecap="round"/>
-            <circle cx="${(-28 + sideEye).toFixed(1)}" cy="-38" r="9" fill="#111111"/>
-            <circle cx="${(26 + sideEye).toFixed(1)}" cy="-38" r="9" fill="#111111"/>
-            <line x1="-26" y1="-2" x2="28" y2="-8" stroke="#F43F5E" stroke-width="9" stroke-linecap="round"/>
-          </g>
-        </svg>
-        ${params.subtext ? `<div style="margin-top:6px;font-size:25px;font-weight:900;color:#111111;letter-spacing:1px;text-transform:uppercase;">${params.subtext}</div>` : ''}
       </div>`;
   }
 
-  // Vertical Style Pack: sunnyv2_kinetic (CLIPD — Pitch/White/Alert Red + dead-center ring + crash graph)
+  function renderCartoonTvAd(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const fb = document.getElementById('fullbleed-host');
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const jetX = lerp(-240, 740, (localT * 0.42) % 1.0);
+    const jetY = 230 + Math.sin(localT * 5.0) * 14;
+    const antW = Math.sin(localT * 6.5) * 7;
+    const starRot = localT * 45;
+    const pulse = 1 + 0.08 * Math.sin(localT * 9.0);
+
+    fb.innerHTML = `
+      <svg viewBox="0 0 1080 1920" width="1080" height="1920">
+        <rect width="1080" height="1920" fill="#FACC15"/>
+        <!-- Comic sunburst rays -->
+        <g transform="translate(540,940)" opacity="0.16">
+          ${Array.from({length: 12}).map((_, i) => `<polygon points="0,0 ${Math.cos(i*0.523)*1200},${Math.sin(i*0.523)*1200} ${Math.cos(i*0.523+0.24)*1200},${Math.sin(i*0.523+0.24)*1200}" fill="#111111"/>`).join('')}
+        </g>
+        <!-- Retro TV body -->
+        <g transform="translate(540,960)">
+          <!-- Bunny ear antennas -->
+          <line x1="-60" y1="-295" x2="${(-180 + antW).toFixed(1)}" y2="-455" stroke="#111111" stroke-width="16" stroke-linecap="round"/>
+          <line x1="60" y1="-295" x2="${(180 - antW).toFixed(1)}" y2="-455" stroke="#111111" stroke-width="16" stroke-linecap="round"/>
+          <circle cx="${(-180 + antW).toFixed(1)}" cy="-455" r="22" fill="#F43F5E" stroke="#111111" stroke-width="10"/>
+          <circle cx="${(180 - antW).toFixed(1)}" cy="-455" r="22" fill="#38BDF8" stroke="#111111" stroke-width="10"/>
+          <!-- Cabinet shadow + legs -->
+          <line x1="-260" y1="270" x2="-310" y2="395" stroke="#111111" stroke-width="26" stroke-linecap="round"/>
+          <line x1="260" y1="270" x2="310" y2="395" stroke="#111111" stroke-width="26" stroke-linecap="round"/>
+          <rect x="-420" y="-280" width="840" height="580" rx="52" fill="#111111" transform="translate(18,18)"/>
+          <rect x="-420" y="-280" width="840" height="580" rx="52" fill="#334155" stroke="#111111" stroke-width="14"/>
+          <!-- Knobs -->
+          <circle cx="325" cy="-120" r="36" fill="#FFFDF5" stroke="#111111" stroke-width="10"/>
+          <circle cx="325" cy="-15" r="36" fill="#FFFDF5" stroke="#111111" stroke-width="10"/>
+          <line x1="325" y1="-120" x2="${(325 + Math.cos(localT*3)*22).toFixed(1)}" y2="${(-120 + Math.sin(localT*3)*22).toFixed(1)}" stroke="#111111" stroke-width="8" stroke-linecap="round"/>
+          <!-- Speaker grille -->
+          <rect x="285" y="65" width="80" height="14" rx="7" fill="#111111"/>
+          <rect x="285" y="95" width="80" height="14" rx="7" fill="#111111"/>
+          <rect x="285" y="125" width="80" height="14" rx="7" fill="#111111"/>
+          <rect x="285" y="155" width="80" height="14" rx="7" fill="#111111"/>
+          <!-- Clipped TV Screen -->
+          <defs><clipPath id="tvScreenClip"><rect x="-365" y="-225" width="615" height="470" rx="34"/></clipPath></defs>
+          <g clip-path="url(#tvScreenClip)">
+            <rect x="-365" y="-225" width="615" height="470" fill="#38BDF8"/>
+            <rect x="-365" y="105" width="615" height="160" fill="#22C55E"/>
+            <circle cx="-240" cy="-125" r="56" fill="#FDE047" stroke="#111111" stroke-width="8"/>
+            <!-- Flying Harrier Fighter Jet -->
+            <g transform="translate(${(-320 + jetX).toFixed(1)}, ${(-280 + jetY).toFixed(1)})">
+              <!-- Contrail puffs -->
+              <circle cx="-125" cy="14" r="24" fill="#FFFDF5" opacity="0.9"/>
+              <circle cx="-165" cy="10" r="18" fill="#FFFDF5" opacity="0.7"/>
+              <circle cx="-198" cy="16" r="12" fill="#FFFDF5" opacity="0.5"/>
+              <!-- Jet fuselage -->
+              <polygon points="-90,0 70,-8 125,12 65,28 -90,26" fill="#64748B" stroke="#111111" stroke-width="8"/>
+              <polygon points="-85,-2 -50,-48 -15,-2" fill="#475569" stroke="#111111" stroke-width="8"/>
+              <polygon points="-25,10 15,10 -35,54 -65,50" fill="#94A3B8" stroke="#111111" stroke-width="8"/>
+              <ellipse cx="48" cy="2" rx="28" ry="12" fill="#E0F2FE" stroke="#111111" stroke-width="6"/>
+              <rect x="-112" y="4" width="26" height="18" rx="6" fill="#F43F5E" stroke="#111111" stroke-width="6"/>
+            </g>
+            <!-- TV scanlines -->
+            <path d="M-365,-160 H250 M-365,-90 H250 M-365,-20 H250 M-365,50 H250 M-365,120 H250 M-365,190 H250" stroke="rgba(17,17,17,0.12)" stroke-width="6"/>
+          </g>
+          <rect x="-365" y="-225" width="615" height="470" rx="34" fill="none" stroke="#111111" stroke-width="14"/>
+        </g>
+        <!-- Flashing Comic Price Starburst -->
+        <g transform="translate(805,645) scale(${pulse.toFixed(3)})">
+          <g transform="rotate(${starRot.toFixed(1)})">
+            <polygon points="0,-138 30,-78 96,-98 78,-34 140,0 78,34 96,98 30,78 0,138 -30,78 -96,98 -78,34 -140,0 -78,-34 -96,-98 -30,-78" fill="#F43F5E" stroke="#111111" stroke-width="10"/>
+          </g>
+          <text x="0" y="-8" text-anchor="middle" font-size="38" font-weight="900" fill="#FFFDF5">${params.price_tag || '7,000,000'}</text>
+          <text x="0" y="34" text-anchor="middle" font-size="30" font-weight="900" fill="#FACC15">${params.prop_label || 'POINTS!'}</text>
+        </g>
+      </svg>`;
+
+    host.innerHTML = _snarkTopBanner(params.headline || 'BUY A JET WITH SODA POINTS', localT) +
+      (params.subtext ? `<div style="margin-top:990px;text-align:center;"><span style="display:inline-block;background:#111111;color:#FACC15;padding:10px 26px;font-size:26px;font-weight:900;letter-spacing:1.5px;border-radius:10px;">${params.subtext}</span></div>` : '');
+  }
+
+  function renderCartoonMoneyHustle(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const fb = document.getElementById('fullbleed-host');
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const targetVal = Number(params.target_value || 700000);
+    const curVal = Math.round(lerp(0, targetVal, easeOutCubic(clamp(localT / (dur * 0.72), 0, 1)))).toLocaleString('en-US');
+    const bob = Math.abs(Math.sin(localT * 8.0)) * 18;
+    const arm = Math.sin(localT * 10.0) * 24;
+
+    const bills = Array.from({length: 10}).map((_, i) => {
+      const bx = (90 + i * 95 + Math.sin(localT * 2.8 + i) * 35);
+      const by = 480 + ((i * 110 + localT * (180 + (i % 3) * 40)) % 920);
+      const br = Math.sin(localT * 4 + i) * 28;
+      return `<g transform="translate(${bx.toFixed(1)},${by.toFixed(1)}) rotate(${br.toFixed(1)})">
+        <rect x="-38" y="-20" width="76" height="40" rx="6" fill="#22C55E" stroke="#111111" stroke-width="6"/>
+        <circle cx="0" cy="0" r="10" fill="#86EFAC" stroke="#111111" stroke-width="4"/>
+      </g>`;
+    }).join('');
+
+    fb.innerHTML = `
+      <svg viewBox="0 0 1080 1920" width="1080" height="1920">
+        <rect width="1080" height="1920" fill="#FACC15"/>
+        <rect x="0" y="1280" width="1080" height="640" fill="#FFFDF5" stroke="#111111" stroke-width="10"/>
+        ${bills}
+        <!-- Hustling Character -->
+        <g transform="translate(275,${(1040 - bob).toFixed(1)})">
+          <rect x="-78" y="40" width="156" height="185" rx="46" fill="#3B82F6" stroke="#111111" stroke-width="12"/>
+          <rect x="-112" y="${(52 + arm).toFixed(1)}" width="48" height="118" rx="22" fill="#3B82F6" stroke="#111111" stroke-width="10" transform="rotate(-22 -88 100)"/>
+          <rect x="64" y="${(52 - arm).toFixed(1)}" width="48" height="118" rx="22" fill="#3B82F6" stroke="#111111" stroke-width="10" transform="rotate(22 88 100)"/>
+          <circle cx="0" cy="-42" r="82" fill="#FDE68A" stroke="#111111" stroke-width="12"/>
+          <circle cx="-26" cy="-48" r="11" fill="#111111"/>
+          <circle cx="26" cy="-48" r="11" fill="#111111"/>
+          <path d="M-28,-8 Q0,22 28,-8" fill="#FFFDF5" stroke="#111111" stroke-width="9"/>
+          <!-- Soda can pyramid right beside him -->
+          <rect x="135" y="150" width="58" height="84" rx="10" fill="#F43F5E" stroke="#111111" stroke-width="8"/>
+          <rect x="200" y="150" width="58" height="84" rx="10" fill="#3B82F6" stroke="#111111" stroke-width="8"/>
+          <rect x="167" y="64" width="58" height="84" rx="10" fill="#F43F5E" stroke="#111111" stroke-width="8"/>
+        </g>
+        <!-- Giant Retro Calculator -->
+        <g transform="translate(755,950)">
+          <rect x="-205" y="-265" width="410" height="540" rx="34" fill="#111111" transform="translate(16,16)"/>
+          <rect x="-205" y="-265" width="410" height="540" rx="34" fill="#1E293B" stroke="#111111" stroke-width="12"/>
+          <rect x="-165" y="-215" width="330" height="128" rx="18" fill="#86EFAC" stroke="#111111" stroke-width="9"/>
+          <text x="148" y="-130" text-anchor="end" font-size="60" font-weight="900" fill="#052E16" font-family="monospace">$${curVal}</text>
+          ${[0,1,2].map(r => [0,1,2].map(c => `<rect x="${-155 + c*110}" y="${-48 + r*98}" width="92" height="78" rx="14" fill="${(r===2 && c===2) ? '#F43F5E' : '#FFFDF5'}" stroke="#111111" stroke-width="8"/>`).join('')).join('')}
+        </g>
+      </svg>`;
+
+    host.innerHTML = _snarkTopBanner(params.headline || 'TIME TO DO THE MATH', localT) +
+      (params.subtext ? `<div style="margin-top:990px;text-align:center;"><span style="display:inline-block;background:#111111;color:#FFFDF5;padding:10px 26px;font-size:26px;font-weight:900;border-radius:10px;">${params.subtext}</span></div>` : '');
+  }
+
+  function renderCartoonBoardroomPanic(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const fb = document.getElementById('fullbleed-host');
+    const slide = easeOutCubic(clamp(localT / 0.52, 0, 1));
+    const checkX = lerp(-460, 540, slide);
+    const sweatY = (localT * 110) % 75;
+    const mugRot = lerp(0, 128, clamp((localT - 0.35) / 0.55, 0, 1));
+    const mugX = lerp(740, 860, clamp((localT - 0.35) / 0.55, 0, 1));
+    const mugY = lerp(1070, 960, Math.sin(clamp((localT - 0.35) / 0.55, 0, 1) * Math.PI));
+    const eyeR = localT > 0.35 ? 24 : 17;
+
+    fb.innerHTML = `
+      <svg viewBox="0 0 1080 1920" width="1080" height="1920">
+        <rect width="1080" height="1920" fill="#FACC15"/>
+        <!-- Wall window silhouette -->
+        <rect x="130" y="540" width="820" height="460" rx="22" fill="#E0F2FE" stroke="#111111" stroke-width="12"/>
+        <line x1="540" y1="540" x2="540" y2="1000" stroke="#111111" stroke-width="10"/>
+        <!-- Two sweating cartoon executives -->
+        ${[330, 745].map((ex, i) => `
+          <g transform="translate(${ex},935)">
+            <rect x="-82" y="45" width="164" height="200" rx="34" fill="${i === 0 ? '#1E293B' : '#334155'}" stroke="#111111" stroke-width="12"/>
+            <polygon points="-16,52 16,52 24,148 0,174 -24,148" fill="#F43F5E" stroke="#111111" stroke-width="6"/>
+            <circle cx="0" cy="-35" r="78" fill="#FDE68A" stroke="#111111" stroke-width="12"/>
+            <circle cx="-26" cy="-42" r="${eyeR}" fill="#FFFFFF" stroke="#111111" stroke-width="6"/>
+            <circle cx="26" cy="-42" r="${eyeR}" fill="#FFFFFF" stroke="#111111" stroke-width="6"/>
+            <circle cx="-26" cy="-42" r="7" fill="#111111"/>
+            <circle cx="26" cy="-42" r="7" fill="#111111"/>
+            <ellipse cx="0" cy="12" rx="22" ry="${localT > 0.35 ? 24 : 8}" fill="#111111"/>
+            <!-- Animated sweat drops -->
+            <path d="M${i === 0 ? -72 : 72},${(-95 + sweatY).toFixed(1)} q-14,22 0,34 q14,-12 0,-34 Z" fill="#38BDF8" stroke="#111111" stroke-width="5"/>
+          </g>`).join('')}
+        <!-- Boardroom desk -->
+        <rect x="60" y="1095" width="960" height="260" rx="24" fill="#92400E" stroke="#111111" stroke-width="14"/>
+        <!-- Flying coffee mug -->
+        <g transform="translate(${mugX.toFixed(1)},${mugY.toFixed(1)}) rotate(${mugRot.toFixed(1)})">
+          <rect x="-26" y="-32" width="52" height="64" rx="8" fill="#FFFDF5" stroke="#111111" stroke-width="8"/>
+          <path d="M26,-16 q22,0 22,16 q0,16 -22,16" fill="none" stroke="#111111" stroke-width="8"/>
+        </g>
+        <!-- Giant sliding paper check -->
+        <g transform="translate(${checkX.toFixed(1)},1185) rotate(-3)">
+          <rect x="-320" y="-110" width="640" height="220" rx="16" fill="#111111" transform="translate(12,12)"/>
+          <rect x="-320" y="-110" width="640" height="220" rx="16" fill="#ECFDF5" stroke="#111111" stroke-width="11"/>
+          <text x="-280" y="-48" font-size="28" font-weight="900" fill="#065F46">PAY TO: PEPSI CO.</text>
+          <text x="0" y="34" text-anchor="middle" font-size="82" font-weight="900" fill="#F43F5E">${params.price_tag || '$700,000'}</text>
+          <line x1="-280" y1="74" x2="280" y2="74" stroke="#111111" stroke-width="5" stroke-dasharray="14 8"/>
+        </g>
+      </svg>`;
+
+    host.innerHTML = _snarkTopBanner(params.headline || 'MAIL THE CHECK. PANIC ENSUES.', localT);
+  }
+
+  function renderCartoonCourtroom(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const fb = document.getElementById('fullbleed-host');
+    const slamT = clamp((localT - 0.30) / 0.16, 0, 1);
+    const gavelAngle = localT < 0.30 ? lerp(-65, -80, localT / 0.30) : lerp(-80, 10, slamT);
+    const hit = localT >= 0.44;
+    const shakeX = hit && localT < 0.72 ? Math.sin(localT * 90) * 14 * (1 - (localT - 0.44) / 0.28) : 0;
+    const bamS = hit ? easeOutBack(clamp((localT - 0.44) / 0.22, 0, 1)) : 0;
+
+    fb.innerHTML = `
+      <svg viewBox="0 0 1080 1920" width="1080" height="1920" style="transform:translateX(${shakeX.toFixed(1)}px);">
+        <rect width="1080" height="1920" fill="#FACC15"/>
+        <!-- Judge -->
+        <g transform="translate(540,860)">
+          <rect x="-120" y="45" width="240" height="230" rx="48" fill="#111111"/>
+          <polygon points="-28,50 28,50 18,125 -18,125" fill="#FFFDF5"/>
+          <circle cx="0" cy="-42" r="96" fill="#FDE68A" stroke="#111111" stroke-width="12"/>
+          <!-- Stern eyebrows & wig puffs -->
+          <circle cx="-94" cy="-58" r="38" fill="#F1F5F9" stroke="#111111" stroke-width="9"/>
+          <circle cx="94" cy="-58" r="38" fill="#F1F5F9" stroke="#111111" stroke-width="9"/>
+          <line x1="-54" y1="-72" x2="-12" y2="-56" stroke="#111111" stroke-width="11" stroke-linecap="round"/>
+          <line x1="54" y1="-72" x2="12" y2="-56" stroke="#111111" stroke-width="11" stroke-linecap="round"/>
+          <circle cx="-30" cy="-38" r="10" fill="#111111"/>
+          <circle cx="30" cy="-38" r="10" fill="#111111"/>
+          <line x1="-26" y1="8" x2="26" y2="8" stroke="#111111" stroke-width="10" stroke-linecap="round"/>
+        </g>
+        <!-- Courtroom Podium -->
+        <rect x="130" y="1090" width="820" height="340" rx="22" fill="#78350F" stroke="#111111" stroke-width="14"/>
+        <rect x="190" y="1140" width="700" height="240" rx="12" fill="#92400E" stroke="#111111" stroke-width="8"/>
+        <!-- Sound block -->
+        <rect x="650" y="1048" width="180" height="44" rx="10" fill="#B45309" stroke="#111111" stroke-width="10"/>
+        <!-- Giant Wooden Gavel -->
+        <g transform="translate(860,1045) rotate(${gavelAngle.toFixed(1)})">
+          <rect x="-240" y="-14" width="240" height="28" rx="10" fill="#D97706" stroke="#111111" stroke-width="10"/>
+          <rect x="-270" y="-68" width="90" height="136" rx="18" fill="#78350F" stroke="#111111" stroke-width="11"/>
+        </g>
+        <!-- BAM! Comic Starburst -->
+        ${hit ? `
+        <g transform="translate(650,945) scale(${bamS.toFixed(3)})">
+          <polygon points="0,-135 34,-68 112,-96 76,-28 148,0 76,28 112,96 34,68 0,135 -34,68 -112,96 -76,28 -148,0 -76,-28 -112,-96 -34,-68" fill="#F43F5E" stroke="#111111" stroke-width="11"/>
+          <text x="0" y="20" text-anchor="middle" font-size="68" font-weight="900" fill="#FFFDF5">${params.bubble_text || 'BAM!'}</text>
+        </g>` : ''}
+      </svg>`;
+
+    host.innerHTML = _snarkTopBanner(params.headline || 'CASE DISMISSED.', localT) +
+      (params.subtext ? `<div style="margin-top:990px;text-align:center;"><span style="display:inline-block;background:#111111;color:#FACC15;padding:10px 26px;font-size:26px;font-weight:900;border-radius:10px;">${params.subtext}</span></div>` : '');
+  }
+
+  function renderCartoonPanel(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const fb = document.getElementById('fullbleed-host');
+    const shrug = Math.sin(localT * 5.2) * 14;
+    const browTilt = localT > 0.35 ? -14 : 0;
+    const sideEye = localT > 0.45 ? 14 : 0;
+    const popS = localT < 0.20 ? lerp(0.88, 1.0, easeOutBack(localT / 0.20)) : 1.0;
+
+    fb.innerHTML = `
+      <svg viewBox="0 0 1080 1920" width="1080" height="1920">
+        <rect width="1080" height="1920" fill="#FACC15"/>
+        <circle cx="540" cy="1060" r="410" fill="#FFFDF5" stroke="#111111" stroke-width="14"/>
+        <g transform="translate(540,${(1090 + shrug * 0.35).toFixed(1)}) scale(${(1.72 * popS).toFixed(3)})">
+          <rect x="-126" y="${(48 + shrug * 0.65).toFixed(1)}" width="54" height="114" rx="22" fill="#1E293B" stroke="#111111" stroke-width="9" transform="rotate(-18 -99 100)"/>
+          <rect x="72" y="${(48 - shrug * 0.65).toFixed(1)}" width="54" height="114" rx="22" fill="#1E293B" stroke="#111111" stroke-width="9" transform="rotate(18 99 100)"/>
+          <rect x="-88" y="42" width="176" height="156" rx="46" fill="#1E293B" stroke="#111111" stroke-width="10"/>
+          <circle cx="0" cy="-38" r="88" fill="#FDE68A" stroke="#111111" stroke-width="10"/>
+          <line x1="-46" y1="-62" x2="-12" y2="-56" stroke="#111111" stroke-width="9" stroke-linecap="round"/>
+          <line x1="12" y1="${(-66 + browTilt * 0.65).toFixed(1)}" x2="48" y2="-58" stroke="#111111" stroke-width="9" stroke-linecap="round"/>
+          <circle cx="${(-28 + sideEye).toFixed(1)}" cy="-40" r="10" fill="#111111"/>
+          <circle cx="${(26 + sideEye).toFixed(1)}" cy="-40" r="10" fill="#111111"/>
+          <line x1="-26" y1="0" x2="30" y2="-10" stroke="#F43F5E" stroke-width="9" stroke-linecap="round"/>
+        </g>
+      </svg>`;
+
+    host.innerHTML = _snarkTopBanner(params.headline || 'TOTALLY FAIR.', localT) +
+      (params.subtext ? `<div style="margin-top:990px;text-align:center;"><span style="display:inline-block;background:#111111;color:#FACC15;padding:10px 26px;font-size:26px;font-weight:900;letter-spacing:1.5px;border-radius:10px;">${params.subtext}</span></div>` : '');
+  }
+
+  // =========================================================================
+  // CLIPD (internet_drama) — SunnyV2 / Internet Anarchist 6-shot kinetic suite
+  // =========================================================================
+  function renderKineticNumberSlam(localT, dur, params, host, svg) {
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const slam = easeOutBack(clamp(localT / 0.34, 0, 1));
+    const ringR = lerp(80, 440, easeOutCubic(clamp(localT / 0.65, 0, 1)));
+    const ringOp = Math.max(0, (1 - k * 1.6) * 0.65);
+
+    svg.innerHTML = `
+      <circle cx="540" cy="920" r="${ringR.toFixed(1)}" fill="none" stroke="#FF2E43" stroke-width="8" opacity="${ringOp.toFixed(2)}"/>
+      <circle cx="540" cy="920" r="${(ringR * 0.72).toFixed(1)}" fill="none" stroke="#3B82F6" stroke-width="4" opacity="${(ringOp * 0.7).toFixed(2)}"/>`;
+
+    const barW = Math.round(lerp(0, 540, easeOutCubic(clamp((localT - 0.12) / 0.45, 0, 1))));
+    host.innerHTML = `
+      <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;transform:scale(${lerp(1.45, 1.0, clamp(slam, 0, 1.06)).toFixed(3)});">
+        <div style="font-size:24px;font-weight:900;letter-spacing:5px;color:#3B82F6;margin-bottom:24px;">${params.kicker || 'CLIPD // RECEIPT'}</div>
+        <div style="font-size:132px;font-weight:900;line-height:0.95;letter-spacing:-3px;color:#FFFFFF;text-shadow:0 12px 0 #FF2E43, 0 24px 60px rgba(255,46,67,0.35);">${String(params.headline || '$1.75B').toUpperCase()}</div>
+        <div style="width:${barW}px;height:10px;background:#FF2E43;margin:34px auto 26px auto;border-radius:99px;"></div>
+        ${params.subtext ? `<div style="font-size:38px;font-weight:900;letter-spacing:2px;color:#CBD5E1;text-transform:uppercase;">${params.subtext}</div>` : ''}
+      </div>`;
+  }
+
+  function renderClipdSubjectCutout(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const slam = easeOutBack(clamp(localT / 0.36, 0, 1));
+    const zoom = lerp(1.02, 1.12, k);
+    const pUri = params.photo_uri || '';
+
+    if (host.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
+      host.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      host.innerHTML = `
+        <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+          <div style="font-size:22px;font-weight:800;letter-spacing:4px;color:#FF2E43;margin-bottom:28px;">${params.kicker || 'CLIPD // DOSSIER'}</div>
+          <div id="cs-frame" style="position:relative;width:620px;height:620px;padding:18px;will-change:transform;">
+            <div style="position:absolute;top:0;left:0;width:54px;height:54px;border-top:7px solid #FF2E43;border-left:7px solid #FF2E43;"></div>
+            <div style="position:absolute;top:0;right:0;width:54px;height:54px;border-top:7px solid #3B82F6;border-right:7px solid #3B82F6;"></div>
+            <div style="position:absolute;bottom:0;left:0;width:54px;height:54px;border-bottom:7px solid #3B82F6;border-left:7px solid #3B82F6;"></div>
+            <div style="position:absolute;bottom:0;right:0;width:54px;height:54px;border-bottom:7px solid #FF2E43;border-right:7px solid #FF2E43;"></div>
+            <div style="width:100%;height:100%;border-radius:20px;overflow:hidden;background:#111827;border:3px solid rgba(255,255,255,0.2);box-shadow:0 0 70px rgba(59,130,246,0.35), 0 0 36px rgba(255,46,67,0.3);">
+              ${pUri ? `<img id="cs-img" src="${pUri}" style="width:100%;height:100%;object-fit:cover;filter:grayscale(0.9) contrast(1.25) brightness(1.04);will-change:transform;"/>` : `<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:68px;font-weight:900;color:#FFFFFF;">${String(params.headline || 'SUBJECT').slice(0,12)}</div>`}
+            </div>
+          </div>
+          <div style="margin-top:34px;font-size:52px;font-weight:900;color:#FFFFFF;text-transform:uppercase;">${String(params.headline || '').toUpperCase()}</div>
+          ${params.subtext ? `<div style="margin-top:12px;font-size:28px;font-weight:700;color:#94A3B8;">${params.subtext}</div>` : ''}
+        </div>`;
+    }
+    const cf = document.getElementById('cs-frame'); if (cf) cf.style.transform = `scale(${lerp(0.84, 1.0, clamp(slam, 0, 1.06)).toFixed(3)})`;
+    const ci = document.getElementById('cs-img'); if (ci) ci.style.transform = `scale(${zoom.toFixed(3)})`;
+  }
+
+  function renderClipdHeadlineStack(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const items = Array.isArray(params.headlines) && params.headlines.length ? params.headlines.slice(0, 3) : [
+      'LOCKDOWNS HIT: NOBODY IS COMMUTING',
+      'QUIBI LOSES 92% OF TRIAL USERS',
+      'INVESTORS DEMAND ANSWERS',
+    ];
+    const outlets = ['BREAKING NEWS', 'TECH REPORT', 'MARKET WIRE'];
+    const angles = [-2.2, 1.8, -1.4];
+
+    const cardsHtml = items.map((hl, idx) => {
+      const startT = idx * 0.50;
+      const p = easeOutBack(clamp((localT - startT) / 0.36, 0, 1));
+      const op = clamp((localT - startT) / 0.16, 0, 1);
+      const sw = Math.round(clamp((localT - startT - 0.14) / 0.38, 0, 1) * 100);
+      const hlColor = idx === 1 ? 'rgba(255,46,67,0.34)' : 'rgba(250,204,21,0.52)';
+      return `
+        <div style="width:100%;max-width:860px;margin:0 auto 28px auto;background:#F8FAFC;color:#0F172A;border-left:12px solid ${idx === 1 ? '#FF2E43' : '#111827'};border-radius:10px;padding:24px 30px;text-align:left;box-shadow:0 22px 48px rgba(0,0,0,0.65);opacity:${op.toFixed(2)};transform:scale(${lerp(1.18, 1.0, clamp(p, 0, 1.06)).toFixed(3)}) rotate(${angles[idx]}deg);">
+          <div style="font-size:17px;font-weight:900;letter-spacing:2.5px;color:${idx === 1 ? '#DC2626' : '#3B82F6'};margin-bottom:8px;">${outlets[idx]} · 2020</div>
+          <div style="font-size:36px;font-weight:900;line-height:1.18;">
+            <span style="background:linear-gradient(90deg,${hlColor},${hlColor}) no-repeat 0 0/${sw}% 100%;padding:2px 4px;">${hl}</span>
+          </div>
+        </div>`;
+    }).join('');
+
+    host.innerHTML = `
+      <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;">
+        <div style="font-size:22px;font-weight:900;letter-spacing:4px;color:#FF2E43;margin-bottom:34px;">${params.kicker || 'CLIPD // THE FALLOUT'}</div>
+        ${cardsHtml}
+      </div>`;
+  }
+
+  function renderClipdPhoneBlock(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const rot = lerp(0, -18, easeOutCubic(clamp(localT / 0.65, 0, 1)));
+    const lockPop = easeOutBack(clamp((localT - 0.38) / 0.30, 0, 1));
+    const shake = localT > 0.42 && localT < 0.72 ? Math.sin(localT * 85) * 10 * (1 - (localT - 0.42) / 0.30) : 0;
+    const pills = String(params.subtext || 'NO SCREENSHOTS · NO TV CASTING').split('·').map(s => s.trim()).filter(Boolean);
+
+    host.innerHTML = `
+      <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+        <div style="font-size:22px;font-weight:900;letter-spacing:4px;color:#3B82F6;margin-bottom:18px;">${params.kicker || 'CLIPD // THE FLAW'}</div>
+        <div style="font-size:48px;font-weight:900;color:#FFFFFF;margin-bottom:34px;">${String(params.headline || 'NO SHARING ALLOWED').toUpperCase()}</div>
+        <div style="position:relative;width:410px;height:690px;background:#0F172A;border:12px solid #334155;border-radius:52px;padding:24px;box-shadow:0 32px 80px rgba(0,0,0,0.85), 0 0 42px rgba(255,46,67,0.3);transform:translateX(${shake.toFixed(1)}px) rotate(${rot.toFixed(1)}deg);">
+          <div style="width:130px;height:20px;background:#020617;border-radius:99px;margin:0 auto 24px auto;"></div>
+          <div style="width:100%;height:560px;background:linear-gradient(160deg,#1E293B,#090B10);border-radius:28px;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:24px;border:2px solid rgba(255,255,255,0.1);">
+            <div style="transform:scale(${lockPop.toFixed(3)});background:rgba(255,46,67,0.16);border:4px solid #FF2E43;border-radius:24px;padding:30px 22px;width:100%;">
+              <div style="font-size:74px;line-height:1;">🔒</div>
+              <div style="margin-top:16px;font-size:32px;font-weight:900;color:#FF2E43;line-height:1.12;">SCREENSHOT BLOCKED</div>
+              <div style="margin-top:10px;font-size:18px;font-weight:700;color:#E2E8F0;">DRM RESTRICTED</div>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top:40px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap;">
+          ${pills.map(p => `<span style="background:rgba(255,46,67,0.18);border:2px solid #FF2E43;color:#FFFFFF;padding:10px 20px;border-radius:99px;font-size:22px;font-weight:900;">✕ ${p}</span>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderClipdCalendarCrash(localT, dur, params, host, svg) {
+    svg.innerHTML = '';
+    const k = clamp(localT / Math.max(0.5, dur), 0, 1);
+    const maxDays = Number(params.days_count || 198);
+    const curDays = Math.round(lerp(1, maxDays, easeOutCubic(clamp(localT / (dur * 0.55), 0, 1))));
+    const lineOff = Math.round((1 - clamp((k - 0.14) / 0.62, 0, 1)) * 900);
+
+    host.innerHTML = `
+      <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+        <div style="font-size:22px;font-weight:900;letter-spacing:4px;color:#FF2E43;margin-bottom:26px;">${params.kicker || 'CLIPD // LIFESPAN'}</div>
+        <!-- Flip Calendar Card -->
+        <div style="width:360px;background:#FFFFFF;border-radius:26px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.75), 10px 10px 0 #FF2E43;margin-bottom:54px;">
+          <div style="background:#FF2E43;padding:14px;font-size:24px;font-weight:900;letter-spacing:4px;color:#FFFFFF;">TOTAL DAYS</div>
+          <div style="padding:26px 10px 30px 10px;font-size:112px;font-weight:900;line-height:1;color:#111111;">${curDays}</div>
+        </div>
+        <!-- Live Crash Graph -->
+        <div style="width:100%;max-width:880px;background:rgba(15,19,27,0.95);border:3px solid rgba(255,46,67,0.55);border-radius:24px;padding:28px 30px;">
+          <div style="display:flex;justify-content:space-between;font-size:20px;font-weight:900;letter-spacing:2px;color:#94A3B8;margin-bottom:16px;">
+            <span>${params.chart_label || 'RETENTION'}</span>
+            <span style="color:#FF2E43;">${params.drop_badge || '-92% DROP'}</span>
+          </div>
+          <svg viewBox="0 0 760 280" style="width:100%;height:260px;">
+            <line x1="36" y1="240" x2="724" y2="240" stroke="rgba(255,255,255,0.2)" stroke-width="3"/>
+            <line x1="36" y1="60" x2="724" y2="60" stroke="rgba(255,255,255,0.08)" stroke-width="2" stroke-dasharray="10 10"/>
+            <path d="M56,70 L185,58 L320,66 L410,56 L515,182 L620,214 L705,228" fill="none" stroke="#FF2E43" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="900" stroke-dashoffset="${lineOff}"/>
+            <text x="56" y="38" font-size="26" font-weight="900" fill="#FFFFFF">${params.peak_val || '1.7M DL'}</text>
+            <text x="705" y="198" text-anchor="end" font-size="28" font-weight="900" fill="#FF2E43">${params.end_val || '$0'}</text>
+          </svg>
+        </div>
+      </div>`;
+  }
+
   function renderCreatorCardCrash(localT, dur, params, host, svg) {
     svg.innerHTML = '';
     const k = clamp(localT / Math.max(0.5, dur), 0, 1);
-    const snap = localT < 0.18 ? lerp(0.91, 1.0, easeOutBack(localT / 0.18)) : 1.0;
-    const ringOff = Math.round((1 - clamp((k - 0.10) / 0.42, 0, 1)) * 780);
-    const lineOff = Math.round((1 - clamp((k - 0.22) / 0.56, 0, 1)) * 900);
+    const snap = localT < 0.20 ? lerp(0.90, 1.0, easeOutBack(localT / 0.20)) : 1.0;
+    const ringOff = Math.round((1 - clamp((k - 0.12) / 0.44, 0, 1)) * 780);
     const highlightPhrase = params.ring_text || String(params.headline || 'shut down in 6 months.');
+    const hideChart = Boolean(params.hide_chart);
+    const lineOff = Math.round((1 - clamp((k - 0.24) / 0.54, 0, 1)) * 900);
+
     host.innerHTML = `
-      <div style="margin-top:24px;text-align:left;transform:scale(${snap.toFixed(3)});">
-        <div style="background:#FFFFFF;color:#111111;border-radius:20px;padding:30px 32px;box-shadow:0 24px 60px rgba(0,0,0,0.68), 10px 10px 0 #FF2E43;transform:rotate(-1.2deg);">
+      <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;transform:scale(${snap.toFixed(3)});">
+        <div style="width:100%;max-width:860px;background:#FFFFFF;color:#111111;border-radius:24px;padding:38px 42px;text-align:left;box-shadow:0 28px 70px rgba(0,0,0,0.72), 12px 12px 0 #FF2E43;transform:rotate(-1.2deg);">
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <div style="display:flex;align-items:center;gap:14px;">
-              <div style="width:52px;height:52px;border-radius:99px;background:#FF2E43;color:#FFF;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:26px;">!</div>
+            <div style="display:flex;align-items:center;gap:16px;">
+              <div style="width:60px;height:60px;border-radius:99px;background:#FF2E43;color:#FFF;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:30px;">!</div>
               <div>
-                <div style="font-size:22px;font-weight:900;color:#111111;">${params.handle || 'RECEIPT FILE'} <span style="color:#3B82F6;">✓</span></div>
-                <div style="font-size:17px;font-weight:700;color:#64748B;">${params.kicker || '@CLIPD · VERIFIED'}</div>
+                <div style="font-size:26px;font-weight:900;color:#111111;">${params.handle || 'RECEIPT FILE'} <span style="color:#3B82F6;">✓</span></div>
+                <div style="font-size:19px;font-weight:700;color:#64748B;">${params.kicker || '@CLIPD · VERIFIED'}</div>
               </div>
             </div>
-            <div style="font-size:26px;font-weight:900;color:#FF2E43;">[ ]</div>
+            <div style="font-size:28px;font-weight:900;color:#FF2E43;">[ ]</div>
           </div>
-          <div style="margin-top:18px;font-size:38px;font-weight:800;line-height:1.28;">
-            <span style="position:relative;display:inline-block;padding:2px 6px;">${highlightPhrase}
-              <svg viewBox="0 0 320 90" preserveAspectRatio="none" style="position:absolute;left:-18px;top:-22px;width:calc(100% + 36px);height:calc(100% + 44px);overflow:visible;pointer-events:none;">
-                <path d="M18,45 C14,4 306,4 306,45 C306,86 14,86 14,47" fill="none" stroke="#FF2E43" stroke-width="5" stroke-linecap="round" stroke-dasharray="780" stroke-dashoffset="${ringOff}"/>
+          <div style="margin-top:26px;font-size:44px;font-weight:900;line-height:1.28;text-align:center;">
+            <span style="position:relative;display:inline-block;padding:6px 14px;">${highlightPhrase}
+              <svg viewBox="0 0 320 90" preserveAspectRatio="none" style="position:absolute;left:-16px;top:-20px;width:calc(100% + 32px);height:calc(100% + 40px);overflow:visible;pointer-events:none;">
+                <path d="M18,45 C14,4 306,4 306,45 C306,86 14,86 14,47" fill="none" stroke="#FF2E43" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="780" stroke-dashoffset="${ringOff}"/>
               </svg>
             </span>
           </div>
-          ${params.subtext ? `<div style="margin-top:16px;font-size:22px;font-weight:700;color:#475569;">${params.subtext}</div>` : ''}
+          ${params.subtext ? `<div style="margin-top:24px;font-size:24px;font-weight:700;color:#475569;text-align:center;">${params.subtext}</div>` : ''}
         </div>
-        <div style="margin-top:38px;background:rgba(15,19,27,0.92);border:2px solid rgba(255,46,67,0.42);border-radius:18px;padding:18px 22px;">
+        ${hideChart ? '' : `
+        <div style="width:100%;max-width:860px;margin-top:42px;background:rgba(15,19,27,0.92);border:2px solid rgba(255,46,67,0.42);border-radius:18px;padding:18px 22px;">
           <div style="display:flex;justify-content:space-between;font-size:18px;font-weight:800;letter-spacing:2px;color:#94A3B8;margin-bottom:8px;">
             <span>${params.chart_label || 'TRACTION CURVE'}</span>
             <span style="color:#FF2E43;">${params.drop_badge || 'COLLAPSED'}</span>
           </div>
-          <svg viewBox="0 0 760 240" style="width:100%;height:220px;">
-            <line x1="36" y1="205" x2="724" y2="205" stroke="rgba(255,255,255,0.2)" stroke-width="3"/>
-            <path d="M56,60 L210,48 L360,56 L450,44 L540,162 L640,188 L705,198" fill="none" stroke="#FF2E43" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="900" stroke-dashoffset="${lineOff}"/>
-            <text x="56" y="34" font-size="24" font-weight="900" fill="#FFFFFF">${params.peak_val || 'PEAK'}</text>
-            <text x="610" y="170" font-size="26" font-weight="900" fill="#FF2E43">${params.end_val || '$0'}</text>
+          <svg viewBox="0 0 760 220" style="width:100%;height:200px;">
+            <line x1="36" y1="190" x2="724" y2="190" stroke="rgba(255,255,255,0.2)" stroke-width="3"/>
+            <path d="M56,55 L210,44 L360,52 L450,40 L540,152 L640,176 L705,186" fill="none" stroke="#FF2E43" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="900" stroke-dashoffset="${lineOff}"/>
+            <text x="56" y="32" font-size="24" font-weight="900" fill="#FFFFFF">${params.peak_val || 'PEAK'}</text>
+            <text x="610" y="160" font-size="26" font-weight="900" fill="#FF2E43">${params.end_val || '$0'}</text>
           </svg>
-        </div>
+        </div>`}
       </div>`;
   }
 
@@ -1005,10 +1811,28 @@
     player_stat_card: renderPlayerStatCard,
     trophy_spotlight: renderTrophySpotlight,
     score_timeline: renderScoreTimeline,
+    // YAMI
     anime_keyframe_25d: renderAnimeKeyframe25D,
+    anime_manga_split: renderAnimeMangaSplit,
+    anime_impact_quote: renderAnimeImpactQuote,
+    // MAPIT
     geo_map_highlight: renderGeoMapHighlight,
+    map_satellite_fly: renderMapSatelliteFly,
+    map_photo_popup: renderMapPhotoPopup,
+    map_vs_split: renderMapVsSplit,
+    // SNARK.
     cartoon_panel: renderCartoonPanel,
+    cartoon_tv_ad: renderCartoonTvAd,
+    cartoon_money_hustle: renderCartoonMoneyHustle,
+    cartoon_boardroom_panic: renderCartoonBoardroomPanic,
+    cartoon_courtroom: renderCartoonCourtroom,
+    // CLIPD
     creator_card_crash: renderCreatorCardCrash,
+    kinetic_number_slam: renderKineticNumberSlam,
+    clipd_subject_cutout: renderClipdSubjectCutout,
+    clipd_headline_stack: renderClipdHeadlineStack,
+    clipd_phone_block: renderClipdPhoneBlock,
+    clipd_calendar_crash: renderClipdCalendarCrash,
   };
 
   window.renderAt = function(t) {
@@ -1025,22 +1849,30 @@
 
     const scenes = window.SCENE_DATA.scenes || [];
     const host = document.getElementById('layout-host');
+    const fbHost = document.getElementById('fullbleed-host');
     const svg = document.getElementById('scene-svg');
     const stage = document.getElementById('stage');
 
     if (scenes.length) {
-      let active = scenes[scenes.length - 1];
-      for (const s of scenes) {
-        if (t >= s.start && t < s.end) { active = s; break; }
+      let activeIdx = scenes.length - 1;
+      for (let i = 0; i < scenes.length; i++) {
+        if (t >= scenes[i].start && t < scenes[i].end) { activeIdx = i; break; }
+      }
+      const active = scenes[activeIdx];
+      const sceneKey = activeIdx + ':' + (active.layout || '');
+      if (window.__ACTIVE_SCENE_KEY !== sceneKey) {
+        window.__ACTIVE_SCENE_KEY = sceneKey;
+        if (fbHost) { fbHost.innerHTML = ''; fbHost.dataset.renderedKey = ''; }
+        host.dataset.renderedKey = '';
       }
       const localT = Math.max(0, t - active.start);
       const dur = Math.max(0.5, active.end - active.start);
       const params = active.params || {};
-      const drift = lerp(1.0, 1.032, clamp(localT / dur, 0, 1));
-      host.style.transform = `scale(${drift.toFixed(4)})`;
-
       const activePreset = window.SCENE_DATA.style_preset || (window.SCENE_DATA.niche === 'football' ? 'football_3d' : 'space_3d');
       const uses3D = activePreset === 'space_3d' || activePreset === 'football_3d';
+      const drift = uses3D ? lerp(1.0, 1.032, clamp(localT / dur, 0, 1)) : 1.0;
+      host.style.transform = `scale(${drift.toFixed(4)})`;
+
       if (params.light_flip || !uses3D) {
         if (params.light_flip) stage.classList.add('light-mode');
         else stage.classList.remove('light-mode');

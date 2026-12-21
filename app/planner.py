@@ -57,24 +57,42 @@ LAYOUT_DECLARATIONS = {
 
 # Signature layouts for the 4 expanded English channels (kept separate so LAYOUT_DECLARATIONS stays 12 core)
 MULTICHANNEL_EXTRA_LAYOUTS = {
+    # YAMI (dark_anime)
     "anime_keyframe_25d": {"needs": [], "niches": ["dark_anime"]},
+    "anime_manga_split": {"needs": [], "niches": ["dark_anime"]},
+    "anime_impact_quote": {"needs": [], "niches": ["dark_anime"]},
+    # MAPIT (geopolitics_jh)
     "geo_map_highlight": {"needs": [], "niches": ["geopolitics_jh"]},
+    "map_satellite_fly": {"needs": [], "niches": ["geopolitics_jh"]},
+    "map_photo_popup": {"needs": [], "niches": ["geopolitics_jh"]},
+    "map_vs_split": {"needs": [], "niches": ["geopolitics_jh"]},
+    # SNARK. (sarcastic_cartoon)
     "cartoon_panel": {"needs": [], "niches": ["sarcastic_cartoon"]},
+    "cartoon_tv_ad": {"needs": [], "niches": ["sarcastic_cartoon"]},
+    "cartoon_money_hustle": {"needs": [], "niches": ["sarcastic_cartoon"]},
+    "cartoon_boardroom_panic": {"needs": [], "niches": ["sarcastic_cartoon"]},
+    "cartoon_courtroom": {"needs": [], "niches": ["sarcastic_cartoon"]},
+    # CLIPD (internet_drama)
     "creator_card_crash": {"needs": [], "niches": ["internet_drama"]},
+    "kinetic_number_slam": {"needs": [], "niches": ["internet_drama"]},
+    "clipd_subject_cutout": {"needs": [], "niches": ["internet_drama"]},
+    "clipd_headline_stack": {"needs": [], "niches": ["internet_drama"]},
+    "clipd_phone_block": {"needs": [], "niches": ["internet_drama"]},
+    "clipd_calendar_crash": {"needs": [], "niches": ["internet_drama"]},
 }
 
 ALL_LAYOUT_DECLARATIONS = {**LAYOUT_DECLARATIONS, **MULTICHANNEL_EXTRA_LAYOUTS}
 
 # Format ↔ preferred layouts affinity (which layouts work best with which formats)
 FORMAT_LAYOUT_AFFINITY = {
-    "myth_vs_fact": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow", "geo_map_highlight", "cartoon_panel"],
-    "countdown": ["ranked_list", "scale_bar_counter", "score_timeline", "timeline_warp", "anime_keyframe_25d"],
-    "what_if": ["kinetic_headline", "planet_reveal", "scale_bar_counter", "tactical_pitch_arrow", "anime_keyframe_25d", "geo_map_highlight"],
-    "head_to_head": ["vs_split", "player_stat_card", "scale_bar_counter", "creator_card_crash"],
-    "mystery_reveal": ["kinetic_headline", "planet_reveal", "image_parallax", "trophy_spotlight", "anime_keyframe_25d", "creator_card_crash"],
-    "timeline": ["timeline_warp", "score_timeline", "ranked_list", "geo_map_highlight"],
-    "deep_dive": ["scale_bar_counter", "image_parallax", "kinetic_headline", "player_stat_card", "tactical_pitch_arrow", "geo_map_highlight", "creator_card_crash"],
-    "common_mistake": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow", "cartoon_panel"],
+    "myth_vs_fact": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow", "map_satellite_fly", "map_vs_split", "cartoon_tv_ad", "cartoon_panel", "clipd_headline_stack"],
+    "countdown": ["ranked_list", "scale_bar_counter", "score_timeline", "timeline_warp", "anime_keyframe_25d", "anime_manga_split", "kinetic_number_slam"],
+    "what_if": ["kinetic_headline", "planet_reveal", "scale_bar_counter", "tactical_pitch_arrow", "anime_keyframe_25d", "anime_impact_quote", "map_satellite_fly", "cartoon_boardroom_panic"],
+    "head_to_head": ["vs_split", "player_stat_card", "scale_bar_counter", "map_vs_split", "clipd_subject_cutout", "creator_card_crash"],
+    "mystery_reveal": ["kinetic_headline", "planet_reveal", "image_parallax", "trophy_spotlight", "anime_keyframe_25d", "anime_manga_split", "map_photo_popup", "clipd_subject_cutout", "creator_card_crash"],
+    "timeline": ["timeline_warp", "score_timeline", "ranked_list", "map_satellite_fly", "clipd_calendar_crash"],
+    "deep_dive": ["scale_bar_counter", "image_parallax", "kinetic_headline", "player_stat_card", "tactical_pitch_arrow", "map_satellite_fly", "map_photo_popup", "cartoon_money_hustle", "clipd_headline_stack", "creator_card_crash"],
+    "common_mistake": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow", "cartoon_courtroom", "cartoon_panel", "clipd_phone_block"],
 }
 
 # ---------------------------------------------------------------------------
@@ -139,6 +157,29 @@ class SceneParameters(BaseModel):
     light_flip: bool | None = Field(default=None, description="Set true on the Contrarian Snapback / shocking reveal scene to trigger a light-mode pattern interrupt")
     mood: str | None = Field(default=None, description="Visual mood: 'scary' (dark crimson storm/eclipse), 'hype', 'mystery', or 'normal'")
     scene_3d: str | None = Field(default=None, description="3D background set matching this scene: 'observatory_dish', 'waveform_tunnel', 'void_planet_noir', 'earth_satellite', 'abyss_beacon', 'stadium_bowl_3d', 'tactical_pitch_3d', or 'trophy_pedestal_3d'")
+    # Expanded multi-beat channel parameters (YAMI, MAPIT, SNARK., CLIPD)
+    flux_prompt: str | None = None
+    flux_prompt_2: str | None = None
+    camera_motion: str | None = None
+    photo_query: str | None = None
+    photo_query_2: str | None = None
+    photo_label: str | None = None
+    focus_lon: float | None = None
+    focus_lat: float | None = None
+    zoom_start: float | None = None
+    zoom_end: float | None = None
+    headlines: list[str] | None = None
+    prop_label: str | None = None
+    price_tag: str | None = None
+    bubble_text: str | None = None
+    handle: str | None = None
+    ring_text: str | None = None
+    chart_label: str | None = None
+    drop_badge: str | None = None
+    peak_val: str | None = None
+    end_val: str | None = None
+    days_count: int | None = None
+    big_stat: str | None = None
 
 
 class ScriptScene(BaseModel):
@@ -480,10 +521,27 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
    - solar_orbit_swallow: body_name, comparison_text, scale_factor
    - timeline_warp: events (list of {{year, event}})
    - image_parallax: headline, subtext
-   - anime_keyframe_25d: kicker, headline, subtext
-   - geo_map_highlight: kicker, headline, subtext
+   - anime_keyframe_25d: kicker, headline, subtext, flux_prompt (specific visual prompt matching this spoken beat), camera_motion ('zoom_in'|'zoom_out'|'pan_left'|'pan_right'|'shake')
+   - anime_manga_split: kicker, headline, flux_prompt (top-left panel), flux_prompt_2 (bottom-right panel)
+   - anime_impact_quote: kicker, big_stat, headline, subtext, flux_prompt
+   - map_satellite_fly: kicker, headline, subtext, year, focus_lon, focus_lat, zoom_start, zoom_end
+   - map_photo_popup: kicker, headline, photo_query (real Wikipedia place name), photo_label, focus_lon, focus_lat
+   - map_vs_split: left_label, left_value, photo_query, right_label, right_value, photo_query_2, comparison, focus_lon, focus_lat
+   - geo_map_highlight: kicker, headline, subtext, focus_lon, focus_lat
+   - cartoon_tv_ad: headline, prop_label, price_tag, subtext
+   - cartoon_money_hustle: headline, target_value, unit, subtext
+   - cartoon_boardroom_panic: headline, price_tag, subtext
+   - cartoon_courtroom: headline, bubble_text, subtext
    - cartoon_panel: headline (deadpan sarcastic punchline), subtext
-   - creator_card_crash: kicker, headline (quoted line), subtext
+   - kinetic_number_slam: kicker, headline (giant number e.g. "$1.75 BILLION"), subtext
+   - clipd_subject_cutout: kicker, headline, photo_query (real Wikipedia subject/logo), subtext
+   - clipd_headline_stack: kicker, headlines (list of 3 short punchy headline strings)
+   - clipd_phone_block: kicker, headline, subtext (constraints separated by '·')
+   - clipd_calendar_crash: kicker, days_count, chart_label, drop_badge, peak_val, end_val
+   - creator_card_crash: handle, kicker, ring_text (quoted line), subtext, chart_label, drop_badge, peak_val, end_val
+ANTI-SLOP MULTI-BEAT RULE (FOR dark_anime, geopolitics_jh, sarcastic_cartoon, internet_drama):
+- Generate 6-8 fast visual beats (~3.5-5s each). NEVER repeat the exact same layout twice in a row!
+- Every beat MUST show a unique visual tied directly to its spoken words (unique flux_prompt for every YAMI beat, real photo_query + exact focus_lon/focus_lat for MAPIT, rotating across all 5 comic scenes for SNARK., rotating across all 6 kinetic shot types for CLIPD).
 9. Title: max 80 chars, engaging for Shorts.
 10. Description: include "Source: {fact['source_name']}" credit, max 300 chars.
 11. 3-5 hashtags relevant to the topic (without # prefix).

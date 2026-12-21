@@ -49,6 +49,9 @@ def prepare_stage(page, payload: dict[str, Any]) -> None:
     page.evaluate(f"window.initScene({json.dumps(payload)})")
     page.evaluate(
         """async () => {
+            if (window.__PRELOAD_PROMISE) {
+                try { await window.__PRELOAD_PROMISE; } catch (e) {}
+            }
             await document.fonts.ready;
             const imgs = Array.from(document.images);
             await Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; })));
@@ -105,10 +108,19 @@ def render_video_mp4(
             cdp = page.context.new_cdp_session(page)
             prepare_stage(page, payload)
 
+            import time as _time
+            _t0 = _time.monotonic()
             for frame_idx in range(total_frames):
                 t = frame_idx / float(fps)
                 jpeg_bytes = capture_frame_jpeg(page, cdp, t)
                 proc.stdin.write(jpeg_bytes)
+                if (frame_idx + 1) % 150 == 0 or (frame_idx + 1) == total_frames:
+                    el = max(0.01, _time.monotonic() - _t0)
+                    print(
+                        f"  [Render] {frame_idx+1}/{total_frames} frames "
+                        f"({(frame_idx+1)/el:.1f} fps)",
+                        flush=True,
+                    )
 
             browser.close()
     finally:

@@ -164,12 +164,47 @@ def _build_render_payload(
             data_uri = fetch_player_image_data_uri(str(params["name"]))
             if data_uri:
                 params["image_data_uri"] = data_uri
-        elif layout_id == "anime_keyframe_25d" and not params.get("image_data_uri"):
+        elif layout_id in ("anime_keyframe_25d", "anime_impact_quote") and not params.get("image_data_uri"):
             from app.media_gen import generate_anime_keyframe_uri
 
             params["image_data_uri"] = generate_anime_keyframe_uri(
-                str(params.get("headline") or sc.get("narration") or "dark anime scene")
+                str(params.get("flux_prompt") or params.get("headline") or sc.get("narration") or "dark anime scene")
             )
+        elif layout_id == "anime_manga_split":
+            from app.media_gen import generate_anime_keyframe_uri
+
+            if not params.get("image_data_uri"):
+                params["image_data_uri"] = generate_anime_keyframe_uri(
+                    str(params.get("flux_prompt") or params.get("headline") or sc.get("narration") or "dark anime duel")
+                )
+            if not params.get("image_data_uri_2"):
+                params["image_data_uri_2"] = generate_anime_keyframe_uri(
+                    str(params.get("flux_prompt_2") or sc.get("narration") or "lone swordsman in rain")
+                )
+        elif layout_id in ("map_satellite_fly", "map_photo_popup", "map_vs_split", "geo_map_highlight"):
+            from app.media_gen import fetch_satellite_tiles, fetch_wikimedia_photo_uri
+
+            if not params.get("sat_map") and params.get("focus_lon") is not None and params.get("focus_lat") is not None:
+                params["sat_map"] = fetch_satellite_tiles(
+                    float(params["focus_lon"]),
+                    float(params["focus_lat"]),
+                    zoom=int(params.get("tile_zoom") or 6),
+                )
+            if params.get("photo_query") and not params.get("photo_uri"):
+                p_uri = fetch_wikimedia_photo_uri(str(params["photo_query"]))
+                if p_uri:
+                    params["photo_uri"] = p_uri
+            if params.get("photo_query_2") and not params.get("photo_uri_2"):
+                p_uri2 = fetch_wikimedia_photo_uri(str(params["photo_query_2"]))
+                if p_uri2:
+                    params["photo_uri_2"] = p_uri2
+        elif layout_id == "clipd_subject_cutout":
+            if params.get("photo_query") and not params.get("photo_uri"):
+                from app.media_gen import fetch_wikimedia_photo_uri
+
+                p_uri = fetch_wikimedia_photo_uri(str(params["photo_query"]))
+                if p_uri:
+                    params["photo_uri"] = p_uri
 
         params["scene_3d"] = _pick_3d_scene(
             niche,
