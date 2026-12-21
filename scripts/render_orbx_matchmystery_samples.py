@@ -126,6 +126,8 @@ def _build_samples() -> list[dict[str, Any]]:
                             "kicker": "1958 RECORD",
                             "name": "Just Fontaine",
                             "jersey_number": "#17",
+                            "team_color": "#2563EB",
+                            "team_accent": "#FACC15",
                             "bg_data_uri": fb_2,
                             "stats": [
                                 {"label": "GOALS", "value": "13"},
@@ -142,6 +144,11 @@ def _build_samples() -> list[dict[str, Any]]:
                             "kicker": "1958 SWEDEN",
                             "headline": "CLINICAL IN THE BOX",
                             "subtext": "Four goals in the third-place match alone.",
+                            "team_a_color": "#2563EB",
+                            "team_b_color": "#F8FAFC",
+                            "team_a_label": "FRANCE",
+                            "team_b_label": "W. GERMANY",
+                            "star_player": "FONTAINE #17",
                             "bg_data_uri": fb_3,
                         },
                     },
@@ -150,6 +157,8 @@ def _build_samples() -> list[dict[str, Any]]:
                         "narration": "He opened with a hat-trick against Paraguay, buried West Germany, and ended on thirteen total goals.",
                         "parameters": {
                             "bg_data_uri": fb_4,
+                            "photo_query": "Råsunda Stadium",
+                            "photo_caption": "Råsunda Stadium · Sweden 1958",
                             "events": [
                                 {"time": "VS PAR", "team": "HAT-TRICK", "score": "3 GOALS"},
                                 {"time": "VS GER", "team": "FOUR GOALS", "score": "4 GOALS"},
@@ -183,8 +192,11 @@ def main() -> None:
     QA_DIR.mkdir(parents=True, exist_ok=True)
     ffmpeg = get_ffmpeg_exe()
 
+    only = set(sys.argv[1:])
     for spec in _build_samples():
         niche = spec["niche"]
+        if only and niche not in only:
+            continue
         ch = CHANNELS[niche]
         wdir = WORK_ROOT / niche
         wdir.mkdir(parents=True, exist_ok=True)

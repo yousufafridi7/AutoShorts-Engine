@@ -591,27 +591,36 @@
       _mountBackdrop(params.bg_data_uri, 'zoom_in', k, localT, 0.50);
     }
 
-    // Dead-center around x = 540, pushed cleanly below headline/subtext (y: 650..1110)
+    // Dead-center around x = 540, pushed cleanly below headline/subtext (y: 660..1115)
+    const teamA = params.team_a_color || '#22C55E';
+    const teamB = params.team_b_color || '#334155';
+    const teamALabel = (params.team_a_label || '').toUpperCase();
+    const teamBLabel = (params.team_b_label || '').toUpperCase();
+    const starTag = (params.star_player || '').toUpperCase();
     const dashTotal = 460;
     const dashOffset = lerp(dashTotal, 0, pDraw);
     const nodes = [
-      { n: '1', x: 540, y: 1065, active: false },
-      { n: '2', x: 270, y: 965, active: false },
-      { n: '4', x: 425, y: 948, active: true },
-      { n: '5', x: 655, y: 948, active: false },
-      { n: '3', x: 810, y: 965, active: false },
-      { n: '8', x: 355, y: 828, active: false },
-      { n: '6', x: 540, y: 842, active: true },
-      { n: '10', x: 725, y: 828, active: false },
-      { n: '7', x: 295, y: 710, active: false },
-      { n: '9', x: 540, y: 695, active: true },
-      { n: '11', x: 785, y: 710, active: false },
+      { n: '1', x: 540, y: 1065, active: false, side: 'a' },
+      { n: '2', x: 270, y: 965, active: false, side: 'a' },
+      { n: '4', x: 425, y: 948, active: true, side: 'a' },
+      { n: '5', x: 655, y: 948, active: false, side: 'a' },
+      { n: '3', x: 810, y: 965, active: false, side: 'a' },
+      { n: '8', x: 355, y: 828, active: false, side: 'b' },
+      { n: '6', x: 540, y: 842, active: true, side: 'a' },
+      { n: '10', x: 725, y: 828, active: false, side: 'b' },
+      { n: '7', x: 295, y: 710, active: false, side: 'b' },
+      { n: '9', x: 540, y: 695, active: true, side: 'a', star: true },
+      { n: '11', x: 785, y: 710, active: false, side: 'b' },
     ];
-    const playersSvg = nodes.map((nd) => `
-      ${nd.active ? `<circle cx="${nd.x}" cy="${nd.y}" r="${pulseR.toFixed(1)}" fill="none" stroke="#22C55E" stroke-width="3" opacity="0.65"/>` : ''}
-      <circle cx="${nd.x}" cy="${nd.y}" r="22" fill="${nd.active ? '#22C55E' : '#111827'}" stroke="${nd.active ? '#FACC15' : 'rgba(255,255,255,0.65)'}" stroke-width="3.5"/>
-      <text x="${nd.x}" y="${nd.y + 7}" text-anchor="middle" font-size="19" font-weight="900" fill="${nd.active ? '#05130C' : '#FFFFFF'}">${nd.n}</text>
-    `).join('');
+    const playersSvg = nodes.map((nd) => {
+      const fillCol = nd.side === 'a' ? teamA : teamB;
+      const textCol = (fillCol.toUpperCase() === '#F8FAFC' || fillCol.toUpperCase() === '#FFFFFF' || fillCol.toUpperCase() === '#E2E8F0') ? '#0F172A' : '#FFFFFF';
+      return `
+      ${nd.active ? `<circle cx="${nd.x}" cy="${nd.y}" r="${pulseR.toFixed(1)}" fill="none" stroke="${nd.star ? '#FACC15' : teamA}" stroke-width="3.5" opacity="0.72"/>` : ''}
+      <circle cx="${nd.x}" cy="${nd.y}" r="23" fill="${fillCol}" stroke="${nd.active ? '#FACC15' : 'rgba(255,255,255,0.75)'}" stroke-width="${nd.active ? '4' : '3'}"/>
+      <text x="${nd.x}" y="${nd.y + 7}" text-anchor="middle" font-size="19" font-weight="900" fill="${textCol}">${nd.n}</text>
+      ${(nd.star && starTag) ? `<rect x="${nd.x - 90}" y="${nd.y - 62}" width="180" height="30" rx="6" fill="#05130C" stroke="#FACC15" stroke-width="2.5"/><text x="${nd.x}" y="${nd.y - 42}" text-anchor="middle" font-size="15" font-weight="900" fill="#FACC15" letter-spacing="1">${starTag}</text>` : ''}`;
+    }).join('');
 
     svg.innerHTML = `
       <g opacity="${pIn.toFixed(2)}">
@@ -622,8 +631,8 @@
         <line x1="164" y1="882" x2="916" y2="882" stroke="rgba(255,255,255,0.34)" stroke-width="2.5"/>
         <ellipse cx="540" cy="882" rx="82" ry="42" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="2.5"/>
         <polygon points="370,650 710,650 735,742 345,742" fill="none" stroke="rgba(255,255,255,0.4)" stroke-width="3"/>
-        <polyline points="270,965 425,948 655,948 810,965" fill="none" stroke="#22C55E" stroke-width="4" opacity="0.8"/>
-        <polyline points="355,828 540,842 725,828" fill="none" stroke="#22C55E" stroke-width="4" opacity="0.8"/>
+        <polyline points="270,965 425,948 655,948 810,965" fill="none" stroke="${teamA}" stroke-width="4" opacity="0.85"/>
+        <polyline points="355,828 540,842 725,828" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="3" stroke-dasharray="6 6"/>
         <path d="M 425 948 Q 455 795 540 695" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-dasharray="10 8" opacity="${pDraw.toFixed(2)}"/>
         <path d="M 540 842 Q 665 765 785 710" fill="none" stroke="#FACC15" stroke-width="6"
               stroke-linecap="round" stroke-dasharray="${dashTotal}" stroke-dashoffset="${dashOffset.toFixed(1)}"/>
@@ -631,15 +640,26 @@
       </g>
     `;
 
+    const legendHtml = (teamALabel && teamBLabel) ? `
+      <div style="display:flex;justify-content:center;gap:24px;margin-top:20px;font-size:18px;font-weight:900;letter-spacing:2px;">
+        <span style="display:inline-flex;align-items:center;gap:10px;background:rgba(5,19,12,0.9);border:2px solid ${teamA};padding:6px 16px;border-radius:99px;color:#FFFFFF;">
+          <span style="width:14px;height:14px;border-radius:50%;background:${teamA};display:inline-block;"></span>${teamALabel}
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:10px;background:rgba(5,19,12,0.9);border:2px solid rgba(255,255,255,0.45);padding:6px 16px;border-radius:99px;color:#FFFFFF;">
+          <span style="width:14px;height:14px;border-radius:50%;background:${teamB};display:inline-block;"></span>${teamBLabel}
+        </span>
+      </div>` : '';
+
     host.innerHTML = `
-      <div style="margin-top:26px;width:100%;max-width:880px;margin-left:auto;margin-right:auto;text-align:center;opacity:${pIn.toFixed(2)};">
-        <div style="display:inline-flex;align-items:center;gap:10px;padding:7px 20px;background:rgba(5,19,12,0.92);border-left:5px solid #22C55E;margin-bottom:16px;">
+      <div style="margin-top:18px;width:100%;max-width:880px;margin-left:auto;margin-right:auto;text-align:center;opacity:${pIn.toFixed(2)};">
+        <div style="display:inline-flex;align-items:center;gap:10px;padding:7px 20px;background:rgba(5,19,12,0.92);border-left:5px solid ${teamA};margin-bottom:14px;">
           <span style="font-size:21px;font-weight:900;letter-spacing:3.5px;color:#FACC15;">${kicker}</span>
         </div>
-        <div style="font-size:58px;font-weight:900;line-height:1.06;letter-spacing:-0.5px;text-shadow:0 6px 24px #000;">
+        <div style="font-size:56px;font-weight:900;line-height:1.06;letter-spacing:-0.5px;text-shadow:0 6px 24px #000;">
           <span style="color:#4ADE80;">${topPart}</span>${botPart ? `<br><span style="color:#FFFFFF;">${botPart}</span>` : ''}
         </div>
-        ${note ? `<div style="margin-top:16px;font-size:28px;color:#E2E8F0;font-weight:700;text-shadow:0 4px 14px #000;">${note}</div>` : ''}
+        ${note ? `<div style="margin-top:12px;font-size:26px;color:#E2E8F0;font-weight:700;text-shadow:0 4px 14px #000;">${note}</div>` : ''}
+        ${legendHtml}
       </div>
     `;
   }
@@ -838,33 +858,42 @@
     const floatY = Math.sin(localT * 3.0) * 6;
     const zoom = lerp(1.02, 1.10, k);
     const jersey = String(params.jersey_number || '#10');
+    const teamCol = params.team_color || '#22C55E';
+    const teamAcc = params.team_accent || '#FACC15';
     const hasPhoto = Boolean(params.image_data_uri);
 
     if (host.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
       host.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
       const avatarHtml = hasPhoto ? `
-        <div id="ps-av" style="position:relative;width:270px;height:270px;margin:0 auto 22px auto;border-radius:50%;padding:8px;
-                    background:linear-gradient(135deg,#22C55E,#FACC15,#16A34A);
-                    box-shadow:0 0 56px rgba(34,197,94,0.5), 0 0 20px rgba(250,204,21,0.45);will-change:transform;">
+        <div id="ps-av" style="position:relative;width:274px;height:274px;margin:0 auto 22px auto;border-radius:50%;padding:9px;
+                    background:linear-gradient(135deg,${teamCol},${teamAcc},${teamCol});
+                    box-shadow:0 0 60px ${teamCol}88, 0 0 22px ${teamAcc}66;will-change:transform;">
           <div style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:#04210f;border:4px solid #04210f;">
             <img id="ps-img" src="${params.image_data_uri}" style="width:100%;height:100%;object-fit:cover;object-position:center 18%;filter:contrast(1.1) saturate(1.06);will-change:transform;" />
           </div>
-          <div style="position:absolute;bottom:2px;right:2px;background:#FACC15;color:#05130C;border:4px solid #05130C;border-radius:99px;padding:4px 14px;font-size:24px;font-weight:900;">${jersey}</div>
+          <div style="position:absolute;bottom:2px;right:-2px;background:${teamCol};color:#FFFFFF;border:4px solid ${teamAcc};border-radius:14px;padding:4px 14px;font-size:24px;font-weight:900;box-shadow:0 6px 16px rgba(0,0,0,0.65);">${jersey}</div>
         </div>
       ` : `
-        <div style="width:200px;height:200px;margin:0 auto 22px auto;border-radius:50%;background:rgba(34,197,94,0.16);border:5px solid #22C55E;display:flex;align-items:center;justify-content:center;font-size:66px;font-weight:900;color:#FACC15;">${jersey}</div>
+        <div id="ps-av" style="width:240px;height:240px;margin:0 auto 22px auto;will-change:transform;">
+          <svg viewBox="0 0 240 240" width="240" height="240">
+            <circle cx="120" cy="120" r="110" fill="rgba(5,19,12,0.85)" stroke="${teamCol}" stroke-width="6"/>
+            <path d="M58,82 L88,58 L104,72 C114,80 126,80 136,72 L152,58 L182,82 L198,118 L168,128 L162,108 L162,190 L78,190 L78,108 L72,128 L42,118 Z" fill="${teamCol}" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+            <polygon points="104,74 136,74 102,190 80,190" fill="${teamAcc}" opacity="0.28"/>
+            <text x="120" y="150" text-anchor="middle" font-size="60" font-weight="900" fill="#FFFFFF" stroke="#05130C" stroke-width="3">${jersey.replace('#','')}</text>
+          </svg>
+        </div>
       `;
       const statBoxes = stats.map((st, idx) => `
-        <div id="ps-st-${idx}" style="padding:20px 16px;border-radius:18px;background:rgba(6,78,59,0.55);border:2px solid #22C55E;text-align:center;">
-          <div style="font-size:20px;font-weight:800;letter-spacing:2px;color:#BBF7D0;">${String(st.label || '').toUpperCase()}</div>
-          <div style="margin-top:6px;font-size:48px;font-weight:900;color:#FACC15;">${st.value || ''}</div>
+        <div id="ps-st-${idx}" style="padding:20px 16px;border-radius:18px;background:rgba(6,24,18,0.68);border:2px solid ${teamCol};text-align:center;">
+          <div style="font-size:20px;font-weight:800;letter-spacing:2px;color:#CBD5E1;">${String(st.label || '').toUpperCase()}</div>
+          <div style="margin-top:6px;font-size:48px;font-weight:900;color:${teamAcc};">${st.value || ''}</div>
         </div>`).join('');
 
       host.innerHTML = `
         <div style="width:100%;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;">
-          <div id="ps-card" style="width:100%;max-width:840px;padding:38px 36px;border-radius:30px;background:rgba(4,20,13,0.90);
-                      border:3px solid #22C55E;box-shadow:0 28px 70px rgba(0,0,0,0.8);text-align:center;will-change:transform;">
-            <div style="font-size:20px;font-weight:900;letter-spacing:4px;color:#4ADE80;margin-bottom:18px;">${params.kicker || 'PLAYER DOSSIER'}</div>
+          <div id="ps-card" style="width:100%;max-width:840px;padding:38px 36px;border-radius:30px;background:rgba(4,20,13,0.92);
+                      border:3px solid ${teamCol};box-shadow:0 28px 70px rgba(0,0,0,0.82), 0 0 42px ${teamCol}33;text-align:center;will-change:transform;">
+            <div style="font-size:20px;font-weight:900;letter-spacing:4px;color:${teamAcc};margin-bottom:18px;">${params.kicker || 'PLAYER DOSSIER'}</div>
             ${avatarHtml}
             <div style="font-size:50px;font-weight:900;color:#FFFFFF;margin-bottom:24px;letter-spacing:0.5px;">${String(params.name || 'PLAYER RECORD').toUpperCase()}</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">${statBoxes}</div>
@@ -936,26 +965,41 @@
       { time: "10'", team: 'TEAM A', score: '1 - 0' },
       { time: "88'", team: 'TEAM B', score: '1 - 1' },
     ];
-    let html = '';
-    events.forEach((ev, idx) => {
-      const p = easeOutBack(clamp((localT - idx * 0.22) / 0.34, 0, 1));
-      const op = clamp((localT - idx * 0.22) / 0.25, 0, 1);
-      html += `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:28px 34px;margin-bottom:22px;
+    const hasPhoto = Boolean(params.photo_uri);
+    if (host.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
+      host.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      const polaroidHtml = hasPhoto ? `
+        <div style="width:660px;margin:0 auto 30px auto;background:#F5F0E4;border:5px solid #05130C;padding:14px 14px 18px 14px;box-shadow:0 18px 46px rgba(0,0,0,0.75), 8px 8px 0 #22C55E;transform:rotate(-1.5deg);">
+          <div style="width:100%;height:300px;overflow:hidden;border:3px solid #05130C;background:#0D1F17;">
+            <img id="st-photo" src="${params.photo_uri}" style="width:100%;height:100%;object-fit:cover;filter:contrast(1.06) saturate(0.92);will-change:transform;"/>
+          </div>
+          ${params.photo_caption ? `<div style="margin-top:10px;font-family:Georgia,serif;font-size:24px;font-weight:700;color:#05130C;">${params.photo_caption}</div>` : ''}
+        </div>` : '';
+      const rowsHtml = events.map((ev, idx) => `
+        <div id="st-row-${idx}" style="display:flex;align-items:center;justify-content:space-between;padding:24px 32px;margin-bottom:18px;
                     border-radius:20px;background:rgba(4,20,13,0.92);border:2px solid rgba(34,197,94,0.45);
-                    border-left:10px solid #22C55E;box-shadow:0 20px 50px rgba(0,0,0,0.72);
-                    opacity:${op.toFixed(2)};transform:scale(${lerp(0.92, 1.0, clamp(p, 0, 1.04)).toFixed(3)});">
+                    border-left:10px solid #22C55E;box-shadow:0 20px 50px rgba(0,0,0,0.72);will-change:transform,opacity;">
           <div style="text-align:left;">
             <span style="display:inline-block;background:#FACC15;color:#05130C;padding:5px 14px;border-radius:6px;font-size:24px;font-weight:900;margin-right:18px;">${ev.time || ''}</span>
             <span style="font-size:32px;font-weight:800;color:#ffffff;">${ev.team || ''}</span>
           </div>
           <span style="font-size:38px;font-weight:900;color:#4ADE80;">${ev.score || ''}</span>
-        </div>`;
+        </div>`).join('');
+      host.innerHTML = `<div style="width:100%;max-width:860px;height:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:center;">
+        <div style="font-size:22px;font-weight:900;letter-spacing:4px;color:#FACC15;margin-bottom:22px;">MATCH TIMELINE</div>
+        ${polaroidHtml}
+        ${rowsHtml}
+      </div>`;
+    }
+    const ph = document.getElementById('st-photo');
+    if (ph) ph.style.transform = `scale(${lerp(1.02, 1.12, k).toFixed(3)})`;
+    events.forEach((_, idx) => {
+      const el = document.getElementById(`st-row-${idx}`);
+      if (!el) return;
+      const p = easeOutBack(clamp((localT - idx * 0.22) / 0.34, 0, 1));
+      el.style.opacity = clamp((localT - idx * 0.22) / 0.25, 0, 1).toFixed(2);
+      el.style.transform = `scale(${lerp(0.92, 1.0, clamp(p, 0, 1.04)).toFixed(3)})`;
     });
-    host.innerHTML = `<div style="width:100%;max-width:860px;height:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:center;">
-      <div style="font-size:22px;font-weight:900;letter-spacing:4px;color:#FACC15;margin-bottom:28px;">MATCH TIMELINE</div>
-      ${html}
-    </div>`;
   }
 
   // =========================================================================

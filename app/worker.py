@@ -198,7 +198,7 @@ def _build_render_payload(
                 p_uri2 = fetch_wikimedia_photo_uri(str(params["photo_query_2"]))
                 if p_uri2:
                     params["photo_uri_2"] = p_uri2
-        elif layout_id == "clipd_subject_cutout":
+        elif layout_id in ("clipd_subject_cutout", "score_timeline"):
             if params.get("photo_query") and not params.get("photo_uri"):
                 from app.media_gen import fetch_wikimedia_photo_uri
 

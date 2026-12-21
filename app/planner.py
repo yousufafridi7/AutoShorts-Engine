@@ -180,6 +180,15 @@ class SceneParameters(BaseModel):
     end_val: str | None = None
     days_count: int | None = None
     big_stat: str | None = None
+    # MatchMystery hybrid team-color fields
+    team_color: str | None = None
+    team_accent: str | None = None
+    team_a_color: str | None = None
+    team_b_color: str | None = None
+    team_a_label: str | None = None
+    team_b_label: str | None = None
+    star_player: str | None = None
+    photo_caption: str | None = None
 
 
 class ScriptScene(BaseModel):
