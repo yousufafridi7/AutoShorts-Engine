@@ -16,8 +16,11 @@
   {% if current_role == 'owner' %}
   <div class="card">
     <div class="stat-label">Verified Ideas</div>
-    <div class="stat-num">{{ verified_counts.get('space', 0) }} / {{ verified_counts.get('football', 0) }}</div>
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">SPACE / FOOTBALL (AUTO-REFILL)</div>
+    <div class="stat-num">{{ verified_total }}</div>
+    <div style="font-family:var(--font-mono); font-size:10px; color:var(--muted); line-height:1.5;">
+      ORBX {{ verified_counts.get('space', 0) }} &middot; MM {{ verified_counts.get('football', 0) }} &middot; YAMI {{ verified_counts.get('dark_anime', 0) }}<br>
+      MAPIT {{ verified_counts.get('geopolitics_jh', 0) }} &middot; SNARK {{ verified_counts.get('sarcastic_cartoon', 0) }} &middot; CLIPD {{ verified_counts.get('internet_drama', 0) }}
+    </div>
   </div>
   {% endif %}
   <div class="card" style="display:flex; flex-direction:column; gap:10px; justify-content:center;">
@@ -129,18 +132,15 @@
 
   <div id="batch-mode-view" style="display:none;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
-      <p style="font-family:var(--font-mono); font-size:12px;">Download Space &amp; Football MP4s + schedule.csv separately or together:</p>
+      <p style="font-family:var(--font-mono); font-size:12px;">Download MP4s + schedule.csv by channel or all together:</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        {% for n in (all_niches or ('space', 'football')) %}
         <form method="post" action="{{ url_for('download_weekly') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="niche" value="space">
-          <button type="submit" class="btn btn-gold">&#8595; SPACE ZIP + CSV</button>
+          <input type="hidden" name="niche" value="{{ n }}">
+          <button type="submit" class="btn btn-gold">&#8595; {{ n|replace('_', ' ')|upper }} ZIP</button>
         </form>
-        <form method="post" action="{{ url_for('download_weekly') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="niche" value="football">
-          <button type="submit" class="btn btn-gold">&#8595; FOOTBALL ZIP + CSV</button>
-        </form>
+        {% endfor %}
         <form method="post" action="{{ url_for('download_weekly') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="niche" value="all">

@@ -64,8 +64,8 @@ from app.worker import (
     run_nightly_batch,
 )
 
-DAILY_POST_RATE = 4  # 2 space + 2 football
-LOW_FACT_THRESHOLD = 28
+DAILY_POST_RATE = sum(int(c.get("daily_quota", 2)) for c in CHANNELS.values())  # 12 across 6 channels
+LOW_FACT_THRESHOLD = 14
 LOGIN_WINDOW_SEC = 300
 LOGIN_MAX_ATTEMPTS = 8
 
@@ -305,6 +305,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             ready_unscheduled=ready_unscheduled,
             total_stock=total_stock,
             verified_counts=verified_counts,
+            verified_total=sum(verified_counts.values()),
+            daily_post_rate=DAILY_POST_RATE,
             low_fact_warnings=low_fact_warnings,
             status_counts=status_counts,
             status_filter=status_filter,

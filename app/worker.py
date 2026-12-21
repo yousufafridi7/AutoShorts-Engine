@@ -408,6 +408,9 @@ def process_video_job(
                 (json.dumps(file_paths), _now_iso(), video_id),
             )
             conn.commit()
+            # Replace the consumed idea 1-for-1 in live runs so every channel stays stocked >= 14
+            if planner_fn is plan_script:
+                _restock_channel_ideas(conn, niche, target=14, min_new=1)
             return {"status": "pending_review", "stage": "rendered", "error": None}
 
         return {"status": status, "stage": video["current_stage"], "error": None}
@@ -486,6 +489,52 @@ def rerender_with_personal_take(
     )
 
 
+def _restock_channel_ideas(
+    conn: sqlite3.Connection,
+    niche: str,
+    *,
+    target: int = 14,
+    min_new: int = 1,
+) -> int:
+    """Keep verified idea stock >= target and replace consumed ideas 1-for-1."""
+    v_cnt = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM facts WHERE niche = ? AND status = 'verified'",
+            (niche,),
+        ).fetchone()[0]
+    )
+    if v_cnt >= target + 4:
+        return 0
+    needed = max(min_new, target - v_cnt)
+    if needed <= 0:
+        return 0
+    try:
+        from app.fact_fetcher import (
+            fetch_football_wiki_facts,
+            fetch_nasa_apod_facts,
+            generate_viral_ideas,
+            import_discovered_facts,
+        )
+        from app.idea_council import run_idea_council
+
+        valid_ideas = run_idea_council(niche, count=max(3, needed + 1), conn=conn)
+        if not valid_ideas:
+            ideas = generate_viral_ideas(niche, count=max(3, needed))
+            valid_ideas = [i for i in ideas if "error" not in i]
+        if not valid_ideas and niche in ("space", "football"):
+            valid_ideas = (
+                fetch_football_wiki_facts(per_topic=2)
+                if niche == "football"
+                else fetch_nasa_apod_facts(count=5)
+            )
+        if valid_ideas:
+            res = import_discovered_facts(conn, valid_ideas, auto_verify=True)
+            return int(res.get("inserted", 0)) if isinstance(res, dict) else len(valid_ideas)
+    except Exception as exc:
+        print(f"[Restock] {niche} auto-restock skipped: {exc}", flush=True)
+    return 0
+
+
 def count_unscheduled_stock(conn: sqlite3.Connection) -> int:
     """Count active/ready videos not yet scheduled on both platforms."""
     row = conn.execute(
@@ -525,31 +574,7 @@ def run_nightly_batch(
     for niche in VALID_NICHES:
         # Auto-refill & auto-verify viral ideas when verified stock runs low (live runs only)
         if planner_fn is plan_script:
-            v_cnt = conn.execute(
-                "SELECT COUNT(*) FROM facts WHERE niche = ? AND status = 'verified'",
-                (niche,),
-            ).fetchone()[0]
-            if v_cnt < 14:
-                from app.fact_fetcher import (
-                    fetch_football_wiki_facts,
-                    fetch_nasa_apod_facts,
-                    generate_viral_ideas,
-                    import_discovered_facts,
-                )
-                from app.idea_council import run_idea_council
-
-                valid_ideas = run_idea_council(niche, count=10, conn=conn)
-                if not valid_ideas:
-                    ideas = generate_viral_ideas(niche, count=10)
-                    valid_ideas = [i for i in ideas if "error" not in i]
-                if not valid_ideas and niche in ("space", "football"):
-                    valid_ideas = (
-                        fetch_football_wiki_facts(per_topic=2)
-                        if niche == "football"
-                        else fetch_nasa_apod_facts(count=5)
-                    )
-                if valid_ideas:
-                    import_discovered_facts(conn, valid_ideas, auto_verify=True)
+            _restock_channel_ideas(conn, niche, target=14, min_new=0)
 
         for _ in range(per_niche_target):
             if len(created_ids) >= needed:
