@@ -244,7 +244,7 @@
   </div>
 
   <div id="safe-content">
-    <div id="niche-pill">SPACE ARCHIVE</div>
+    <div id="niche-pill">ORBX</div>
     <div id="layout-host"></div>
   </div>
 
@@ -396,14 +396,14 @@
     const isFootball = window.SCENE_DATA.niche === 'football';
     const isSpace = window.SCENE_DATA.niche === 'space';
     const pillLabels = {
-      space: 'SPACE ARCHIVE',
-      football: 'FOOTBALL ARCHIVE',
+      space: 'ORBX',
+      football: 'MATCHMYSTERY',
       dark_anime: 'YAMI',
       geopolitics_jh: 'MAPIT',
       sarcastic_cartoon: 'SNARK.',
       internet_drama: 'CLIPD',
     };
-    pill.textContent = pillLabels[window.SCENE_DATA.niche] || 'SPACE ARCHIVE';
+    pill.textContent = pillLabels[window.SCENE_DATA.niche] || 'ORBX';
     document.getElementById('stars-far').style.display = isSpace ? 'block' : 'none';
     document.getElementById('stars-near').style.display = isSpace ? 'block' : 'none';
     document.getElementById('football-bg').style.display = isFootball ? 'block' : 'none';

@@ -7,8 +7,8 @@ from typing import Any
 CHANNELS: dict[str, dict[str, Any]] = {
     "space": {
         "id": "space",
-        "label": "Space Archive",
-        "pill_text": "SPACE ARCHIVE",
+        "label": "ORBX",
+        "pill_text": "ORBX",
         "style_preset": "space_3d",
         "voice_preset": "am_michael",
         "voice_speed": 1.06,
@@ -18,8 +18,8 @@ CHANNELS: dict[str, dict[str, Any]] = {
     },
     "football": {
         "id": "football",
-        "label": "Football Archive",
-        "pill_text": "FOOTBALL ARCHIVE",
+        "label": "MatchMystery",
+        "pill_text": "MATCHMYSTERY",
         "style_preset": "football_3d",
         "voice_preset": "am_michael",
         "voice_speed": 1.06,
