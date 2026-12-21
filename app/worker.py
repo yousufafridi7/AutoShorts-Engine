@@ -8,8 +8,39 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from app.channels import get_style_preset
+from app.channels import CHANNELS, get_style_preset
 from app.config import Settings, get_settings
+
+_GEO_COUNTRIES_CACHE: list[dict[str, Any]] | None = None
+_GEO_COUNTRIES_PATH = Path(__file__).resolve().parent / "render_templates" / "ne_110m_countries.json"
+
+
+def _load_lean_geo_countries() -> list[dict[str, Any]]:
+    """Load simplified Natural Earth country border polygons (rounded to 1 decimal)."""
+    global _GEO_COUNTRIES_CACHE
+    if _GEO_COUNTRIES_CACHE is not None:
+        return _GEO_COUNTRIES_CACHE
+    if not _GEO_COUNTRIES_PATH.exists():
+        return []
+    raw = json.loads(_GEO_COUNTRIES_PATH.read_text(encoding="utf-8"))
+    out: list[dict[str, Any]] = []
+    for feat in raw.get("features", []):
+        props = feat.get("properties") or {}
+        iso = str(props.get("ISO_A3") or props.get("ADM0_A3") or "")
+        gm = feat.get("geometry") or {}
+        rings: list[list[list[float]]] = []
+        if gm.get("type") == "Polygon":
+            coords = gm.get("coordinates") or []
+            if coords and len(coords[0]) >= 4:
+                rings.append([[round(p[0], 1), round(p[1], 1)] for p in coords[0]])
+        elif gm.get("type") == "MultiPolygon":
+            for poly in gm.get("coordinates") or []:
+                if poly and len(poly[0]) >= 4:
+                    rings.append([[round(p[0], 1), round(p[1], 1)] for p in poly[0]])
+        if rings:
+            out.append({"id": iso, "rings": rings})
+    _GEO_COUNTRIES_CACHE = out
+    return out
 from app.db import (
     VALID_NICHES,
     create_video_job,
@@ -159,7 +190,7 @@ def _build_render_payload(
     except KeyError:
         style_preset = "football_3d" if niche == "football" else "space_3d"
 
-    return {
+    payload: dict[str, Any] = {
         "niche": niche,
         "style_preset": style_preset,
         "duration": float(voice_result["duration_sec"]),
@@ -172,6 +203,9 @@ def _build_render_payload(
         },
         "showSafeZones": False,
     }
+    if style_preset == "johnny_harris":
+        payload["geo_countries"] = _load_lean_geo_countries()
+    return payload
 
 
 def process_video_job(
@@ -249,11 +283,18 @@ def process_video_job(
         # Stage 2: Voice synthesis + word timings
         if status == "scripted":
             script_json = _load_json(video.get("script_json"), {})
+            if niche in ("space", "football"):
+                v_preset = cfg.default_voice
+                v_speed = cfg.default_voice_speed
+            else:
+                ch_cfg = CHANNELS.get(niche, {})
+                v_preset = str(ch_cfg.get("voice_preset") or cfg.default_voice)
+                v_speed = float(ch_cfg.get("voice_speed") or cfg.default_voice_speed)
             voice_res = voice_fn(
                 script_json,
                 work_dir,
-                voice_preset=cfg.default_voice,
-                speed=cfg.default_voice_speed,
+                voice_preset=v_preset,
+                speed=v_speed,
             )
             timings_path = work_dir / "voice_timings.json"
             timings_path.write_text(

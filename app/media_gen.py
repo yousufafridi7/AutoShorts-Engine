@@ -44,7 +44,7 @@ def generate_anime_keyframe_uri(
     *,
     account_id: str | None = None,
     api_token: str | None = None,
-    timeout: int = 30,
+    timeout: int = 60,
 ) -> str:
     """
     Generate a 9:16 moody dark anime keyframe via Cloudflare Workers AI Flux free tier.
@@ -62,7 +62,7 @@ def generate_anime_keyframe_uri(
     )
     body = json.dumps({
         "prompt": styled_prompt,
-        "num_steps": 4,
+        "steps": 4,
     }).encode("utf-8")
     req = Request(
         url,
