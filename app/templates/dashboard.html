@@ -15,11 +15,10 @@
   </div>
   {% if current_role == 'owner' %}
   <div class="card">
-    <div class="stat-label">Verified Ideas</div>
-    <div class="stat-num">{{ verified_total }}</div>
+    <div class="stat-label">Render Queue</div>
+    <div class="stat-num">{{ queued_count }}</div>
     <div style="font-family:var(--font-mono); font-size:10px; color:var(--muted); line-height:1.5;">
-      ORBX {{ verified_counts.get('space', 0) }} &middot; MM {{ verified_counts.get('football', 0) }} &middot; YAMI {{ verified_counts.get('dark_anime', 0) }}<br>
-      MAPIT {{ verified_counts.get('geopolitics_jh', 0) }} &middot; SNARK {{ verified_counts.get('sarcastic_cartoon', 0) }} &middot; CLIPD {{ verified_counts.get('internet_drama', 0) }}
+      IDEAS AUTO-APPROVED &middot; {{ total_stock }}/{{ target_stock }} WEEKLY
     </div>
   </div>
   {% endif %}

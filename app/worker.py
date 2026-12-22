@@ -54,7 +54,7 @@ from app.sound import mix_halal_soundtrack
 from app.voice import synthesize_script
 
 MAX_RETRIES = 2
-TARGET_UNSCHEDULED_STOCK = 42
+TARGET_UNSCHEDULED_STOCK = 84
 NIGHTLY_BATCH_LIMIT = 12
 
 
@@ -576,14 +576,18 @@ def run_nightly_batch(
         if planner_fn is plan_script:
             _restock_channel_ideas(conn, niche, target=14, min_new=0)
 
-        for _ in range(per_niche_target):
+    # Queue new jobs in round-robin order so every batch stays balanced across all 6 channels
+    for _ in range(per_niche_target):
+        for niche in VALID_NICHES:
             if len(created_ids) >= needed:
                 break
             fact = reserve_next_verified_fact(conn, niche)
             if fact is None:
-                break
+                continue
             vid_id = create_video_job(conn, fact["id"], niche)
             created_ids.append(vid_id)
+        if len(created_ids) >= needed:
+            break
     conn.commit()
 
     # Process queued/in-progress jobs one at a time (revisions with feedback_note first)

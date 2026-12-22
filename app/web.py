@@ -59,6 +59,7 @@ from app.fact_fetcher import (
 )
 from app.importer import import_facts_csv
 from app.worker import (
+    TARGET_UNSCHEDULED_STOCK,
     count_unscheduled_stock,
     rerender_with_personal_take,
     run_nightly_batch,
@@ -160,7 +161,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             fact_count = conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
             video_count = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
             backlog = conn.execute(
-                "SELECT COUNT(*) FROM videos WHERE status IN ('scripted', 'voiced')"
+                "SELECT COUNT(*) FROM videos WHERE status IN ('queued', 'scripted', 'voiced')"
             ).fetchone()[0]
         if is_cloud_sync_enabled() and backlog > 0 and (time.time() - _last_auto_chain[0] >= 180):
             _last_auto_chain[0] = time.time()
@@ -299,11 +300,15 @@ def create_app(settings: Settings | None = None) -> Flask:
                 tuple(params),
             ).fetchall()
 
+        queued_count = sum(status_counts.get(s, 0) for s in ("queued", "scripted", "voiced"))
+
         return render_template(
             "dashboard.html",
             buffer_days=buffer_days,
             ready_unscheduled=ready_unscheduled,
             total_stock=total_stock,
+            target_stock=TARGET_UNSCHEDULED_STOCK,
+            queued_count=queued_count,
             verified_counts=verified_counts,
             verified_total=sum(verified_counts.values()),
             daily_post_rate=DAILY_POST_RATE,
