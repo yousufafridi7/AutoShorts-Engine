@@ -238,3 +238,67 @@ def test_auto_publish_dry_run_and_missing_oauth_dashboard(tmp_path: Path, monkey
     with get_connection(cfg.db_path) as conn:
         st = conn.execute("SELECT status FROM videos WHERE id = ?", (vid,)).fetchone()["status"]
         assert st == "approved"
+
+
+def test_anti_slop_layout_whitelist_and_upgraded_hooks(tmp_path: Path, monkeypatch) -> None:
+    from app.planner import CHANNEL_RENDER_LAYOUTS, ScriptJSON, ScriptScene, SceneParameters, enforce_channel_layouts
+    from app.worker import _build_render_payload
+
+    monkeypatch.delenv("CF_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CF_API_TOKEN", raising=False)
+
+    # Generic slop layouts forbidden on ALL 6 channels
+    for ch, layouts in CHANNEL_RENDER_LAYOUTS.items():
+        for banned in ("vs_split", "ranked_list", "image_parallax", "geo_map_highlight"):
+            assert banned not in layouts, f"{banned} should be forbidden on {ch}"
+        if ch != "space":
+            assert "kinetic_headline" not in layouts, f"kinetic_headline should be forbidden on {ch}"
+
+    # Enforce remaps generic layouts and prevents consecutive repeats
+    dirty = ScriptJSON(
+        hook="One mistake killed a huge project.",
+        scenes=[
+            ScriptScene(layout="vs_split", narration="Beat one.", parameters=SceneParameters(headline="A")),
+            ScriptScene(layout="ranked_list", narration="Beat two.", parameters=SceneParameters(headline="B")),
+            ScriptScene(layout="anime_keyframe_25d", narration="Beat three.", parameters=SceneParameters(headline="C")),
+            ScriptScene(layout="anime_keyframe_25d", narration="Beat four.", parameters=SceneParameters(headline="D")),
+        ],
+        title="Test",
+        description="Test desc",
+        hashtags=["anime"],
+    )
+    cleaned = enforce_channel_layouts(dirty, "dark_anime")
+    c_layouts = [s.layout for s in cleaned.scenes]
+    assert all(l in CHANNEL_RENDER_LAYOUTS["dark_anime"] for l in c_layouts)
+    assert all(c_layouts[i] != c_layouts[i - 1] for i in range(1, len(c_layouts)))
+
+    # Hook Scene 0 must use channel's upgraded signature layout (NOT plain kinetic_headline on non-space/football)
+    cfg = _make_settings(tmp_path)
+    voice_res = {
+        "duration_sec": 12.0,
+        "words": [],
+        "segment_timings": [
+            {"start": 0.0, "end": 4.0},
+            {"start": 4.0, "end": 8.0},
+            {"start": 8.0, "end": 12.0},
+        ],
+    }
+    sample_script = {
+        "hook": "A bizarre mistake broke the map.",
+        "scenes": [
+            {"layout": "vs_split", "narration": "First beat.", "parameters": {"headline": "One"}},
+            {"layout": "ranked_list", "narration": "Second beat.", "parameters": {"headline": "Two"}},
+        ],
+    }
+    yami_payload = _build_render_payload("dark_anime", sample_script, voice_res, cfg)
+    assert yami_payload["scenes"][0]["layout"] == "anime_keyframe_25d"
+    assert yami_payload["scenes"][0]["params"]["image_data_uri"].startswith("data:image/")
+    assert all(s["layout"] in CHANNEL_RENDER_LAYOUTS["dark_anime"] for s in yami_payload["scenes"])
+
+    snark_payload = _build_render_payload("sarcastic_cartoon", sample_script, voice_res, cfg)
+    assert snark_payload["scenes"][0]["layout"] in ("cartoon_tv_ad", "cartoon_panel")
+    assert all(s["layout"] in CHANNEL_RENDER_LAYOUTS["sarcastic_cartoon"] for s in snark_payload["scenes"])
+
+    clipd_payload = _build_render_payload("internet_drama", sample_script, voice_res, cfg)
+    assert clipd_payload["scenes"][0]["layout"] in ("kinetic_number_slam", "clipd_subject_cutout")
+    assert all(s["layout"] in CHANNEL_RENDER_LAYOUTS["internet_drama"] for s in clipd_payload["scenes"])

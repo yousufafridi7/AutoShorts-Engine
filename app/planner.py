@@ -83,6 +83,47 @@ MULTICHANNEL_EXTRA_LAYOUTS = {
 
 ALL_LAYOUT_DECLARATIONS = {**LAYOUT_DECLARATIONS, **MULTICHANNEL_EXTRA_LAYOUTS}
 
+# Strict per-channel upgraded signature layouts (ZERO generic vs_split / ranked_list / image_parallax slop)
+CHANNEL_RENDER_LAYOUTS: dict[str, list[str]] = {
+    "space": ["planet_reveal", "scale_bar_counter", "solar_orbit_swallow", "timeline_warp", "kinetic_headline"],
+    "football": ["player_stat_card", "tactical_pitch_arrow", "score_timeline", "trophy_spotlight"],
+    "dark_anime": ["anime_keyframe_25d", "anime_manga_split", "anime_impact_quote"],
+    "geopolitics_jh": ["map_satellite_fly", "map_photo_popup", "map_vs_split"],
+    "sarcastic_cartoon": ["cartoon_tv_ad", "cartoon_money_hustle", "cartoon_boardroom_panic", "cartoon_courtroom", "cartoon_panel"],
+    "internet_drama": ["kinetic_number_slam", "clipd_subject_cutout", "clipd_headline_stack", "clipd_phone_block", "clipd_calendar_crash", "creator_card_crash"],
+}
+
+_CHANNEL_SCENE_VISUAL_RULES: dict[str, str] = {
+    "space": "MANDATORY FOR EVERY `space` SCENE: include a vivid, beat-specific `flux_prompt` describing deep-space cinematography matching that exact sentence (zero text/watermarks in image).",
+    "football": "MANDATORY FOR EVERY `football` SCENE: include a vivid `flux_prompt` (night stadium/pitch atmosphere), club/nation hex colors (`team_color`/`team_accent` or `team_a_color`/`team_b_color`), and real `name` (player) or `photo_query` (stadium/player).",
+    "dark_anime": "MANDATORY FOR EVERY `dark_anime` SCENE: include a UNIQUE vivid `flux_prompt` (plus `flux_prompt_2` on `anime_manga_split`) matching that exact beat and `camera_motion` ('zoom_in'|'zoom_out'|'pan_left'|'pan_right'|'shake').",
+    "geopolitics_jh": "MANDATORY FOR EVERY `geopolitics_jh` SCENE: include accurate `focus_lon` & `focus_lat` floats for the real place discussed, real Wikipedia `photo_query` (plus `photo_query_2` on `map_vs_split`), and `zoom_start`/`zoom_end`.",
+    "sarcastic_cartoon": "MANDATORY FOR EVERY `sarcastic_cartoon` SCENE: rotate across all 5 comic scenes (`cartoon_tv_ad`, `cartoon_money_hustle`, `cartoon_boardroom_panic`, `cartoon_courtroom`, `cartoon_panel`) with punchy `headline`, `prop_label`, `price_tag`, `bubble_text`, `subtext` — NEVER repeat consecutive layouts.",
+    "internet_drama": "MANDATORY FOR EVERY `internet_drama` SCENE: rotate across `kinetic_number_slam`, `clipd_subject_cutout` (with real Wikipedia `photo_query`), `clipd_headline_stack` (3 short headlines), `clipd_phone_block`, `clipd_calendar_crash` (`days_count`, `peak_val`, `end_val`, `drop_badge`), and `creator_card_crash` (`handle`, `ring_text`, `drop_badge`, `peak_val`, `end_val`).",
+}
+
+
+def enforce_channel_layouts(script: "ScriptJSON", niche: str) -> "ScriptJSON":
+    """Deterministically remap any disallowed/generic layout to the channel's upgraded signature layouts."""
+    allowed = CHANNEL_RENDER_LAYOUTS.get(niche)
+    if not allowed:
+        return script
+    allowed_set = set(allowed)
+    prev_layout = ""
+    cursor = 0
+    for sc in script.scenes:
+        if sc.layout not in allowed_set or sc.layout == prev_layout:
+            picked = None
+            for offset in range(len(allowed)):
+                cand = allowed[(cursor + offset) % len(allowed)]
+                if cand != prev_layout:
+                    picked = cand
+                    cursor = (cursor + offset + 1) % len(allowed)
+                    break
+            sc.layout = picked or allowed[0]
+        prev_layout = sc.layout
+    return script
+
 # Format ↔ preferred layouts affinity (which layouts work best with which formats)
 FORMAT_LAYOUT_AFFINITY = {
     "myth_vs_fact": ["kinetic_headline", "vs_split", "scale_bar_counter", "tactical_pitch_arrow", "map_satellite_fly", "map_vs_split", "cartoon_tv_ad", "cartoon_panel", "clipd_headline_stack"],
@@ -193,14 +234,14 @@ class SceneParameters(BaseModel):
 
 class ScriptScene(BaseModel):
     layout: str = Field(description="Layout ID from the available layouts list")
-    narration: str = Field(description="Narration text for this scene (25-60 words)")
+    narration: str = Field(description="Punchy spoken narration for this visual beat (12-28 words)")
     parameters: SceneParameters = Field(description="Layout-specific parameters")
     sound_events: list[SoundEvent] = Field(default_factory=list, description="SFX triggers for this scene")
 
 
 class ScriptJSON(BaseModel):
     hook: str = Field(description="Opening hook narration (8-16 words, attention-grabbing)")
-    scenes: list[ScriptScene] = Field(description="3-5 scenes, each with layout, narration, and parameters")
+    scenes: list[ScriptScene] = Field(description="5-6 fast-paced visual beats (each 12-25 words, 4-8 seconds), NEVER repeating the same layout twice in a row")
     title: str = Field(description="YouTube Shorts title (max 80 chars)")
     description: str = Field(description="YouTube description with source credit (max 300 chars)")
     hashtags: list[str] = Field(description="3-5 relevant hashtags without # prefix")
@@ -345,25 +386,36 @@ def pick_format_layout(
         if pair not in pair_last_use:
             pair_last_use[pair] = idx  # lower index = more recent
 
-    # Build all valid candidates across all formats and niche-compatible layouts
-    candidates: list[tuple[int, str, str]] = []
-    for fmt in STORY_FORMATS:
-        affinities = set(FORMAT_LAYOUT_AFFINITY.get(fmt, []))
-        for layout_id, decl in ALL_LAYOUT_DECLARATIONS.items():
-            if niche not in decl["niches"]:
-                continue
-            if not _layout_fits_fact(layout_id, fact):
-                continue
-            pair = (fmt, layout_id)
-            if pair in recent_set:
-                continue
-            # Score: higher = less recently used (better)
-            recency = pair_last_use.get(pair, 999)
-            affinity_bonus = 10 if layout_id in affinities else 0
-            # Penalize same format as last video (soft rule)
-            penalty = -50 if (fmt == last_format) else 0
-            score = recency + affinity_bonus + penalty
-            candidates.append((score, fmt, layout_id))
+    # Build all valid candidates restricted to channel's upgraded signature layouts first
+    whitelisted = CHANNEL_RENDER_LAYOUTS.get(niche)
+    layout_pool = (
+        [(lid, ALL_LAYOUT_DECLARATIONS[lid]) for lid in whitelisted if lid in ALL_LAYOUT_DECLARATIONS]
+        if whitelisted
+        else list(ALL_LAYOUT_DECLARATIONS.items())
+    )
+
+    def _collect(pool: list[tuple[str, dict[str, Any]]]) -> list[tuple[int, str, str]]:
+        out: list[tuple[int, str, str]] = []
+        for fmt in STORY_FORMATS:
+            affinities = set(FORMAT_LAYOUT_AFFINITY.get(fmt, []))
+            for layout_id, decl in pool:
+                if niche not in decl["niches"]:
+                    continue
+                if not _layout_fits_fact(layout_id, fact):
+                    continue
+                pair = (fmt, layout_id)
+                if pair in recent_set:
+                    continue
+                recency = pair_last_use.get(pair, 999)
+                affinity_bonus = 10 if layout_id in affinities else 0
+                penalty = -50 if (fmt == last_format) else 0
+                score = recency + affinity_bonus + penalty
+                out.append((score, fmt, layout_id))
+        return out
+
+    candidates = _collect(layout_pool)
+    if not candidates and whitelisted:
+        candidates = _collect(list(ALL_LAYOUT_DECLARATIONS.items()))
 
     if not candidates:
         return None
@@ -473,10 +525,11 @@ def _build_writer_prompt(
     if isinstance(named_entities, str):
         named_entities = json.loads(named_entities)
 
-    available_layouts = [
-        lid for lid, decl in ALL_LAYOUT_DECLARATIONS.items()
-        if niche in decl["niches"]
-    ]
+    available_layouts = list(
+        CHANNEL_RENDER_LAYOUTS.get(niche)
+        or [lid for lid, decl in ALL_LAYOUT_DECLARATIONS.items() if niche in decl["niches"]]
+    )
+    channel_visual_rule = _CHANNEL_SCENE_VISUAL_RULES.get(niche, "")
     hook_instruction = (
         f'- Use this pre-scored winning hook verbatim (or tightly polished without adding new facts): "{winning_hook}"'
         if winning_hook
@@ -511,7 +564,8 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
    - Set parameters.mood = "scary" on dark/dangerous space or intense moments so the visuals render a dark storm/eclipse mood.
 5. ON-SCREEN TEXT BUDGET: Keep `kinetic_headline.headline` to 3-6 punchy words MAX (never a full sentence or long catalog ID) and `subtext` to <= 6 words so on-screen text stays clean, centered, and never overlaps animations.
 6. The lead/primary layout MUST be "{lead_layout}".
-7. Available layouts for scenes: {json.dumps(available_layouts)}
+7. Available layouts for scenes (STRICT — use ONLY these upgraded layouts, NEVER vs_split/ranked_list/image_parallax): {json.dumps(available_layouts)}
+{channel_visual_rule}
 8. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
 9. {hook_instruction}
 10. Each scene needs: layout ID, narration text (25-45 words), layout parameters, and optional sound events.
@@ -599,7 +653,7 @@ TASK:
 
     response = _generate_with_fallback(
         model=settings.gemini_checker_model,
-        fallback_model="gemini-2.5-flash-lite",
+        fallback_model="gemini-3.5-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -632,7 +686,7 @@ SCRIPT JSON: {script.model_dump_json()}"""
 
     response = _generate_with_fallback(
         model=settings.gemini_checker_model,
-        fallback_model="gemini-2.5-flash-lite",
+        fallback_model="gemini-3.5-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -662,7 +716,7 @@ def generate_script(
 
     response = _generate_with_fallback(
         model=settings.gemini_writer_model,
-        fallback_model="gemini-2.5-flash",
+        fallback_model="gemini-3.5-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -902,7 +956,7 @@ If any claim is NOT supported, list each unsupported claim as a string.
     settings = get_settings()
     response = _generate_with_fallback(
         model=settings.gemini_checker_model,
-        fallback_model="gemini-2.5-flash-lite",
+        fallback_model="gemini-3.5-flash-lite",
         contents=prompt,
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
@@ -969,8 +1023,9 @@ def plan_script(
                 feedback_note=feedback_note,
             )
 
-            # Step 3: Humanizer & Voice-Profile Polish
+            # Step 3: Humanizer & Voice-Profile Polish + strict channel layout gate
             script = humanize_script(script, fact)
+            script = enforce_channel_layouts(script, niche)
 
             # Step 4: Code check - numbers and entities
             code_violations = check_numbers_and_entities(script, fact)

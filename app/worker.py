@@ -48,7 +48,7 @@ from app.db import (
     init_db,
     reserve_next_verified_fact,
 )
-from app.planner import plan_script
+from app.planner import CHANNEL_RENDER_LAYOUTS, plan_script
 from app.renderer import render_video_mp4
 from app.sound import mix_halal_soundtrack
 from app.voice import synthesize_script
@@ -124,28 +124,111 @@ def _build_render_payload(
     scene_offset = 1 if has_hook else 0
     render_scenes: list[dict[str, Any]] = []
 
+    # Track first valid map coordinates across scenes so MAPIT never renders an empty map
+    default_lon: float | None = None
+    default_lat: float | None = None
+    for sc in raw_scenes:
+        sp = sc.get("parameters", {}) or {}
+        if sp.get("focus_lon") is not None and sp.get("focus_lat") is not None:
+            try:
+                default_lon = float(sp["focus_lon"])
+                default_lat = float(sp["focus_lat"])
+                break
+            except (TypeError, ValueError):
+                pass
+    if niche == "geopolitics_jh" and (default_lon is None or default_lat is None):
+        default_lon, default_lat = 33.74, 21.87
+
+    allowed_layouts = CHANNEL_RENDER_LAYOUTS.get(niche, [])
+    allowed_set = set(allowed_layouts)
+
+    def _short_words(text: str, max_words: int = 6) -> str:
+        words = [w for w in (text or "").split() if w.strip()]
+        return " ".join(words[:max_words]).strip()
+
     if has_hook and seg_timings:
         hook_timing = seg_timings[0]
+        hook_text = (script_json.get("hook") or "").strip()
         first_scene = raw_scenes[0] if raw_scenes else {}
-        hook_params = {
-            "kicker": f"{niche.upper()} FACT",
-            "headline": script_json.get("hook", ""),
-            "subtext": first_scene.get("parameters", {}).get("kicker", ""),
-            "mood": first_scene.get("parameters", {}).get("mood"),
+        first_params = first_scene.get("parameters", {}) or {}
+        first_layout = first_scene.get("layout", "")
+
+        hook_params: dict[str, Any] = {
+            "kicker": f"{CHANNELS.get(niche, {}).get('pill_text', niche.upper())}",
+            "headline": _short_words(hook_text, 6) or hook_text,
+            "subtext": first_params.get("kicker") or "",
+            "mood": first_params.get("mood"),
         }
+
+        if niche == "dark_anime":
+            from app.media_gen import generate_anime_keyframe_uri
+
+            hook_layout = "anime_keyframe_25d"
+            hook_params["camera_motion"] = "zoom_in"
+            hook_params["image_data_uri"] = generate_anime_keyframe_uri(
+                f"{hook_text} dramatic opening establishing shot, wide moody dark anime composition"
+            )
+        elif niche == "geopolitics_jh":
+            from app.media_gen import fetch_satellite_tiles
+
+            hook_layout = "map_satellite_fly"
+            hook_params["focus_lon"] = default_lon
+            hook_params["focus_lat"] = default_lat
+            hook_params["zoom_start"] = 1.55
+            hook_params["zoom_end"] = 2.05
+            hook_params["sat_map"] = fetch_satellite_tiles(float(default_lon), float(default_lat), zoom=6)
+        elif niche == "sarcastic_cartoon":
+            hook_layout = "cartoon_panel" if first_layout == "cartoon_tv_ad" else "cartoon_tv_ad"
+            hook_params["price_tag"] = "TRUE STORY"
+            hook_params["prop_label"] = first_params.get("prop_label") or "NEWS FLASH"
+        elif niche == "internet_drama":
+            if first_params.get("photo_query"):
+                from app.media_gen import fetch_wikimedia_photo_uri
+
+                hook_layout = "clipd_subject_cutout"
+                hook_params["photo_query"] = str(first_params["photo_query"])
+                p_uri = fetch_wikimedia_photo_uri(str(first_params["photo_query"]))
+                if p_uri:
+                    hook_params["photo_uri"] = p_uri
+            else:
+                hook_layout = "kinetic_number_slam"
+        elif niche == "space":
+            from app.media_gen import generate_space_keyframe_uri
+
+            hook_layout = "kinetic_headline"
+            s_uri = generate_space_keyframe_uri(
+                f"{hook_text} dramatic wide establishing deep space cinematography, glowing nebula"
+            )
+            if s_uri:
+                hook_params["image_data_uri"] = s_uri
+        elif niche == "football":
+            from app.media_gen import generate_football_backdrop_uri
+
+            hook_layout = "kinetic_headline"
+            f_uri = generate_football_backdrop_uri(
+                f"{hook_text} dramatic wide establishing night football stadium floodlights, misty pitch"
+            )
+            if f_uri:
+                hook_params["bg_data_uri"] = f_uri
+        else:
+            hook_layout = "kinetic_headline"
+
         hook_params["scene_3d"] = _pick_3d_scene(
             niche,
-            "kinetic_headline",
-            script_json.get("hook", ""),
+            hook_layout,
+            hook_text,
             hook_params,
         )
 
         render_scenes.append({
-            "layout": "kinetic_headline",
+            "layout": hook_layout,
             "start": hook_timing["start"],
             "end": hook_timing["end"],
             "params": hook_params,
         })
+
+    prev_layout = render_scenes[-1]["layout"] if render_scenes else ""
+    remap_cursor = 0
 
     for idx, sc in enumerate(raw_scenes):
         seg_idx = idx + scene_offset
@@ -158,6 +241,21 @@ def _build_render_payload(
 
         params = dict(sc.get("parameters", {}) or {})
         layout_id = sc.get("layout", "kinetic_headline")
+        narration = str(sc.get("narration") or "")
+
+        # Protect even pre-planned scripts: disallow generic slop layouts & consecutive repeats
+        if allowed_layouts and (layout_id not in allowed_set or layout_id == prev_layout):
+            picked = None
+            for offset in range(len(allowed_layouts)):
+                cand = allowed_layouts[(remap_cursor + offset) % len(allowed_layouts)]
+                if cand != prev_layout:
+                    picked = cand
+                    remap_cursor = (remap_cursor + offset + 1) % len(allowed_layouts)
+                    break
+            layout_id = picked or allowed_layouts[0]
+        prev_layout = layout_id
+
+        # Belt-and-suspenders visual enrichment per channel & layout (ZERO blank backdrops!)
         if layout_id in ("player_stat_card", "image_parallax") and params.get("name") and not params.get("image_data_uri"):
             from app.fact_fetcher import fetch_player_image_data_uri
 
@@ -168,23 +266,27 @@ def _build_render_payload(
             from app.media_gen import generate_anime_keyframe_uri
 
             params["image_data_uri"] = generate_anime_keyframe_uri(
-                str(params.get("flux_prompt") or params.get("headline") or sc.get("narration") or "dark anime scene")
+                str(params.get("flux_prompt") or f"{params.get('headline') or ''} {narration}".strip() or "dark anime scene")
             )
+            params.setdefault("camera_motion", "zoom_in" if idx % 2 == 0 else "pan_right")
         elif layout_id == "anime_manga_split":
             from app.media_gen import generate_anime_keyframe_uri
 
             if not params.get("image_data_uri"):
                 params["image_data_uri"] = generate_anime_keyframe_uri(
-                    str(params.get("flux_prompt") or params.get("headline") or sc.get("narration") or "dark anime duel")
+                    str(params.get("flux_prompt") or params.get("headline") or narration or "dark anime duel")
                 )
             if not params.get("image_data_uri_2"):
                 params["image_data_uri_2"] = generate_anime_keyframe_uri(
-                    str(params.get("flux_prompt_2") or sc.get("narration") or "lone swordsman in rain")
+                    str(params.get("flux_prompt_2") or f"close up dramatic angle {narration}" or "lone swordsman in rain")
                 )
         elif layout_id in ("map_satellite_fly", "map_photo_popup", "map_vs_split", "geo_map_highlight"):
             from app.media_gen import fetch_satellite_tiles, fetch_wikimedia_photo_uri
 
-            if not params.get("sat_map") and params.get("focus_lon") is not None and params.get("focus_lat") is not None:
+            if params.get("focus_lon") is None or params.get("focus_lat") is None:
+                params["focus_lon"] = default_lon if default_lon is not None else 33.74
+                params["focus_lat"] = default_lat if default_lat is not None else 21.87
+            if not params.get("sat_map"):
                 params["sat_map"] = fetch_satellite_tiles(
                     float(params["focus_lon"]),
                     float(params["focus_lat"]),
@@ -199,30 +301,62 @@ def _build_render_payload(
                 if p_uri2:
                     params["photo_uri_2"] = p_uri2
         elif layout_id in ("clipd_subject_cutout", "score_timeline"):
-            if params.get("photo_query") and not params.get("photo_uri"):
+            query = params.get("photo_query") or (params.get("headline") if layout_id == "clipd_subject_cutout" else "")
+            if query and not params.get("photo_uri"):
                 from app.media_gen import fetch_wikimedia_photo_uri
 
-                p_uri = fetch_wikimedia_photo_uri(str(params["photo_query"]))
+                p_uri = fetch_wikimedia_photo_uri(str(query))
                 if p_uri:
                     params["photo_uri"] = p_uri
 
-        if niche == "space" and params.get("flux_prompt") and not params.get("image_data_uri"):
+        if layout_id == "clipd_headline_stack" and not params.get("headlines"):
+            hl = str(params.get("headline") or _short_words(narration, 6) or "BREAKING RECEIPT")
+            params["headlines"] = [hl, _short_words(narration, 7) or hl, "THE FULL STORY"]
+        elif layout_id == "clipd_calendar_crash":
+            params.setdefault("days_count", 26)
+            params.setdefault("peak_val", "$100M")
+            params.setdefault("end_val", "$0")
+            params.setdefault("drop_badge", "-99%")
+            params.setdefault("chart_label", "COLLAPSE TIMELINE")
+        elif layout_id == "creator_card_crash":
+            params.setdefault("handle", "@receipt")
+            params.setdefault("ring_text", str(params.get("headline") or _short_words(narration, 6)))
+            params.setdefault("drop_badge", "-95%")
+            params.setdefault("peak_val", "10M")
+            params.setdefault("end_val", "10K")
+
+        if niche == "space" and not params.get("image_data_uri"):
             from app.media_gen import generate_space_keyframe_uri
 
-            s_uri = generate_space_keyframe_uri(str(params["flux_prompt"]))
+            s_prompt = str(
+                params.get("flux_prompt")
+                or f"{params.get('headline') or params.get('planet_name') or ''} {narration} dramatic deep space astronomy art"
+            )
+            s_uri = generate_space_keyframe_uri(s_prompt)
             if s_uri:
                 params["image_data_uri"] = s_uri
-        elif niche == "football" and params.get("flux_prompt") and not params.get("bg_data_uri"):
-            from app.media_gen import generate_football_backdrop_uri
+        elif niche == "football":
+            if not params.get("bg_data_uri"):
+                from app.media_gen import generate_football_backdrop_uri
 
-            f_uri = generate_football_backdrop_uri(str(params["flux_prompt"]))
-            if f_uri:
-                params["bg_data_uri"] = f_uri
+                f_prompt = str(
+                    params.get("flux_prompt")
+                    or f"{params.get('headline') or ''} {narration} dramatic night football stadium floodlights"
+                )
+                f_uri = generate_football_backdrop_uri(f_prompt)
+                if f_uri:
+                    params["bg_data_uri"] = f_uri
+            if layout_id == "player_stat_card":
+                params.setdefault("team_color", "#2563EB")
+                params.setdefault("team_accent", "#FACC15")
+            elif layout_id == "tactical_pitch_arrow":
+                params.setdefault("team_a_color", "#2563EB")
+                params.setdefault("team_b_color", "#EF4444")
 
         params["scene_3d"] = _pick_3d_scene(
             niche,
             layout_id,
-            sc.get("narration", ""),
+            narration,
             params,
         )
 
