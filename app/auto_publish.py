@@ -101,23 +101,71 @@ def _schedule_yt_short(video_path: Path, title: str, description: str, tags: lis
     return {"ok": True, "video_id": data.get("id"), "publish_at": publish_at}
 
 
-def _schedule_fb_reel(title: str, description: str, publish_at: str, prefix: str) -> dict[str, Any]:
+def _schedule_fb_reel(
+    video_path: Path,
+    title: str,
+    description: str,
+    publish_at: str,
+    prefix: str,
+) -> dict[str, Any]:
+    """Upload and schedule a Facebook Reel using Meta's official 3-phase Reels API."""
     page_id = os.environ[f"FB_PAGE_ID_{prefix}"]
     token = os.environ[f"FB_PAGE_TOKEN_{prefix}"]
     ts = int(datetime.fromisoformat(publish_at.replace("Z", "+00:00")).timestamp())
     endpoint = f"{META_GRAPH_BASE}/{page_id}/video_reels"
-    body = urlencode({
-        "upload_phase": "start",
-        "title": title[:250],
-        "description": description[:2000],
-        "published": "false",
+
+    # Phase 1: Initialize upload session
+    start_body = urlencode({"upload_phase": "start", "access_token": token}).encode("utf-8")
+    start_req = Request(
+        endpoint,
+        data=start_body,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    with urlopen(start_req, timeout=60) as resp:
+        start_data = json.loads(resp.read().decode("utf-8"))
+    video_id = str(start_data.get("video_id") or "").strip()
+    upload_url = str(start_data.get("upload_url") or f"https://rupload.facebook.com/video-upload/v21.0/{video_id}").strip()
+    if not video_id:
+        raise RuntimeError(f"Facebook Reels start phase did not return video_id: {start_data}")
+
+    # Phase 2: Binary upload
+    raw = video_path.read_bytes()
+    upload_req = Request(
+        upload_url,
+        data=raw,
+        headers={
+            "Authorization": f"OAuth {token}",
+            "offset": "0",
+            "file_size": str(len(raw)),
+            "Content-Type": "application/octet-stream",
+        },
+        method="POST",
+    )
+    with urlopen(upload_req, timeout=300) as resp:
+        resp.read()
+
+    # Phase 3: Finish & schedule
+    caption = "\n\n".join(p for p in [title.strip(), description.strip()] if p)[:2000]
+    finish_body = urlencode({
+        "upload_phase": "finish",
+        "video_id": video_id,
+        "video_state": "SCHEDULED",
         "scheduled_publish_time": ts,
+        "description": caption,
         "access_token": token,
     }).encode("utf-8")
-    req = Request(endpoint, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"}, method="POST")
-    with urlopen(req, timeout=60) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    return {"ok": True, "video_id": data.get("video_id") or data.get("id"), "publish_at": publish_at}
+    finish_req = Request(
+        endpoint,
+        data=finish_body,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    with urlopen(finish_req, timeout=60) as resp:
+        finish_data = json.loads(resp.read().decode("utf-8"))
+    if finish_data.get("success") is False:
+        raise RuntimeError(f"Facebook Reels finish phase failed: {finish_data}")
+    return {"ok": True, "video_id": video_id, "publish_at": publish_at}
 
 
 def auto_schedule_video(
@@ -126,6 +174,7 @@ def auto_schedule_video(
     *,
     platforms: tuple[str, ...] = ("youtube", "facebook"),
     publish_at: str | None = None,
+    mp4_override: Path | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Schedule an approved video onto configured platforms (or return structured dry-run payload)."""
@@ -146,7 +195,16 @@ def auto_schedule_video(
     hashtags = (row["hashtags"] or "").strip()
     description = "\n\n".join(p for p in [(row["description"] or "").strip(), hashtags] if p)
     tags = [t.lstrip("#").strip() for t in hashtags.split() if t.strip()]
-    slot_iso = publish_at or compute_next_slot_iso(niche, slot_index=0)
+    if publish_at:
+        slot_iso = publish_at
+    else:
+        already_scheduled = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM videos WHERE niche = ? AND (scheduled_youtube = 1 OR scheduled_facebook = 1)",
+                (niche,),
+            ).fetchone()[0]
+        )
+        slot_iso = compute_next_slot_iso(niche, slot_index=already_scheduled)
     oauth = get_oauth_status(niche)
 
     if dry_run:
@@ -164,7 +222,7 @@ def auto_schedule_video(
         }
 
     file_paths = json.loads(row["file_paths"] or "{}")
-    mp4_path = Path(file_paths.get("mp4") or "")
+    mp4_path = mp4_override if (mp4_override and mp4_override.exists()) else Path(file_paths.get("mp4") or "")
     results: dict[str, Any] = {}
     yt_flag = int(row["scheduled_youtube"] or 0)
     fb_flag = int(row["scheduled_facebook"] or 0)
@@ -186,8 +244,11 @@ def auto_schedule_video(
             if not oauth["facebook"]:
                 results["facebook"] = {"ok": False, "error": f"Missing FB OAuth env vars for {pref}"}
                 continue
+            if not mp4_path.exists():
+                results["facebook"] = {"ok": False, "error": f"MP4 missing: {mp4_path}"}
+                continue
             try:
-                results["facebook"] = _schedule_fb_reel(title, description, slot_iso, pref)
+                results["facebook"] = _schedule_fb_reel(mp4_path, title, description, slot_iso, pref)
                 fb_flag = 1
             except (HTTPError, URLError, RuntimeError, OSError) as exc:
                 results["facebook"] = {"ok": False, "error": str(exc)}

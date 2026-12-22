@@ -465,7 +465,10 @@ def create_app(settings: Settings | None = None) -> Flask:
                     "info",
                 )
                 return redirect(url_for("review_video", video_id=video_id))
-            res = auto_schedule_video(conn, video_id)
+            local_mp4 = None
+            if is_cloud_sync_enabled():
+                local_mp4 = ensure_video_local(video_id, cfg.output_dir)
+            res = auto_schedule_video(conn, video_id, mp4_override=local_mp4)
         _sync_up()
         if res.get("ok"):
             flash(f"Video #{video_id} auto-scheduled for {res['publish_at']}!", "success")
