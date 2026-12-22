@@ -238,11 +238,6 @@
       </defs>
       <polygon id="fb-beam-l" points="0,0 240,0 780,1450 220,1450" fill="url(#beamL)"/>
       <polygon id="fb-beam-r" points="1080,0 840,0 300,1450 860,1450" fill="url(#beamR)"/>
-      <g opacity="0.16" stroke="#4ade80" stroke-width="3" fill="none">
-        <rect x="70" y="1280" width="940" height="520" rx="14"/>
-        <line x1="540" y1="1280" x2="540" y2="1800"/>
-        <circle cx="540" cy="1540" r="110"/>
-      </g>
       <g id="fb-sparks"></g>
     </g>
   </svg>
@@ -857,13 +852,15 @@
     ];
     const floatY = Math.sin(localT * 3.0) * 6;
     const zoom = lerp(1.02, 1.10, k);
-    const jersey = String(params.jersey_number || '#10');
+    const rawJersey = String(params.jersey_number || '').trim();
+    const jersey = rawJersey || '10';
     const teamCol = params.team_color || '#22C55E';
     const teamAcc = params.team_accent || '#FACC15';
     const hasPhoto = Boolean(params.image_data_uri);
 
     if (host.dataset.renderedKey !== window.__ACTIVE_SCENE_KEY) {
       host.dataset.renderedKey = window.__ACTIVE_SCENE_KEY;
+      const badgeHtml = rawJersey ? `<div style="position:absolute;bottom:2px;right:-2px;background:${teamCol};color:#FFFFFF;border:4px solid ${teamAcc};border-radius:14px;padding:4px 14px;font-size:24px;font-weight:900;box-shadow:0 6px 16px rgba(0,0,0,0.65);">${rawJersey}</div>` : '';
       const avatarHtml = hasPhoto ? `
         <div id="ps-av" style="position:relative;width:274px;height:274px;margin:0 auto 22px auto;border-radius:50%;padding:9px;
                     background:linear-gradient(135deg,${teamCol},${teamAcc},${teamCol});
@@ -871,7 +868,7 @@
           <div style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:#04210f;border:4px solid #04210f;">
             <img id="ps-img" src="${params.image_data_uri}" style="width:100%;height:100%;object-fit:cover;object-position:center 18%;filter:contrast(1.1) saturate(1.06);will-change:transform;" />
           </div>
-          <div style="position:absolute;bottom:2px;right:-2px;background:${teamCol};color:#FFFFFF;border:4px solid ${teamAcc};border-radius:14px;padding:4px 14px;font-size:24px;font-weight:900;box-shadow:0 6px 16px rgba(0,0,0,0.65);">${jersey}</div>
+          ${badgeHtml}
         </div>
       ` : `
         <div id="ps-av" style="width:240px;height:240px;margin:0 auto 22px auto;will-change:transform;">
@@ -1498,25 +1495,80 @@
           <rect x="285" y="95" width="80" height="14" rx="7" fill="#111111"/>
           <rect x="285" y="125" width="80" height="14" rx="7" fill="#111111"/>
           <rect x="285" y="155" width="80" height="14" rx="7" fill="#111111"/>
-          <!-- Clipped TV Screen -->
+          <!-- Clipped TV Screen (topic-matched animated scene or bespoke Flux comic art) -->
           <defs><clipPath id="tvScreenClip"><rect x="-365" y="-225" width="615" height="470" rx="34"/></clipPath></defs>
           <g clip-path="url(#tvScreenClip)">
-            <rect x="-365" y="-225" width="615" height="470" fill="#38BDF8"/>
-            <rect x="-365" y="105" width="615" height="160" fill="#22C55E"/>
-            <circle cx="-240" cy="-125" r="56" fill="#FDE047" stroke="#111111" stroke-width="8"/>
-            <!-- Flying Harrier Fighter Jet -->
-            <g transform="translate(${(-320 + jetX).toFixed(1)}, ${(-280 + jetY).toFixed(1)})">
-              <!-- Contrail puffs -->
-              <circle cx="-125" cy="14" r="24" fill="#FFFDF5" opacity="0.9"/>
-              <circle cx="-165" cy="10" r="18" fill="#FFFDF5" opacity="0.7"/>
-              <circle cx="-198" cy="16" r="12" fill="#FFFDF5" opacity="0.5"/>
-              <!-- Jet fuselage -->
-              <polygon points="-90,0 70,-8 125,12 65,28 -90,26" fill="#64748B" stroke="#111111" stroke-width="8"/>
-              <polygon points="-85,-2 -50,-48 -15,-2" fill="#475569" stroke="#111111" stroke-width="8"/>
-              <polygon points="-25,10 15,10 -35,54 -65,50" fill="#94A3B8" stroke="#111111" stroke-width="8"/>
-              <ellipse cx="48" cy="2" rx="28" ry="12" fill="#E0F2FE" stroke="#111111" stroke-width="6"/>
-              <rect x="-112" y="4" width="26" height="18" rx="6" fill="#F43F5E" stroke="#111111" stroke-width="6"/>
-            </g>
+            ${(() => {
+              if (params.image_data_uri) {
+                const iz = lerp(1.02, 1.14, k).toFixed(3);
+                return `<image href="${params.image_data_uri}" x="-365" y="-225" width="615" height="470" preserveAspectRatio="xMidYMid slice" transform="translate(-57,10) scale(${iz}) translate(57,-10)"/>`;
+              }
+              const topic = ((params.prop_label || '') + ' ' + (params.headline || '') + ' ' + (params.subtext || '')).toLowerCase();
+              if (/space|nasa|mars|rocket|orbit|planet|moon|unit|metric/.test(topic)) {
+                const rx = lerp(-240, 140, (localT * 0.45) % 1.0);
+                const ry = lerp(150, -140, (localT * 0.45) % 1.0);
+                return `
+                  <rect x="-365" y="-225" width="615" height="470" fill="#0F172A"/>
+                  <circle cx="-210" cy="-120" r="6" fill="#FDE047"/><circle cx="150" cy="-150" r="5" fill="#FFFDF5"/><circle cx="180" cy="80" r="7" fill="#38BDF8"/><circle cx="-260" cy="120" r="4" fill="#FFFDF5"/>
+                  <g transform="translate(80,10)"><ellipse cx="0" cy="0" rx="150" ry="38" fill="none" stroke="#F59E0B" stroke-width="10" transform="rotate(-16)"/><circle cx="0" cy="0" r="88" fill="#EA580C" stroke="#111111" stroke-width="9"/></g>
+                  <g transform="translate(${rx.toFixed(1)},${ry.toFixed(1)}) rotate(42)">
+                    <polygon points="0,-68 26,-16 26,44 -26,44 -26,-16" fill="#FFFDF5" stroke="#111111" stroke-width="8"/>
+                    <polygon points="0,-68 18,-30 -18,-30" fill="#F43F5E" stroke="#111111" stroke-width="6"/>
+                    <polygon points="-26,22 -48,54 -26,44" fill="#F43F5E" stroke="#111111" stroke-width="6"/>
+                    <polygon points="26,22 48,54 26,44" fill="#F43F5E" stroke="#111111" stroke-width="6"/>
+                    <circle cx="0" cy="-4" r="11" fill="#38BDF8" stroke="#111111" stroke-width="5"/>
+                    <polygon points="-14,44 0,${(76 + Math.sin(localT*25)*14).toFixed(1)} 14,44" fill="#FACC15"/>
+                  </g>`;
+              }
+              if (/court|law|judge|ban|treaty|sue/.test(topic)) {
+                const ga = Math.sin(localT * 6.5) * 28;
+                return `
+                  <rect x="-365" y="-225" width="615" height="470" fill="#FEF3C7"/>
+                  <rect x="-260" y="130" width="400" height="40" rx="10" fill="#78350F" stroke="#111111" stroke-width="8"/>
+                  <g transform="translate(80,120) rotate(${(-24 + ga).toFixed(1)})">
+                    <rect x="-210" y="-12" width="210" height="24" rx="8" fill="#D97706" stroke="#111111" stroke-width="8"/>
+                    <rect x="-235" y="-58" width="76" height="116" rx="16" fill="#78350F" stroke="#111111" stroke-width="9"/>
+                  </g>`;
+              }
+              if (/money|dollar|scam|million|billion|bank|hoover|cash/.test(topic)) {
+                const spin = Math.cos(localT * 4.5);
+                return `
+                  <rect x="-365" y="-225" width="615" height="470" fill="#065F46"/>
+                  <g transform="translate(-55,10) scale(${(0.35 + Math.abs(spin)*0.65).toFixed(3)},1)">
+                    <circle cx="0" cy="0" r="95" fill="#FACC15" stroke="#111111" stroke-width="10"/>
+                    <text x="0" y="34" text-anchor="middle" font-size="108" font-weight="900" fill="#111111">$</text>
+                  </g>`;
+              }
+              if (/jet|pepsi|plane|fighter|harrier/.test(topic)) {
+                return `
+                  <rect x="-365" y="-225" width="615" height="470" fill="#38BDF8"/>
+                  <rect x="-365" y="105" width="615" height="160" fill="#22C55E"/>
+                  <circle cx="-240" cy="-125" r="56" fill="#FDE047" stroke="#111111" stroke-width="8"/>
+                  <g transform="translate(${(-320 + jetX).toFixed(1)}, ${(-280 + jetY).toFixed(1)})">
+                    <circle cx="-125" cy="14" r="24" fill="#FFFDF5" opacity="0.9"/>
+                    <polygon points="-90,0 70,-8 125,12 65,28 -90,26" fill="#64748B" stroke="#111111" stroke-width="8"/>
+                    <polygon points="-85,-2 -50,-48 -15,-2" fill="#475569" stroke="#111111" stroke-width="8"/>
+                    <ellipse cx="48" cy="2" rx="28" ry="12" fill="#E0F2FE" stroke="#111111" stroke-width="6"/>
+                    <rect x="-112" y="4" width="26" height="18" rx="6" fill="#F43F5E" stroke="#111111" stroke-width="6"/>
+                  </g>`;
+              }
+              // Default: Animated Breaking News anchor desk
+              const dotOp = (Math.sin(localT * 8) > 0) ? 1 : 0.35;
+              const bob = Math.sin(localT * 5) * 8;
+              return `
+                <rect x="-365" y="-225" width="615" height="470" fill="#1E293B"/>
+                <rect x="-365" y="-225" width="615" height="72" fill="#F43F5E"/>
+                <circle cx="-315" cy="-189" r="14" fill="#FFFDF5" opacity="${dotOp}"/>
+                <text x="-280" y="-175" font-size="38" font-weight="900" fill="#FFFDF5">BREAKING NEWS</text>
+                <g transform="translate(-58,${(30 + bob).toFixed(1)})">
+                  <rect x="-78" y="38" width="156" height="140" rx="34" fill="#3B82F6" stroke="#111111" stroke-width="9"/>
+                  <polygon points="-14,44 14,44 20,130 -20,130" fill="#F43F5E" stroke="#111111" stroke-width="5"/>
+                  <circle cx="0" cy="-34" r="68" fill="#FDE68A" stroke="#111111" stroke-width="10"/>
+                  <circle cx="-22" cy="-38" r="9" fill="#111111"/><circle cx="22" cy="-38" r="9" fill="#111111"/>
+                  <line x1="-22" y1="-4" x2="22" y2="-4" stroke="#111111" stroke-width="8" stroke-linecap="round"/>
+                </g>
+                <rect x="-315" y="138" width="515" height="84" rx="12" fill="#111111" stroke="#FACC15" stroke-width="7"/>`;
+            })()}
             <!-- TV scanlines -->
             <path d="M-365,-160 H250 M-365,-90 H250 M-365,-20 H250 M-365,50 H250 M-365,120 H250 M-365,190 H250" stroke="rgba(17,17,17,0.12)" stroke-width="6"/>
           </g>
@@ -1979,7 +2031,9 @@
       const params = active.params || {};
       const activePreset = window.SCENE_DATA.style_preset || (window.SCENE_DATA.niche === 'football' ? 'football_3d' : 'space_3d');
       const uses3D = false; // Retired chunky low-poly meshes in favor of cinematic Flux backdrops + crisp motion graphics
-      host.style.transform = 'scale(1.0)';
+      const enterP = easeOutCubic(clamp(localT / 0.22, 0, 1));
+      host.style.transform = `scale(${lerp(1.055, 1.0, enterP).toFixed(3)}) translateY(${lerp(22, 0, enterP).toFixed(1)}px)`;
+      host.style.opacity = lerp(0.32, 1.0, enterP).toFixed(3);
 
       if (params.light_flip) {
         stage.classList.add('light-mode');

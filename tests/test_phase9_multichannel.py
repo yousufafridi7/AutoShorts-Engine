@@ -302,3 +302,124 @@ def test_anti_slop_layout_whitelist_and_upgraded_hooks(tmp_path: Path, monkeypat
     clipd_payload = _build_render_payload("internet_drama", sample_script, voice_res, cfg)
     assert clipd_payload["scenes"][0]["layout"] in ("kinetic_number_slam", "clipd_subject_cutout")
     assert all(s["layout"] in CHANNEL_RENDER_LAYOUTS["internet_drama"] for s in clipd_payload["scenes"])
+
+
+def test_v2_hook_dedup_mapit_years_clipd_hook_and_429_defer(tmp_path: Path, monkeypatch) -> None:
+    from app.media_gen import FluxQuotaExceededError
+    from app.planner import (
+        SceneParameters,
+        ScriptJSON,
+        ScriptScene,
+        check_numbers_and_entities,
+        dedup_hook_and_scene1,
+    )
+    from app.worker import _build_render_payload, process_video_job
+
+    # 1) Hook dedup strips repeated hook sentence from S1
+    dup = ScriptJSON(
+        hook="A tiny typing error crashed a Mars probe.",
+        scenes=[
+            ScriptScene(
+                layout="cartoon_courtroom",
+                narration="A tiny typing error crashed a Mars probe. Two teams mixed up metric and imperial units.",
+                parameters=SceneParameters(headline="OOPS"),
+            ),
+            ScriptScene(
+                layout="cartoon_panel",
+                narration="The probe vanished in seconds.",
+                parameters=SceneParameters(headline="GONE"),
+            ),
+        ],
+        title="Units Typo",
+        description="Source: NASA",
+        hashtags=["comedy"],
+    )
+    deduped = dedup_hook_and_scene1(dup)
+    assert not deduped.scenes[0].narration.lower().startswith("a tiny typing error")
+    assert "Two teams mixed up" in deduped.scenes[0].narration
+
+    # 2) MAPIT check allows 2024/2026 context years and numbers present in title/claim
+    fact = {
+        "title": "The 1999 Border Redraw",
+        "claim_text": "In 2026, two nations still dispute the 1999 border map.",
+        "key_numbers": "[]",
+        "named_entities": "[]",
+        "source_name": "Archive",
+    }
+    s_map = ScriptJSON(
+        hook="In 2024 and 2026, this 1999 border still causes tension.",
+        scenes=[
+            ScriptScene(
+                layout="map_satellite_fly",
+                narration="The 1999 line never matched real geography.",
+                parameters=SceneParameters(headline="1999 BORDER"),
+            ),
+        ],
+        title="The 1999 Border",
+        description="Source: Archive",
+        hashtags=["maps"],
+    )
+    assert check_numbers_and_entities(s_map, fact) == []
+
+    # 3) CLIPD S0 Hook is ALWAYS kinetic_number_slam (never duplicates S1 cutout photo)
+    monkeypatch.delenv("CF_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CF_API_TOKEN", raising=False)
+    cfg = _make_settings(tmp_path)
+    voice_res = {
+        "duration_sec": 8.0,
+        "words": [],
+        "segment_timings": [{"start": 0.0, "end": 4.0}, {"start": 4.0, "end": 8.0}],
+    }
+    clipd_script = {
+        "hook": "One drop of blood fooled billions.",
+        "scenes": [
+            {
+                "layout": "clipd_subject_cutout",
+                "narration": "Elizabeth Holmes raised nine billion dollars.",
+                "parameters": {"headline": "THERANOS", "photo_query": "Elizabeth Holmes"},
+            }
+        ],
+    }
+    cp = _build_render_payload("internet_drama", clipd_script, voice_res, cfg)
+    assert cp["scenes"][0]["layout"] == "kinetic_number_slam"
+    assert cp["scenes"][1]["layout"] == "clipd_subject_cutout"
+
+    # 4) FluxQuotaExceededError causes process_video_job to defer cleanly (no slop upload!)
+    init_db(cfg.db_path)
+    with get_connection(cfg.db_path) as conn:
+        fid = insert_fact(
+            conn,
+            niche="dark_anime",
+            title="Test Anime",
+            claim_text="Dark anime lore.",
+            key_numbers=[],
+            named_entities=[],
+            source_name="Archive",
+            source_url="https://example.com",
+            status="verified",
+        )
+        vid = create_video_job(conn, fid, "dark_anime")
+        wdir = cfg.output_dir / f"video_{vid}"
+        wdir.mkdir(parents=True, exist_ok=True)
+        (wdir / "voice_mastered.wav").write_bytes(b"RIFF")
+        (wdir / "voice_timings.json").write_text('{"duration_sec":4.0,"words":[],"segment_timings":[{"start":0.0,"end":4.0}]}', encoding="utf-8")
+        import json
+        conn.execute(
+            "UPDATE videos SET status='voiced', current_stage='voiced', script_json=?, file_paths=? WHERE id=?",
+            (
+                json.dumps({"hook": "Dark secret.", "scenes": [{"layout": "anime_keyframe_25d", "narration": "A chilling twist.", "parameters": {"headline": "SECRET"}}]}),
+                json.dumps({"voice_mastered": str(wdir / "voice_mastered.wav"), "voice_timings": str(wdir / "voice_timings.json")}),
+                vid,
+            ),
+        )
+        conn.commit()
+
+        import app.worker as worker_mod
+
+        def _raise_429(*_a, **_kw):
+            raise FluxQuotaExceededError("HTTP 429 daily limit")
+
+        monkeypatch.setattr(worker_mod, "_build_render_payload", _raise_429)
+        res = process_video_job(conn, vid, cfg)
+        assert res["deferred"] is True
+        assert res["status"] == "voiced"

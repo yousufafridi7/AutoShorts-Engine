@@ -15,6 +15,10 @@ from urllib.request import Request, urlopen
 
 CF_FLUX_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 DEFAULT_UA = "AutoShortsEngine/1.0 (https://github.com/yousufafridi7/AutoShorts-Engine)"
+
+
+class FluxQuotaExceededError(RuntimeError):
+    """Raised when Cloudflare Workers AI returns HTTP 429 (daily 10,000 neuron limit reached)."""
 _ROOT = Path(__file__).resolve().parent.parent
 FLUX_CACHE_DIR = _ROOT / "output" / "flux_cache"
 MAP_CACHE_DIR = _ROOT / "output" / "map_cache"
@@ -67,6 +71,7 @@ def generate_anime_keyframe_uri(
     api_token: str | None = None,
     timeout: int = 60,
     cache_dir: Path | None = None,
+    raise_on_429: bool = False,
 ) -> str:
     """
     Generate a moody dark anime keyframe via Cloudflare Workers AI Flux free tier.
@@ -131,6 +136,10 @@ def generate_anime_keyframe_uri(
             except Exception:
                 pass
             print(f"[Flux] attempt {attempt+1} HTTP {exc.code}: {err_body}", flush=True)
+            if exc.code == 429:
+                if raise_on_429:
+                    raise FluxQuotaExceededError(f"Cloudflare Flux HTTP 429: {err_body}") from exc
+                return _build_offline_anime_svg_uri(prompt)
             if attempt < 2:
                 _time.sleep(2.5)
         except (URLError, TimeoutError, OSError) as exc:
@@ -149,6 +158,7 @@ def generate_themed_keyframe_uri(
     api_token: str | None = None,
     timeout: int = 60,
     cache_dir: Path | None = None,
+    raise_on_429: bool = False,
 ) -> str:
     """
     Generate a themed 9:16 keyframe via Cloudflare Workers AI Flux free tier with disk caching.
@@ -206,6 +216,10 @@ def generate_themed_keyframe_uri(
             except Exception:
                 pass
             print(f"[Flux] attempt {attempt+1} HTTP {exc.code}: {err_body}", flush=True)
+            if exc.code == 429:
+                if raise_on_429:
+                    raise FluxQuotaExceededError(f"Cloudflare Flux HTTP 429: {err_body}") from exc
+                return ""
             if attempt < 2:
                 _time.sleep(2.5)
         except (URLError, TimeoutError, OSError) as exc:
@@ -222,6 +236,7 @@ def generate_space_keyframe_uri(
     api_token: str | None = None,
     timeout: int = 60,
     cache_dir: Path | None = None,
+    raise_on_429: bool = False,
 ) -> str:
     """Generate photorealistic deep-space astrophotography keyframe for ORBX."""
     style = (
@@ -230,7 +245,13 @@ def generate_space_keyframe_uri(
         "vertical 9:16 composition, no text, no watermark"
     )
     return generate_themed_keyframe_uri(
-        prompt, style, account_id=account_id, api_token=api_token, timeout=timeout, cache_dir=cache_dir
+        prompt,
+        style,
+        account_id=account_id,
+        api_token=api_token,
+        timeout=timeout,
+        cache_dir=cache_dir,
+        raise_on_429=raise_on_429,
     )
 
 
@@ -241,6 +262,7 @@ def generate_football_backdrop_uri(
     api_token: str | None = None,
     timeout: int = 60,
     cache_dir: Path | None = None,
+    raise_on_429: bool = False,
 ) -> str:
     """Generate moody floodlit dark football stadium backdrop for MatchMystery."""
     style = (
@@ -249,8 +271,86 @@ def generate_football_backdrop_uri(
         "vertical 9:16 composition, no text, no logos, no watermark"
     )
     return generate_themed_keyframe_uri(
-        prompt, style, account_id=account_id, api_token=api_token, timeout=timeout, cache_dir=cache_dir
+        prompt,
+        style,
+        account_id=account_id,
+        api_token=api_token,
+        timeout=timeout,
+        cache_dir=cache_dir,
+        raise_on_429=raise_on_429,
     )
+
+
+def generate_comic_panel_uri(
+    prompt: str,
+    *,
+    account_id: str | None = None,
+    api_token: str | None = None,
+    timeout: int = 60,
+    cache_dir: Path | None = None,
+    raise_on_429: bool = False,
+) -> str:
+    """Generate bold satirical flat-vector comic panel illustration for SNARK."""
+    style = (
+        "bold flat-vector satirical comic illustration, thick black ink outlines, vibrant hazard yellow "
+        "coral red and teal pop-art print style, expressive cartoon scene, vertical 9:16, "
+        "no text, no speech bubbles, no watermark"
+    )
+    return generate_themed_keyframe_uri(
+        prompt,
+        style,
+        account_id=account_id,
+        api_token=api_token,
+        timeout=timeout,
+        cache_dir=cache_dir,
+        raise_on_429=raise_on_429,
+    )
+
+
+def fetch_nasa_space_photo_uri(
+    query: str,
+    *,
+    timeout: int = 12,
+    cache_dir: Path | None = None,
+) -> str:
+    """
+    Fetch a real, free, unlimited NASA Hubble/JWST/mission JPEG from images-api.nasa.gov (0 CF neurons).
+    Cached under output/media_cache/nasa_<hash>.jpg. Returns data URI or '' on failure.
+    """
+    clean_q = (query or "").strip()
+    if not clean_q:
+        return ""
+    cdir = cache_dir if cache_dir is not None else MEDIA_CACHE_DIR
+    meta_cache = cdir / f"nasa_query_{_cache_key(clean_q.lower())}.txt"
+    if meta_cache.exists():
+        cached_url = meta_cache.read_text(encoding="utf-8").strip()
+        if cached_url:
+            uri = _download_image_as_data_uri(cached_url, cdir, timeout)
+            if uri:
+                return uri
+
+    api_url = f"https://images-api.nasa.gov/search?q={quote(clean_q)}&media_type=image&page_size=6"
+    try:
+        raw, _ = _http_get_bytes(api_url, timeout=timeout)
+        data = json.loads(raw.decode("utf-8"))
+        items = (data.get("collection") or {}).get("items") or []
+        for item in items:
+            links = item.get("links") or []
+            for lnk in links:
+                href = str(lnk.get("href") or "")
+                low = href.lower().split("?")[0]
+                if href and (low.endswith(".jpg") or low.endswith(".jpeg") or low.endswith(".png")):
+                    uri = _download_image_as_data_uri(href, cdir, timeout)
+                    if uri:
+                        try:
+                            cdir.mkdir(parents=True, exist_ok=True)
+                            meta_cache.write_text(href, encoding="utf-8")
+                        except OSError:
+                            pass
+                        return uri
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
+        pass
+    return ""
 
 
 def _lonlat_to_tile_float(lon: float, lat: float, zoom: int) -> tuple[float, float]:

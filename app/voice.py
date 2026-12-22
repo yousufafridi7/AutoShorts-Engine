@@ -185,13 +185,25 @@ def synthesize_script(
     speed: float = 1.11,
     pipeline=None,
 ) -> dict[str, Any]:
-    """Synthesize a structured script JSON (hook + scenes[].narration)."""
+    """Synthesize a structured script JSON (hook + scenes[].narration) with hook-dedup guard."""
+    import re
+
     segments: list[str] = []
     hook = (script_json.get("hook") or "").strip()
     if hook:
         segments.append(hook)
-    for scene in script_json.get("scenes", []):
+    hook_words = set(re.findall(r"[a-z0-9]+", hook.lower()))
+    for idx, scene in enumerate(script_json.get("scenes", [])):
         narr = (scene.get("narration") or "").strip()
+        if idx == 0 and hook and narr:
+            # Strip repeated opening hook sentence so the narrator never speaks the same line twice
+            if narr.lower().startswith(hook.lower()):
+                narr = narr[len(hook):].lstrip(" .,-—:;!?")
+            else:
+                parts = re.split(r"(?<=[.!?])\s+", narr, maxsplit=1)
+                first_words = set(re.findall(r"[a-z0-9]+", parts[0].lower()))
+                if hook_words and first_words and (len(hook_words & first_words) / max(1, len(hook_words)) >= 0.65):
+                    narr = parts[1].strip() if len(parts) > 1 else ""
         if narr:
             segments.append(narr)
 

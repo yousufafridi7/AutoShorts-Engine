@@ -153,24 +153,39 @@ def create_app(settings: Settings | None = None) -> Flask:
     # -----------------------------------------------------------------------
 
     _last_auto_chain = [0.0]
+    DAILY_AUTO_RENDER_CAP = 24
 
     @flask_app.get("/health")
     def health():
         sync_db_if_stale(cfg.db_path)
+        today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         with get_connection(cfg.db_path) as conn:
             fact_count = conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
             video_count = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
             backlog = conn.execute(
                 "SELECT COUNT(*) FROM videos WHERE status IN ('queued', 'scripted', 'voiced')"
             ).fetchone()[0]
-        if is_cloud_sync_enabled() and backlog > 0 and (time.time() - _last_auto_chain[0] >= 180):
+            rendered_today = conn.execute(
+                """
+                SELECT COUNT(*) FROM videos
+                WHERE status IN ('pending_review', 'approved', 'downloaded', 'scheduled')
+                  AND updated_at >= ?
+                """,
+                (today_prefix,),
+            ).fetchone()[0]
+        if (
+            is_cloud_sync_enabled()
+            and backlog > 0
+            and rendered_today < DAILY_AUTO_RENDER_CAP
+            and (time.time() - _last_auto_chain[0] >= 180)
+        ):
             _last_auto_chain[0] = time.time()
             try:
                 if not is_render_workflow_running():
                     trigger_github_render_workflow()
             except Exception:
                 pass
-        return jsonify({"status": "ok", "facts": fact_count, "videos": video_count, "backlog": backlog})
+        return jsonify({"status": "ok", "facts": fact_count, "videos": video_count, "backlog": backlog, "rendered_today": rendered_today})
 
     @flask_app.route("/login", methods=["GET", "POST"])
     def login():

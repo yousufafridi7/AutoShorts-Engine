@@ -94,13 +94,38 @@ CHANNEL_RENDER_LAYOUTS: dict[str, list[str]] = {
 }
 
 _CHANNEL_SCENE_VISUAL_RULES: dict[str, str] = {
-    "space": "MANDATORY FOR EVERY `space` SCENE: include a vivid, beat-specific `flux_prompt` describing deep-space cinematography matching that exact sentence (zero text/watermarks in image).",
-    "football": "MANDATORY FOR EVERY `football` SCENE: include a vivid `flux_prompt` (night stadium/pitch atmosphere), club/nation hex colors (`team_color`/`team_accent` or `team_a_color`/`team_b_color`), and real `name` (player) or `photo_query` (stadium/player).",
-    "dark_anime": "MANDATORY FOR EVERY `dark_anime` SCENE: include a UNIQUE vivid `flux_prompt` (plus `flux_prompt_2` on `anime_manga_split`) matching that exact beat and `camera_motion` ('zoom_in'|'zoom_out'|'pan_left'|'pan_right'|'shake').",
+    "space": "MANDATORY FOR EVERY `space` SCENE: include `nasa_query` (2-4 word real NASA archive query like 'neutron star', 'black hole', 'nebula') AND a vivid beat-specific `flux_prompt` describing deep-space cinematography matching that exact sentence (zero text).",
+    "football": "MANDATORY FOR `football` SCENES: ONLY use `tactical_pitch_arrow` when the sentence actually describes an on-pitch play/formation (NOT for referee/rule/card stories!). Include real Wikipedia `photo_query` or player `name` AND vivid story-matched `flux_prompt` (e.g. '1966 London red yellow traffic light in night rain'). NEVER set `jersey_number` for referees, coaches, or officials!",
+    "dark_anime": "MANDATORY FOR EVERY `dark_anime` SCENE: ZERO boring Wikipedia book-report openings ('In 1988, director X released...'). Write chilling dark-lore / psychological twist / forbidden-secret narration. Include a UNIQUE vivid `flux_prompt` (plus `flux_prompt_2` on `anime_manga_split`) matching that exact beat and `camera_motion`.",
     "geopolitics_jh": "MANDATORY FOR EVERY `geopolitics_jh` SCENE: include accurate `focus_lon` & `focus_lat` floats for the real place discussed, real Wikipedia `photo_query` (plus `photo_query_2` on `map_vs_split`), and `zoom_start`/`zoom_end`.",
-    "sarcastic_cartoon": "MANDATORY FOR EVERY `sarcastic_cartoon` SCENE: rotate across all 5 comic scenes (`cartoon_tv_ad`, `cartoon_money_hustle`, `cartoon_boardroom_panic`, `cartoon_courtroom`, `cartoon_panel`) with punchy `headline`, `prop_label`, `price_tag`, `bubble_text`, `subtext` — NEVER repeat consecutive layouts.",
-    "internet_drama": "MANDATORY FOR EVERY `internet_drama` SCENE: rotate across `kinetic_number_slam`, `clipd_subject_cutout` (with real Wikipedia `photo_query`), `clipd_headline_stack` (3 short headlines), `clipd_phone_block`, `clipd_calendar_crash` (`days_count`, `peak_val`, `end_val`, `drop_badge`), and `creator_card_crash` (`handle`, `ring_text`, `drop_badge`, `peak_val`, `end_val`).",
+    "sarcastic_cartoon": "MANDATORY FOR EVERY `sarcastic_cartoon` SCENE: witty deadpan sarcastic storytelling, rotating across all 5 comic scenes with ZERO consecutive repeats. Include `flux_prompt` (satirical cartoon scene matching that exact beat), `prop_label`, `price_tag`, `bubble_text`, `subtext`.",
+    "internet_drama": "MANDATORY FOR EVERY `internet_drama` SCENE: start Scene 1 with `clipd_subject_cutout` (real Wikipedia `photo_query`), then rapidly rotate `kinetic_number_slam`, `clipd_headline_stack` (3 short headlines), `clipd_calendar_crash` (`days_count`, `peak_val`, `end_val`, `drop_badge`), `creator_card_crash` (`handle`, `ring_text`, `drop_badge`, `peak_val`, `end_val`), `clipd_phone_block`.",
 }
+
+
+def dedup_hook_and_scene1(script: "ScriptJSON") -> "ScriptJSON":
+    """Strip any repeated opening hook sentence from Scene 1 narration."""
+    if not script.scenes:
+        return script
+    hook = (script.hook or "").strip()
+    if not hook:
+        return script
+    s0 = script.scenes[0]
+    narr = (s0.narration or "").strip()
+    if not narr:
+        return script
+    if narr.lower().startswith(hook.lower()):
+        trimmed = narr[len(hook):].lstrip(" .,-—:;!?")
+        if trimmed:
+            s0.narration = trimmed
+        return script
+    hook_words = set(re.findall(r"[a-z0-9]+", hook.lower()))
+    parts = re.split(r"(?<=[.!?])\s+", narr, maxsplit=1)
+    first_words = set(re.findall(r"[a-z0-9]+", parts[0].lower()))
+    if hook_words and first_words and (len(hook_words & first_words) / max(1, len(hook_words)) >= 0.65):
+        if len(parts) > 1 and parts[1].strip():
+            s0.narration = parts[1].strip()
+    return script
 
 
 def enforce_channel_layouts(script: "ScriptJSON", niche: str) -> "ScriptJSON":
@@ -230,18 +255,29 @@ class SceneParameters(BaseModel):
     team_b_label: str | None = None
     star_player: str | None = None
     photo_caption: str | None = None
+    jersey_number: str | None = None
+    nasa_query: str | None = None
+
+
+class ScriptCouncilVerdict(BaseModel):
+    hook_score: float = Field(description="1-10 scroll-stopping power of 0-2s hook")
+    visual_sync_score: float = Field(description="1-10 how tightly each visual matches its spoken line")
+    payoff_score: float = Field(description="1-10 ending twist, pacing, and zero Wikipedia slop")
+    overall_score: float = Field(description="Average score 1-10")
+    passed: bool = Field(description="True only if overall_score >= 8.5")
+    revision_feedback: str = Field(default="", description="Concrete fix instructions if failed")
 
 
 class ScriptScene(BaseModel):
     layout: str = Field(description="Layout ID from the available layouts list")
-    narration: str = Field(description="Punchy spoken narration for this visual beat (12-28 words)")
+    narration: str = Field(description="Punchy spoken narration for this visual beat (10-22 words)")
     parameters: SceneParameters = Field(description="Layout-specific parameters")
     sound_events: list[SoundEvent] = Field(default_factory=list, description="SFX triggers for this scene")
 
 
 class ScriptJSON(BaseModel):
-    hook: str = Field(description="Opening hook narration (8-16 words, attention-grabbing)")
-    scenes: list[ScriptScene] = Field(description="5-6 fast-paced visual beats (each 12-25 words, 4-8 seconds), NEVER repeating the same layout twice in a row")
+    hook: str = Field(description="Opening hook narration (8-14 words, immediate scroll-stopper)")
+    scenes: list[ScriptScene] = Field(description="6-8 fast-paced visual beats (each 10-22 words, 3.5-5.5s), NEVER repeating the hook line or same layout twice in a row")
     title: str = Field(description="YouTube Shorts title (max 80 chars)")
     description: str = Field(description="YouTube description with source credit (max 300 chars)")
     hashtags: list[str] = Field(description="3-5 relevant hashtags without # prefix")
@@ -568,6 +604,7 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
 {channel_visual_rule}
 8. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
 9. {hook_instruction}
+   - NEVER repeat the hook sentence inside Scene 1's narration — Scene 1 must immediately advance the story!
 10. Each scene needs: layout ID, narration text (25-45 words), layout parameters, and optional sound events.
 11. IMPORTANT: Never put framework labels like "THE CONTEXT", "THE LEAN", or "THE SNAPBACK" as on-screen text — use real topic labels!
 12. Layout parameters vary by layout:
@@ -838,10 +875,13 @@ def check_numbers_and_entities(script: ScriptJSON, fact: dict[str, Any]) -> list
     title = fact.get("title", "")
     source_name = fact.get("source_name", "")
 
-    # Build allowed number representations
+    # Build allowed number representations (include numbers appearing in title + claim_text too)
     allowed_numbers: set[str] = set()
     for num in key_numbers_raw:
         allowed_numbers.update(_normalize_number(num))
+    for text in (title, claim_text):
+        for raw_n in re.findall(r'\b\d[\d,]*\.?\d*\b', text):
+            allowed_numbers.update(_normalize_number(raw_n))
 
     # Build allowed entity names (case-insensitive)
     allowed_entities: set[str] = set()
@@ -857,9 +897,10 @@ def check_numbers_and_entities(script: ScriptJSON, fact: dict[str, Any]) -> list
     all_text = _extract_all_text(script)
 
     # Check numbers: find all numbers in script text
+    common_context_nums = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "20", "50", "100", "2024", "2025", "2026"}
     script_numbers = re.findall(r'\b\d[\d,]*\.?\d*\b', all_text)
     for sn in script_numbers:
-        if sn in {"0", "1", "2", "3", "4", "5"}:
+        if sn in common_context_nums:
             continue
         sn_normalized = _normalize_number(sn)
         if not sn_normalized.intersection(allowed_numbers):
@@ -975,12 +1016,59 @@ If any claim is NOT supported, list each unsupported claim as a string.
 # Main planner entry point
 # ---------------------------------------------------------------------------
 
+def critique_script_and_storyboard(
+    script: ScriptJSON,
+    fact: dict[str, Any],
+    niche: str,
+) -> ScriptCouncilVerdict:
+    """Stage 1 Script & Storyboard Council: hard >= 8.5/10 retention & visual-sync gate."""
+    from google.genai import types
+
+    settings = get_settings()
+    scenes_summary = "\n".join(
+        f"  Beat {i+1} [{s.layout}]: {s.narration} | visuals={s.parameters.model_dump(exclude_none=True)}"
+        for i, s in enumerate(script.scenes)
+    )
+    prompt = f"""You are the adversarial Script & Storyboard Council for a high-retention vertical Shorts empire ({niche}).
+Score this draft 1-10 harshly. Reject boring Wikipedia summaries, repeated hooks, or generic/mismatched visuals!
+
+FACT: {fact.get('title', '')} — {fact.get('claim_text', '')}
+HOOK: {script.hook}
+STORYBOARD:
+{scenes_summary}
+
+Scoring rules:
+- hook_score (1-10): Would a scrolling stranger stop in 0-2 seconds? Textbook intros = <= 5.
+- visual_sync_score (1-10): Does EVERY beat's layout + flux_prompt/nasa_query/photo_query specifically visualize that exact sentence (NO random unrelated pitch/card/generic scene)?
+- payoff_score (1-10): Fast pacing, strong reveal/twist, zero hook repetition in Beat 1.
+- overall_score: average of the 3.
+- passed: true ONLY if overall_score >= 8.5.
+- revision_feedback: If failed, give 1-2 blunt sentences telling the writer exactly what to fix."""
+
+    response = _generate_with_fallback(
+        model=settings.gemini_checker_model,
+        fallback_model="gemini-3.5-flash-lite",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ScriptCouncilVerdict,
+            temperature=0.2,
+        ),
+    )
+    verdict = response.parsed or ScriptCouncilVerdict.model_validate_json(response.text)
+    avg = round((float(verdict.hook_score) + float(verdict.visual_sync_score) + float(verdict.payoff_score)) / 3.0, 2)
+    verdict.overall_score = avg
+    verdict.passed = avg >= 8.5
+    return verdict
+
+
 def plan_script(
     conn: sqlite3.Connection,
     fact_id: int,
     *,
-    max_retries: int = 1,
+    max_retries: int = 2,
     feedback_note: str | None = None,
+    run_council_gate: bool = True,
 ) -> dict[str, Any]:
     """
     Full planning pipeline for a single fact:
@@ -1023,8 +1111,9 @@ def plan_script(
                 feedback_note=feedback_note,
             )
 
-            # Step 3: Humanizer & Voice-Profile Polish + strict channel layout gate
+            # Step 3: Humanizer, Hook-Dedup, and strict channel layout gate
             script = humanize_script(script, fact)
+            script = dedup_hook_and_scene1(script)
             script = enforce_channel_layouts(script, niche)
 
             # Step 4: Code check - numbers and entities
@@ -1039,12 +1128,31 @@ def plan_script(
                 last_error = f"Model check failed: {'; '.join(model_violations)}"
                 continue
 
+            # Step 6: Script & Storyboard Council Gate (>= 8.5/10)
+            council_score: float | None = None
+            if run_council_gate:
+                try:
+                    verdict = critique_script_and_storyboard(script, fact, niche)
+                    council_score = verdict.overall_score
+                    if not verdict.passed and attempt < max_retries:
+                        fb_extra = verdict.revision_feedback or "Improve 0-2s hook, pacing, and beat-to-visual match."
+                        feedback_note = f"{feedback_note or ''}\nCOUNCIL REWRITE ({verdict.overall_score}/10): {fb_extra}".strip()
+                        last_error = f"Council gate failed ({verdict.overall_score}/10): {fb_extra}"
+                        continue
+                except Exception as c_exc:
+                    print(f"[Council] skipped non-fatal check: {c_exc}", flush=True)
+
+            script_dump = script.model_dump(exclude_none=True)
+            if council_score is not None:
+                script_dump["council_score"] = council_score
+
             # All checks passed
             return {
                 "success": True,
-                "script_json": script.model_dump(exclude_none=True),
+                "script_json": script_dump,
                 "story_format": story_format,
                 "lead_layout": lead_layout,
+                "council_score": council_score,
                 "error": None,
             }
 

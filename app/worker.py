@@ -114,6 +114,8 @@ def _build_render_payload(
     script_json: dict[str, Any],
     voice_result: dict[str, Any],
     settings: Settings,
+    *,
+    strict_flux: bool = False,
 ) -> dict[str, Any]:
     """Assemble the deterministic stage.html payload from script + real voice timings."""
     seg_timings = voice_result["segment_timings"]
@@ -143,8 +145,11 @@ def _build_render_payload(
     allowed_set = set(allowed_layouts)
 
     def _short_words(text: str, max_words: int = 6) -> str:
-        words = [w for w in (text or "").split() if w.strip()]
-        return " ".join(words[:max_words]).strip()
+        words = [w for w in (text or "").split() if w.strip()][:max_words]
+        stop_tail = {"a", "an", "the", "of", "to", "in", "on", "at", "for", "with", "and", "or", "by", "as", "is", "are", "was", "were"}
+        while len(words) > 2 and words[-1].lower().strip(".,!?;:\"'") in stop_tail:
+            words.pop()
+        return " ".join(words).strip()
 
     if has_hook and seg_timings:
         hook_timing = seg_timings[0]
@@ -166,7 +171,8 @@ def _build_render_payload(
             hook_layout = "anime_keyframe_25d"
             hook_params["camera_motion"] = "zoom_in"
             hook_params["image_data_uri"] = generate_anime_keyframe_uri(
-                f"{hook_text} dramatic opening establishing shot, wide moody dark anime composition"
+                f"{hook_text} dramatic opening establishing shot, wide moody dark anime composition",
+                raise_on_429=strict_flux,
             )
         elif niche == "geopolitics_jh":
             from app.media_gen import fetch_satellite_tiles
@@ -178,27 +184,31 @@ def _build_render_payload(
             hook_params["zoom_end"] = 2.05
             hook_params["sat_map"] = fetch_satellite_tiles(float(default_lon), float(default_lat), zoom=6)
         elif niche == "sarcastic_cartoon":
+            from app.media_gen import generate_comic_panel_uri
+
             hook_layout = "cartoon_panel" if first_layout == "cartoon_tv_ad" else "cartoon_tv_ad"
             hook_params["price_tag"] = "TRUE STORY"
             hook_params["prop_label"] = first_params.get("prop_label") or "NEWS FLASH"
+            c_uri = generate_comic_panel_uri(
+                f"{hook_text} hilarious satirical cartoon establishing shot",
+                raise_on_429=False,
+            )
+            if c_uri:
+                hook_params["image_data_uri"] = c_uri
         elif niche == "internet_drama":
-            if first_params.get("photo_query"):
-                from app.media_gen import fetch_wikimedia_photo_uri
-
-                hook_layout = "clipd_subject_cutout"
-                hook_params["photo_query"] = str(first_params["photo_query"])
-                p_uri = fetch_wikimedia_photo_uri(str(first_params["photo_query"]))
-                if p_uri:
-                    hook_params["photo_uri"] = p_uri
-            else:
-                hook_layout = "kinetic_number_slam"
+            # Always open CLIPD with explosive kinetic_number_slam so it NEVER duplicates S1's cutout photo!
+            hook_layout = "kinetic_number_slam"
+            hook_params["kicker"] = "CLIPD // RECEIPTS"
         elif niche == "space":
-            from app.media_gen import generate_space_keyframe_uri
+            from app.media_gen import fetch_nasa_space_photo_uri, generate_space_keyframe_uri
 
             hook_layout = "kinetic_headline"
-            s_uri = generate_space_keyframe_uri(
-                f"{hook_text} dramatic wide establishing deep space cinematography, glowing nebula"
-            )
+            s_uri = fetch_nasa_space_photo_uri(str(first_params.get("nasa_query") or _short_words(hook_text, 4)))
+            if not s_uri:
+                s_uri = generate_space_keyframe_uri(
+                    f"{hook_text} dramatic wide establishing deep space cinematography, glowing nebula",
+                    raise_on_429=strict_flux,
+                )
             if s_uri:
                 hook_params["image_data_uri"] = s_uri
         elif niche == "football":
@@ -206,7 +216,8 @@ def _build_render_payload(
 
             hook_layout = "kinetic_headline"
             f_uri = generate_football_backdrop_uri(
-                f"{hook_text} dramatic wide establishing night football stadium floodlights, misty pitch"
+                f"{hook_text} dramatic wide establishing night football stadium floodlights, misty pitch",
+                raise_on_429=strict_flux,
             )
             if f_uri:
                 hook_params["bg_data_uri"] = f_uri
@@ -228,6 +239,8 @@ def _build_render_payload(
         })
 
     prev_layout = render_scenes[-1]["layout"] if render_scenes else ""
+    hero_football_bg = str(render_scenes[-1]["params"].get("bg_data_uri") or "") if (niche == "football" and render_scenes) else ""
+    football_flux_used = 1 if hero_football_bg else 0
     remap_cursor = 0
 
     for idx, sc in enumerate(raw_scenes):
@@ -266,7 +279,8 @@ def _build_render_payload(
             from app.media_gen import generate_anime_keyframe_uri
 
             params["image_data_uri"] = generate_anime_keyframe_uri(
-                str(params.get("flux_prompt") or f"{params.get('headline') or ''} {narration}".strip() or "dark anime scene")
+                str(params.get("flux_prompt") or f"{params.get('headline') or ''} {narration}".strip() or "dark anime scene"),
+                raise_on_429=strict_flux,
             )
             params.setdefault("camera_motion", "zoom_in" if idx % 2 == 0 else "pan_right")
         elif layout_id == "anime_manga_split":
@@ -274,11 +288,13 @@ def _build_render_payload(
 
             if not params.get("image_data_uri"):
                 params["image_data_uri"] = generate_anime_keyframe_uri(
-                    str(params.get("flux_prompt") or params.get("headline") or narration or "dark anime duel")
+                    str(params.get("flux_prompt") or params.get("headline") or narration or "dark anime duel"),
+                    raise_on_429=strict_flux,
                 )
             if not params.get("image_data_uri_2"):
                 params["image_data_uri_2"] = generate_anime_keyframe_uri(
-                    str(params.get("flux_prompt_2") or f"close up dramatic angle {narration}" or "lone swordsman in rain")
+                    str(params.get("flux_prompt_2") or f"close up dramatic angle {narration}" or "lone swordsman in rain"),
+                    raise_on_429=strict_flux,
                 )
         elif layout_id in ("map_satellite_fly", "map_photo_popup", "map_vs_split", "geo_map_highlight"):
             from app.media_gen import fetch_satellite_tiles, fetch_wikimedia_photo_uri
@@ -326,32 +342,47 @@ def _build_render_payload(
             params.setdefault("end_val", "10K")
 
         if niche == "space" and not params.get("image_data_uri"):
-            from app.media_gen import generate_space_keyframe_uri
+            from app.media_gen import fetch_nasa_space_photo_uri, generate_space_keyframe_uri
 
-            s_prompt = str(
-                params.get("flux_prompt")
-                or f"{params.get('headline') or params.get('planet_name') or ''} {narration} dramatic deep space astronomy art"
-            )
-            s_uri = generate_space_keyframe_uri(s_prompt)
+            nq = str(params.get("nasa_query") or params.get("planet_name") or params.get("headline") or _short_words(narration, 3))
+            s_uri = fetch_nasa_space_photo_uri(nq)
+            if not s_uri:
+                s_prompt = str(
+                    params.get("flux_prompt")
+                    or f"{params.get('headline') or params.get('planet_name') or ''} {narration} dramatic deep space astronomy art"
+                )
+                s_uri = generate_space_keyframe_uri(s_prompt, raise_on_429=strict_flux)
             if s_uri:
                 params["image_data_uri"] = s_uri
         elif niche == "football":
             if not params.get("bg_data_uri"):
-                from app.media_gen import generate_football_backdrop_uri
+                if football_flux_used < 2:
+                    from app.media_gen import generate_football_backdrop_uri
 
-                f_prompt = str(
-                    params.get("flux_prompt")
-                    or f"{params.get('headline') or ''} {narration} dramatic night football stadium floodlights"
-                )
-                f_uri = generate_football_backdrop_uri(f_prompt)
-                if f_uri:
-                    params["bg_data_uri"] = f_uri
+                    f_prompt = str(
+                        params.get("flux_prompt")
+                        or f"{params.get('headline') or ''} {narration} dramatic night football stadium floodlights"
+                    )
+                    f_uri = generate_football_backdrop_uri(f_prompt, raise_on_429=strict_flux)
+                    if f_uri:
+                        params["bg_data_uri"] = f_uri
+                        football_flux_used += 1
+                        if not hero_football_bg:
+                            hero_football_bg = f_uri
+                elif hero_football_bg:
+                    params["bg_data_uri"] = hero_football_bg
             if layout_id == "player_stat_card":
                 params.setdefault("team_color", "#2563EB")
                 params.setdefault("team_accent", "#FACC15")
             elif layout_id == "tactical_pitch_arrow":
                 params.setdefault("team_a_color", "#2563EB")
                 params.setdefault("team_b_color", "#EF4444")
+        elif niche == "sarcastic_cartoon" and layout_id == "cartoon_tv_ad" and params.get("flux_prompt") and not params.get("image_data_uri"):
+            from app.media_gen import generate_comic_panel_uri
+
+            c_uri = generate_comic_panel_uri(str(params["flux_prompt"]), raise_on_429=False)
+            if c_uri:
+                params["image_data_uri"] = c_uri
 
         params["scene_3d"] = _pick_3d_scene(
             niche,
@@ -515,7 +546,23 @@ def process_video_job(
                 script_json = _load_json(video.get("script_json"), {})
                 voice_res = json.loads(timings_path.read_text(encoding="utf-8"))
 
-            payload = _build_render_payload(niche, script_json, voice_res, cfg)
+            from app.media_gen import FluxQuotaExceededError
+
+            try:
+                payload = _build_render_payload(
+                    niche,
+                    script_json,
+                    voice_res,
+                    cfg,
+                    strict_flux=(planner_fn is plan_script and render_fn is render_video_mp4),
+                )
+            except FluxQuotaExceededError as qexc:
+                conn.execute(
+                    "UPDATE videos SET error = ?, updated_at = ? WHERE id = ?",
+                    (f"Deferred (Flux daily quota): {qexc}"[:400], _now_iso(), video_id),
+                )
+                conn.commit()
+                return {"status": status, "stage": status, "deferred": True, "error": str(qexc)}
             scene_starts = [s["start"] for s in payload["scenes"]]
 
             final_audio = sound_fn(
