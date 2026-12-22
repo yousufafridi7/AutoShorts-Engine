@@ -26,7 +26,8 @@ from app.fact_fetcher import import_discovered_facts
 
 REPO = "yousufafridi7/AutoShorts-Engine"
 TAG = "storage-v1"
-PER_CHANNEL_TARGET = 14
+KEEP_VIDEO_IDS = (39, 41, 43)
+KEEP_ASSET_NAMES = {f"video_{vid}.mp4" for vid in KEEP_VIDEO_IDS}
 
 DUPLICATE_REJECT_IDS = (
     # space duplicates
@@ -337,6 +338,20 @@ CURATED_SEEDS: list[dict[str, str]] = [
 ]
 
 
+PER_CHANNEL_TARGET = 14
+
+
+def _assert_no_active_render_runs() -> None:
+    proc = _run(
+        ["gh", "run", "list", "--repo", REPO, "--limit", "10", "--json", "databaseId,status"],
+        capture=True,
+    )
+    runs = json.loads(proc.stdout)
+    active = [r for r in runs if r.get("status") in ("queued", "in_progress", "waiting")]
+    if active:
+        raise RuntimeError(f"Active workflow run(s) still running — refusing to overwrite DB: {active}")
+
+
 def _run(cmd: list[str], *, capture: bool = False) -> subprocess.CompletedProcess:
     res = subprocess.run(cmd, text=True, capture_output=capture, check=False)
     if res.returncode != 0:
@@ -346,6 +361,7 @@ def _run(cmd: list[str], *, capture: bool = False) -> subprocess.CompletedProces
 
 
 def main() -> None:
+    _assert_no_active_render_runs()
     backups_dir = ROOT / "backups"
     backups_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
@@ -382,37 +398,46 @@ def main() -> None:
                 total_old += int(r["cnt"])
             print(f"      Total old videos: {total_old}")
 
-            # 1) Mark facts linked to downloaded/pending_review/approved/scheduled videos as 'used'
+            keep_ph = ",".join("?" for _ in KEEP_VIDEO_IDS)
+            # 1) Mark facts linked to downloaded/approved/scheduled AND kept pending_review videos as 'used'
             marked_used = conn.execute(
-                """
+                f"""
                 UPDATE facts
                 SET status = 'used'
                 WHERE id IN (
                     SELECT fact_id FROM videos
-                    WHERE status IN ('downloaded', 'pending_review', 'approved', 'scheduled')
+                    WHERE status IN ('downloaded', 'approved', 'scheduled')
+                       OR id IN ({keep_ph})
                 )
-                """
+                """,
+                KEEP_VIDEO_IDS,
             ).rowcount
 
-            # 2) Release facts that were ONLY reserved by unposted queued/failed videos back to 'verified'
+            # 2) Release facts that were ONLY reserved by deleted videos back to 'verified'
             released_reserved = conn.execute(
-                """
+                f"""
                 UPDATE facts
                 SET status = 'verified'
                 WHERE status = 'reserved'
                   AND id IN (
                       SELECT fact_id FROM videos
-                      WHERE status IN ('queued', 'scripted', 'voiced', 'rendered', 'failed')
+                      WHERE id NOT IN ({keep_ph})
+                        AND status NOT IN ('downloaded', 'approved', 'scheduled')
                   )
                   AND id NOT IN (
                       SELECT fact_id FROM videos
-                      WHERE status IN ('downloaded', 'pending_review', 'approved', 'scheduled')
+                      WHERE status IN ('downloaded', 'approved', 'scheduled')
+                         OR id IN ({keep_ph})
                   )
-                """
+                """,
+                KEEP_VIDEO_IDS + KEEP_VIDEO_IDS,
             ).rowcount
 
-            # 3) Delete all old pre-upgrade videos
-            deleted = conn.execute("DELETE FROM videos").rowcount
+            # 3) Delete all old pre-upgrade videos EXCEPT today's 3 valid upgraded renders
+            deleted = conn.execute(
+                f"DELETE FROM videos WHERE id NOT IN ({keep_ph})",
+                KEEP_VIDEO_IDS,
+            ).rowcount
 
             # 4) Reject known duplicate/truncated fact IDs
             placeholders = ",".join("?" for _ in DUPLICATE_REJECT_IDS)
@@ -446,37 +471,50 @@ def main() -> None:
             print(f"[4/6] Seeded curated evergreen ideas -> {seed_res}")
 
             print("      Verified unused idea counts per channel:")
+            existing_counts: dict[str, int] = {}
             for niche in VALID_NICHES:
+                kept_cnt = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM videos WHERE niche = ?",
+                        (niche,),
+                    ).fetchone()[0]
+                )
+                existing_counts[niche] = kept_cnt
+                need_new = max(0, PER_CHANNEL_TARGET - kept_cnt)
                 v_cnt = int(
                     conn.execute(
                         "SELECT COUNT(*) FROM facts WHERE niche = ? AND status = 'verified'",
                         (niche,),
                     ).fetchone()[0]
                 )
-                print(f"      - {niche:20s}: {v_cnt} verified unused")
-                if v_cnt < PER_CHANNEL_TARGET:
+                print(f"      - {niche:20s}: {v_cnt} verified unused (keeping {kept_cnt}, need +{need_new} queued)")
+                if v_cnt < need_new:
                     raise RuntimeError(
-                        f"Channel '{niche}' only has {v_cnt} verified unused ideas (need {PER_CHANNEL_TARGET})."
+                        f"Channel '{niche}' only has {v_cnt} verified unused ideas (need {need_new})."
                     )
 
-            # 7) Queue 14 x 6 = 84 fresh videos in strict round-robin order
-            print(f"[5/6] Queueing {PER_CHANNEL_TARGET * len(VALID_NICHES)} fresh videos in round-robin order...")
+            # 7) Queue fresh videos in round-robin order up to PER_CHANNEL_TARGET active per channel
+            total_needed = sum(max(0, PER_CHANNEL_TARGET - existing_counts[n]) for n in VALID_NICHES)
+            print(f"[5/6] Queueing {total_needed} fresh videos in round-robin order (target {PER_CHANNEL_TARGET} active/channel)...")
             created_ids: list[int] = []
             for _round in range(PER_CHANNEL_TARGET):
                 for niche in VALID_NICHES:
+                    if existing_counts[niche] >= PER_CHANNEL_TARGET:
+                        continue
                     fact = reserve_next_verified_fact(conn, niche)
                     if fact is None:
                         raise RuntimeError(f"Ran out of verified ideas for '{niche}' in round {_round + 1}")
                     vid_id = create_video_job(conn, fact["id"], niche)
                     created_ids.append(vid_id)
+                    existing_counts[niche] += 1
             conn.commit()
 
-            queued_rows = conn.execute(
-                "SELECT niche, COUNT(*) AS cnt FROM videos WHERE status = 'queued' GROUP BY niche ORDER BY niche"
+            status_rows = conn.execute(
+                "SELECT niche, status, COUNT(*) AS cnt FROM videos GROUP BY niche, status ORDER BY niche, status"
             ).fetchall()
-            print(f"      Queued {len(created_ids)} total videos:")
-            for r in queued_rows:
-                print(f"      - {r['niche']:20s}: {r['cnt']} queued")
+            print(f"      Queued {len(created_ids)} new videos; final video breakdown:")
+            for r in status_rows:
+                print(f"      - {r['niche']:20s} {r['status']:15s}: {r['cnt']}")
 
             rem_rows = conn.execute(
                 "SELECT niche, COUNT(*) AS cnt FROM facts WHERE status = 'verified' GROUP BY niche ORDER BY niche"
@@ -487,21 +525,38 @@ def main() -> None:
         finally:
             conn.close()
 
+        # Copy atomically via sqlite3 backup() into a fresh single-file DB (zero WAL sidecar loss!)
+        import sqlite3
+        upload_dir = tmp_dir / "upload"
+        upload_dir.mkdir(exist_ok=True)
+        clean_db_path = upload_dir / "autoshorts.db"
+        src = sqlite3.connect(str(db_path))
+        dst = sqlite3.connect(str(clean_db_path))
+        try:
+            src.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+            src.close()
+
         print(f"[6/6] Purging stale video_*.mp4 assets from {REPO}@{TAG} and uploading clean autoshorts.db...")
         assets_proc = _run(
             ["gh", "release", "view", TAG, "--repo", REPO, "--json", "assets"],
             capture=True,
         )
         assets = json.loads(assets_proc.stdout).get("assets", [])
-        stale_mp4s = [a["name"] for a in assets if a["name"].startswith("video_") and a["name"].endswith(".mp4")]
-        print(f"      Found {len(stale_mp4s)} stale video_*.mp4 release asset(s) to delete.")
+        stale_mp4s = [
+            a["name"] for a in assets
+            if a["name"].startswith("video_") and a["name"].endswith(".mp4") and a["name"] not in KEEP_ASSET_NAMES
+        ]
+        print(f"      Found {len(stale_mp4s)} stale video_*.mp4 release asset(s) to delete (keeping {sorted(KEEP_ASSET_NAMES)}).")
         for asset_name in stale_mp4s:
             _run(["gh", "release", "delete-asset", TAG, asset_name, "--repo", REPO, "--yes"])
             print(f"      Deleted asset: {asset_name}")
 
         _run([
             "gh", "release", "upload", TAG,
-            str(db_path),
+            str(clean_db_path),
             "--repo", REPO,
             "--clobber",
         ])
