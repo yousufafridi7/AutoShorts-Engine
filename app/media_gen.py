@@ -83,7 +83,7 @@ def generate_anime_keyframe_uri(
     if not acct or not token:
         return _build_offline_anime_svg_uri(prompt)
 
-    cdir = cache_dir if cache_dir is not None else FLUX_CACHE_DIR
+    cdir = cache_dir if cache_dir is not None else (FLUX_CACHE_DIR / "dark_anime")
     styled_prompt = (
         f"dark cinematic anime illustration, moody high contrast chiaroscuro, indigo violet and cyan rim lighting, "
         f"detailed manga film still, vertical composition, no text, no watermark, no speech bubbles: {prompt[:320]}"
@@ -250,7 +250,7 @@ def generate_space_keyframe_uri(
         account_id=account_id,
         api_token=api_token,
         timeout=timeout,
-        cache_dir=cache_dir,
+        cache_dir=cache_dir if cache_dir is not None else (FLUX_CACHE_DIR / "space"),
         raise_on_429=raise_on_429,
     )
 
@@ -276,7 +276,7 @@ def generate_football_backdrop_uri(
         account_id=account_id,
         api_token=api_token,
         timeout=timeout,
-        cache_dir=cache_dir,
+        cache_dir=cache_dir if cache_dir is not None else (FLUX_CACHE_DIR / "football"),
         raise_on_429=raise_on_429,
     )
 
@@ -302,7 +302,7 @@ def generate_comic_panel_uri(
         account_id=account_id,
         api_token=api_token,
         timeout=timeout,
-        cache_dir=cache_dir,
+        cache_dir=cache_dir if cache_dir is not None else (FLUX_CACHE_DIR / "sarcastic_cartoon"),
         raise_on_429=raise_on_429,
     )
 

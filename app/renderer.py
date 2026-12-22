@@ -43,9 +43,14 @@ def capture_frame_jpeg(page, cdp, timestamp: float) -> bytes:
     return base64.b64decode(res["data"])
 
 
-def prepare_stage(page, payload: dict[str, Any]) -> None:
+def prepare_stage(
+    page,
+    payload: dict[str, Any],
+    *,
+    stage_html: Path = STAGE_HTML,
+) -> None:
     """Load local stage HTML, inject payload, and wait for fonts/images before frame 0."""
-    page.goto(STAGE_HTML.as_uri(), wait_until="load")
+    page.goto(stage_html.as_uri(), wait_until="load")
     page.evaluate(f"window.initScene({json.dumps(payload)})")
     page.evaluate(
         """async () => {
@@ -65,6 +70,7 @@ def render_video_mp4(
     output_mp4: Path,
     *,
     fps: int = FPS,
+    stage_html: Path = STAGE_HTML,
 ) -> Path:
     """
     Render deterministic HTML5/SVG frames via CDP JPEG pipe into FFmpeg,
@@ -106,7 +112,7 @@ def render_video_mp4(
             browser = _launch_browser(p)
             page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
             cdp = page.context.new_cdp_session(page)
-            prepare_stage(page, payload)
+            prepare_stage(page, payload, stage_html=stage_html)
 
             import time as _time
             _t0 = _time.monotonic()

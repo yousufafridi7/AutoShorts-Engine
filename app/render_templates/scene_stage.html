@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+<title>ORBX Scene-as-Code Stage</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #03060e;
+    font-family: "Segoe UI", "Inter", "Montserrat", -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 42%, #0c1730 0%, #040711 64%, #020308 100%);
+  }
+  #bg-layer {
+    position: absolute;
+    inset: -40px;
+    width: 1160px;
+    height: 2000px;
+    object-fit: cover;
+    opacity: 0.42;
+    filter: saturate(1.18) contrast(1.10) brightness(0.72);
+    transform-origin: 50% 50%;
+    will-change: transform, opacity;
+  }
+  #vignette {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 50% 46%, rgba(4, 8, 20, 0.14) 0%, rgba(3, 6, 15, 0.62) 56%, rgba(2, 4, 10, 0.94) 100%),
+      linear-gradient(180deg, rgba(2, 5, 12, 0.80) 0%, rgba(2, 5, 12, 0.08) 20%, rgba(2, 5, 12, 0.10) 72%, rgba(2, 4, 10, 0.95) 100%);
+    pointer-events: none;
+  }
+  #fx-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1920px;
+    pointer-events: none;
+  }
+  #motion-svg {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1920px;
+    pointer-events: none;
+    overflow: visible;
+  }
+  #progress-track {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1080px;
+    height: 6px;
+    background: rgba(148, 163, 184, 0.18);
+    z-index: 40;
+  }
+  #progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 60%, #7dd3fc 100%);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
+  }
+  #brand-pill {
+    position: absolute;
+    top: 68px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 26px;
+    border-radius: 999px;
+    background: rgba(5, 11, 24, 0.62);
+    border: 1.5px solid rgba(56, 189, 248, 0.38);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 0 24px rgba(56, 189, 248, 0.16);
+    backdrop-filter: blur(8px);
+    z-index: 35;
+  }
+  #brand-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 14px #38bdf8, 0 0 24px rgba(56, 189, 248, 0.8);
+  }
+  #brand-name {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 0.24em;
+    color: #f8fafc;
+  }
+  #anchor-wrap {
+    position: absolute;
+    top: 196px;
+    left: 60px;
+    right: 60px;
+    text-align: center;
+    z-index: 30;
+    pointer-events: none;
+  }
+  #anchor-text {
+    display: inline-block;
+    font-size: 74px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.04;
+    text-transform: uppercase;
+    color: #f8fafc;
+    text-shadow:
+      0 6px 28px rgba(0, 0, 0, 0.92),
+      0 0 36px rgba(56, 189, 248, 0.42);
+    will-change: transform, opacity;
+  }
+  #anchor-accent-bar {
+    width: 116px;
+    height: 5px;
+    margin: 18px auto 0 auto;
+    border-radius: 99px;
+    background: linear-gradient(90deg, rgba(56,189,248,0) 0%, #38bdf8 50%, rgba(56,189,248,0) 100%);
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.85);
+  }
+  #flash-layer {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 50% 48%, rgba(56, 189, 248, 0.35), rgba(3, 6, 14, 0));
+    opacity: 0;
+    pointer-events: none;
+    z-index: 28;
+  }
+  #caption-zone {
+    position: absolute;
+    left: 58px;
+    right: 58px;
+    top: 1445px;
+    min-height: 140px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    z-index: 38;
+    pointer-events: none;
+  }
+  #caption-line {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px 28px;
+    max-width: 960px;
+    padding: 12px 26px;
+    border-radius: 24px;
+    background: rgba(3, 7, 18, 0.42);
+  }
+  .cap-word {
+    display: inline-block;
+    font-size: 54px;
+    font-weight: 900;
+    line-height: 1.12;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: rgba(248, 250, 252, 0.86);
+    text-shadow:
+      0 5px 0 rgba(0, 0, 0, 0.90),
+      0 8px 24px rgba(0, 0, 0, 0.95);
+    padding: 0 3px;
+    transition: none;
+    transform-origin: center center;
+  }
+  .cap-word.active {
+    color: #38bdf8;
+    transform: scale(1.06) translateY(-3px);
+    padding: 0 6px;
+    text-shadow:
+      0 5px 0 rgba(2, 6, 23, 0.96),
+      0 0 28px rgba(56, 189, 248, 0.82),
+      0 0 54px rgba(14, 165, 233, 0.45);
+  }
+  .cap-word.past {
+    color: #ffffff;
+  }
+  #scan-grain {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,0.03) 1px, transparent 0);
+    background-size: 4px 4px;
+    opacity: 0.32;
+    pointer-events: none;
+    z-index: 32;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="bg-layer" alt="" />
+  <div id="vignette"></div>
+  <canvas id="fx-canvas" width="1080" height="1920"></canvas>
+  <svg id="motion-svg" viewBox="0 0 1080 1920" width="1080" height="1920" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="flash-layer"></div>
+  <div id="scan-grain"></div>
+
+  <div id="progress-track"><div id="progress-fill"></div></div>
+  <div id="brand-pill">
+    <span id="brand-dot"></span>
+    <span id="brand-name">ORBX</span>
+  </div>
+
+  <div id="anchor-wrap">
+    <div id="anchor-text"></div>
+    <div id="anchor-accent-bar"></div>
+  </div>
+
+  <div id="caption-zone">
+    <div id="caption-line"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const W = 1080;
+  const H = 1920;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  const canvas = document.getElementById("fx-canvas");
+  const ctx = canvas.getContext("2d");
+  const svg = document.getElementById("motion-svg");
+  const bgLayer = document.getElementById("bg-layer");
+  const progressFill = document.getElementById("progress-fill");
+  const brandName = document.getElementById("brand-name");
+  const anchorText = document.getElementById("anchor-text");
+  const anchorWrap = document.getElementById("anchor-wrap");
+  const flashLayer = document.getElementById("flash-layer");
+  const captionLine = document.getElementById("caption-line");
+
+  window.__SCENE_ERRORS = [];
+  window.__PRELOAD_PROMISE = Promise.resolve();
+
+  const HLP = {
+    clamp(v, a = 0, b = 1) { return Math.max(a, Math.min(b, v)); },
+    lerp(a, b, t) { return a + (b - a) * t; },
+    easeOutCubic(t) { t = Math.max(0, Math.min(1, t)); return 1 - Math.pow(1 - t, 3); },
+    easeInCubic(t) { t = Math.max(0, Math.min(1, t)); return t * t * t; },
+    easeInOutQuart(t) {
+      t = Math.max(0, Math.min(1, t));
+      return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+    },
+    easeOutBack(t) {
+      t = Math.max(0, Math.min(1, t));
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    },
+    rand(seed) {
+      const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+      return x - Math.floor(x);
+    },
+    drawGlowCircle(c, x, y, r, coreColor, glowColor, alpha = 1) {
+      c.save();
+      c.globalAlpha = Math.max(0, Math.min(1, alpha));
+      const grad = c.createRadialGradient(x, y, Math.max(0.5, r * 0.08), x, y, Math.max(2, r * 3.4));
+      grad.addColorStop(0.0, coreColor);
+      grad.addColorStop(0.24, glowColor);
+      grad.addColorStop(0.60, "rgba(14, 165, 233, 0.14)");
+      grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+      c.fillStyle = grad;
+      c.beginPath();
+      c.arc(x, y, Math.max(2, r * 3.4), 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = coreColor;
+      c.beginPath();
+      c.arc(x, y, Math.max(1.5, r), 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    },
+    drawStarfield(c, t, seed = 1, count = 90) {
+      c.save();
+      for (let i = 0; i < count; i++) {
+        const s = seed * 997 + i * 31.3;
+        const x = HLP.rand(s) * W;
+        const baseY = HLP.rand(s + 1.7) * H;
+        const speed = 10 + HLP.rand(s + 3.1) * 34;
+        const y = (baseY + t * speed) % H;
+        const rad = 0.8 + HLP.rand(s + 4.9) * 2.1;
+        const tw = 0.35 + 0.65 * Math.abs(Math.sin(t * (1.2 + HLP.rand(s + 6.3) * 2.8) + i));
+        c.fillStyle = i % 9 === 0
+          ? `rgba(125, 211, 252, ${0.45 * tw})`
+          : (i % 13 === 0 ? `rgba(253, 230, 138, ${0.40 * tw})` : `rgba(248, 250, 252, ${0.55 * tw})`);
+        c.beginPath();
+        c.arc(x, y, rad, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+    },
+    svgEl(tag, attrs = {}, text = null) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        el.setAttribute(k, String(v));
+      }
+      if (text !== null && text !== undefined) el.textContent = String(text);
+      return el;
+    },
+    fmtInt(n) {
+      return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+  };
+
+  let state = {
+    duration: 30,
+    beats: [],
+    words: [],
+    chunks: [],
+    currentBg: ""
+  };
+
+  function buildCaptionChunks(words, maxWords = 4) {
+    const chunks = [];
+    if (!Array.isArray(words) || words.length === 0) return chunks;
+    let buf = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      buf.push(w);
+      const txt = String(w.word || "");
+      const hardBreak = /[.!?;:]$/.test(txt);
+      const softBreak = /[,—]$/.test(txt) && buf.length >= 2;
+      const gapBreak = (i + 1 < words.length) && (Number(words[i + 1].start) - Number(w.end) > 0.34);
+      if (buf.length >= maxWords || hardBreak || softBreak || gapBreak) {
+        chunks.push({
+          start: Number(buf[0].start),
+          end: Number(buf[buf.length - 1].end),
+          words: buf
+        });
+        buf = [];
+      }
+    }
+    if (buf.length) {
+      chunks.push({
+        start: Number(buf[0].start),
+        end: Number(buf[buf.length - 1].end),
+        words: buf
+      });
+    }
+    return chunks;
+  }
+
+  function renderCaption(t) {
+    if (!state.chunks.length) {
+      captionLine.innerHTML = "";
+      captionLine.style.opacity = "0";
+      return;
+    }
+    let activeChunk = null;
+    for (let i = 0; i < state.chunks.length; i++) {
+      const ch = state.chunks[i];
+      const nextStart = i + 1 < state.chunks.length ? state.chunks[i + 1].start : ch.end + 0.6;
+      if (t >= ch.start - 0.06 && t < Math.min(ch.end + 0.38, nextStart - 0.02)) {
+        activeChunk = ch;
+        break;
+      }
+    }
+    if (!activeChunk) {
+      captionLine.style.opacity = "0";
+      return;
+    }
+    captionLine.style.opacity = "1";
+    captionLine.innerHTML = "";
+    for (const w of activeChunk.words) {
+      const span = document.createElement("span");
+      span.className = "cap-word";
+      const ws = Number(w.start);
+      const we = Number(w.end);
+      if (t >= ws - 0.02 && t <= we + 0.06) {
+        span.classList.add("active");
+      } else if (t > we + 0.06) {
+        span.classList.add("past");
+      }
+      span.textContent = String(w.word || "").toUpperCase();
+      captionLine.appendChild(span);
+    }
+  }
+
+  function findBeat(t) {
+    for (let i = 0; i < state.beats.length; i++) {
+      const b = state.beats[i];
+      if (t >= b.start && t < b.end) return { beat: b, index: i };
+    }
+    if (!state.beats.length) return { beat: null, index: -1 };
+    return { beat: state.beats[state.beats.length - 1], index: state.beats.length - 1 };
+  }
+
+  window.initScene = function (payload) {
+    window.__SCENE_ERRORS = [];
+    state.duration = Math.max(1, Number(payload.duration || 30));
+    state.words = Array.isArray(payload.words) ? payload.words : [];
+    state.chunks = buildCaptionChunks(state.words, 4);
+    brandName.textContent = String(payload.brand || "ORBX").toUpperCase();
+
+    const rawBeats = Array.isArray(payload.beats) ? payload.beats : [];
+    state.beats = rawBeats.map((b, idx) => {
+      let fn = null;
+      try {
+        fn = new Function("t", "dur", "ctx", "svg", "W", "H", "HLP", String(b.code || ""));
+      } catch (err) {
+        window.__SCENE_ERRORS.push(`beat_${idx}_compile: ${err && err.message ? err.message : err}`);
+      }
+      return {
+        index: idx,
+        start: Number(b.start || 0),
+        end: Number(b.end || (idx + 1) * 4),
+        anchor: String(b.anchor || "").toUpperCase().trim(),
+        bg_uri: String(b.bg_uri || ""),
+        fn
+      };
+    });
+
+    const uniqueUris = Array.from(new Set(state.beats.map(b => b.bg_uri).filter(Boolean)));
+    window.__PRELOAD_PROMISE = Promise.all(uniqueUris.map(uri => new Promise(resolve => {
+      const im = new Image();
+      im.onload = () => resolve();
+      im.onerror = () => resolve();
+      im.src = uri;
+    })));
+    if (state.beats.length && state.beats[0].bg_uri) {
+      bgLayer.src = state.beats[0].bg_uri;
+      state.currentBg = state.beats[0].bg_uri;
+    }
+    window.renderAt(0);
+  };
+
+  window.renderAt = function (tRaw) {
+    const t = Math.max(0, Math.min(state.duration, Number(tRaw || 0)));
+    progressFill.style.width = `${(t / state.duration) * 100}%`;
+
+    const { beat, index } = findBeat(t);
+    if (!beat) return;
+
+    const dur = Math.max(0.2, beat.end - beat.start);
+    const localT = HLP.clamp(t - beat.start, 0, dur);
+    const enter = HLP.easeOutCubic(Math.min(1, localT / 0.22));
+    const exit = localT > dur - 0.16 ? HLP.clamp((dur - localT) / 0.16, 0, 1) : 1;
+
+    // Background image + smooth Ken Burns
+    if (beat.bg_uri && state.currentBg !== beat.bg_uri) {
+      bgLayer.src = beat.bg_uri;
+      state.currentBg = beat.bg_uri;
+    }
+    const kbScale = 1.03 + (localT / dur) * 0.08;
+    const kbDir = index % 2 === 0 ? 1 : -1;
+    const kbX = kbDir * (localT / dur) * 18;
+    bgLayer.style.opacity = beat.bg_uri ? String((0.26 + 0.18 * enter) * (0.78 + 0.22 * exit)) : "0";
+    bgLayer.style.transform = `translate3d(${kbX.toFixed(1)}px, 0, 0) scale(${kbScale.toFixed(4)})`;
+
+    // Subtle transition flash at beat cuts
+    flashLayer.style.opacity = localT < 0.18 ? String((1 - localT / 0.18) * 0.24) : "0";
+
+    // Minimal 2-4 word anchor (never an info dump box)
+    anchorText.textContent = beat.anchor;
+    const aScale = HLP.lerp(0.90, 1.0, HLP.easeOutBack(Math.min(1, localT / 0.28)));
+    const aY = HLP.lerp(22, 0, enter);
+    anchorWrap.style.opacity = String(Math.min(1, enter * 1.15) * (0.7 + 0.3 * exit));
+    anchorText.style.transform = `translate3d(0, ${aY.toFixed(1)}px, 0) scale(${aScale.toFixed(4)})`;
+
+    // Clear canvas and SVG cleanly
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    // Subtle starfield base
+    HLP.drawStarfield(ctx, t, index + 1, 78);
+
+    // Execute bespoke Scene-as-Code beat animation
+    if (typeof beat.fn === "function") {
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      const sPunch = HLP.lerp(1.045, 1.0, enter);
+      ctx.scale(sPunch, sPunch);
+      ctx.translate(-W / 2, -H / 2);
+      try {
+        beat.fn(localT, dur, ctx, svg, W, H, HLP);
+      } catch (err) {
+        const msg = `beat_${index}_t_${localT.toFixed(2)}: ${err && err.message ? err.message : err}`;
+        if (window.__SCENE_ERRORS.length < 25) window.__SCENE_ERRORS.push(msg);
+      }
+      ctx.restore();
+    }
+
+    renderCaption(t);
+  };
+})();
+</script>
+</body>
+</html>
