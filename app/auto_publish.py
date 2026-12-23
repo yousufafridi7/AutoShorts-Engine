@@ -326,6 +326,9 @@ def auto_schedule_video(
 
     for plat in platforms:
         if plat == "youtube":
+            if yt_flag:
+                results["youtube"] = {"ok": True, "already_posted": True}
+                continue
             if not oauth["youtube"]:
                 results["youtube"] = {"ok": False, "error": f"Missing YT OAuth env vars for {pref}"}
                 continue
@@ -338,6 +341,9 @@ def auto_schedule_video(
             except (HTTPError, URLError, RuntimeError, OSError) as exc:
                 results["youtube"] = {"ok": False, "error": _format_http_error(exc)}
         elif plat == "facebook":
+            if fb_flag:
+                results["facebook"] = {"ok": True, "already_posted": True}
+                continue
             if not oauth["facebook"]:
                 results["facebook"] = {"ok": False, "error": f"Missing FB OAuth env vars for {pref}"}
                 continue

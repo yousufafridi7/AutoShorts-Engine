@@ -131,6 +131,54 @@ def main() -> None:
         res = None
         synced_ids: set[int] = set()
 
+        def _preserve_remote_dashboard_states(local_conn: sqlite3.Connection) -> None:
+            """Pull latest remote DB before uploading so GHA never clobbers Render approvals/posts."""
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tf:
+                tmp_remote = Path(tf.name)
+            try:
+                if not sync_db_down(tmp_remote):
+                    return
+                with sqlite3.connect(str(tmp_remote)) as rconn:
+                    rconn.row_factory = sqlite3.Row
+                    rcols = {r["name"] for r in rconn.execute("PRAGMA table_info(videos)").fetchall()}
+                    has_pub_at = "scheduled_publish_at" in rcols
+                    sel = (
+                        "SELECT id, status, scheduled_youtube, scheduled_facebook, scheduled_tiktok, "
+                        + ("scheduled_publish_at, " if has_pub_at else "")
+                        + "updated_at FROM videos WHERE status IN ('approved', 'downloaded', 'scheduled', 'rejected') "
+                        + "OR scheduled_youtube = 1 OR scheduled_facebook = 1"
+                    )
+                    for rr in rconn.execute(sel).fetchall():
+                        lr = local_conn.execute("SELECT status FROM videos WHERE id = ?", (rr["id"],)).fetchone()
+                        if lr and lr["status"] != rr["status"] or (rr["scheduled_youtube"] or rr["scheduled_facebook"]):
+                            local_conn.execute(
+                                """
+                                UPDATE videos
+                                SET status = ?, scheduled_youtube = MAX(scheduled_youtube, ?),
+                                    scheduled_facebook = MAX(scheduled_facebook, ?),
+                                    scheduled_tiktok = MAX(scheduled_tiktok, ?),
+                                    scheduled_publish_at = COALESCE(?, scheduled_publish_at),
+                                    updated_at = ?
+                                WHERE id = ?
+                                """,
+                                (
+                                    rr["status"],
+                                    rr["scheduled_youtube"],
+                                    rr["scheduled_facebook"],
+                                    rr["scheduled_tiktok"],
+                                    rr["scheduled_publish_at"] if has_pub_at else None,
+                                    rr["updated_at"],
+                                    rr["id"],
+                                ),
+                            )
+                    local_conn.commit()
+            except Exception as exc:
+                print(f"Warning: remote state merge skipped: {exc}")
+            finally:
+                if tmp_remote.exists():
+                    tmp_remote.unlink()
+
         def _sync_single_job(video_id: int, job_res: dict) -> None:
             if not is_cloud_sync_enabled():
                 return
@@ -151,6 +199,7 @@ def main() -> None:
                                 print(f"Warning: failed to sync video #{video_id}: {exc}", flush=True)
             if export_path is None:
                 try:
+                    _preserve_remote_dashboard_states(conn)
                     sync_db_up(settings.db_path)
                 except Exception as exc:
                     print(f"Warning: failed to sync DB after video #{video_id}: {exc}", flush=True)
@@ -198,6 +247,8 @@ def main() -> None:
                         encoding="utf-8",
                     )
             finally:
+                if is_cloud_sync_enabled() and export_path is None:
+                    _preserve_remote_dashboard_states(conn)
                 conn.close()
             if is_cloud_sync_enabled() and export_path is None:
                 sync_db_up(settings.db_path)

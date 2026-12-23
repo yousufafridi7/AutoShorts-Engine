@@ -485,6 +485,9 @@ def create_app(settings: Settings | None = None) -> Flask:
             row = conn.execute("SELECT id, niche, status, file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
             if row is None:
                 abort(404)
+            if row["status"] == "scheduled":
+                flash(f"Video #{video_id} is already in POSTED (duplicate upload blocked).", "info")
+                return redirect(url_for("review_video", video_id=video_id))
             if row["status"] == "pending_review":
                 approve_video(conn, video_id)
                 conn.commit()
@@ -633,7 +636,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                 "scheduled_tiktok": row["scheduled_tiktok"],
             }
             flags[col] = 1
-            all_done = all(flags.values())
+            all_done = bool(flags["scheduled_youtube"] and flags["scheduled_facebook"])
             new_status = "scheduled" if all_done else row["status"]
             conn.execute(
                 f"UPDATE videos SET {col} = 1, status = ?, updated_at = ? WHERE id = ?",
