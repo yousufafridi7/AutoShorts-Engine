@@ -527,12 +527,12 @@ def test_find_next_available_slot_rolls_over_and_moves_to_scheduled(
             ids.append(create_video_job(conn, fid, "space"))
         conn.commit()
 
-        # Before 13:30 UTC -> today 14:00 UTC, then 20:00 UTC, then tomorrow 14:00 UTC, then tomorrow 20:00 UTC
+        # 2 PM & 8 PM EST = 19:00 UTC & 01:00 UTC; from 06:00 UTC -> today 19:00, tomorrow 01:00, tomorrow 19:00, day+2 01:00
         expected = [
-            "2026-12-23T14:00:00Z",
-            "2026-12-23T20:00:00Z",
-            "2026-12-24T14:00:00Z",
-            "2026-12-24T20:00:00Z",
+            "2026-12-23T19:00:00Z",
+            "2026-12-24T01:00:00Z",
+            "2026-12-24T19:00:00Z",
+            "2026-12-25T01:00:00Z",
         ]
         for vid, exp in zip(ids, expected):
             slot = find_next_available_slot_iso(conn, "space", now_utc=fixed_now)
@@ -543,5 +543,53 @@ def test_find_next_available_slot_rolls_over_and_moves_to_scheduled(
             assert row["status"] == "scheduled"
             assert row["scheduled_publish_at"] == exp
             assert row["scheduled_tiktok"] == 0
+
+
+def test_strip_description_links_removes_all_urls_and_domains(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.auto_publish import strip_description_links
+    import app.auto_publish as ap_mod
+
+    raw = "Amazing fact! Source: NASA (https://nasa.gov/test) and en.wikipedia.org/wiki/Test plus www.bbc.com/news and (anilist.co/anime/1535)"
+    cleaned = strip_description_links(raw)
+    assert "http" not in cleaned.lower()
+    assert "www." not in cleaned.lower()
+    assert "nasa.gov" not in cleaned.lower()
+    assert "wikipedia.org" not in cleaned.lower()
+    assert "bbc.com" not in cleaned.lower()
+    assert "anilist.co" not in cleaned.lower()
+    assert "Amazing fact!" in cleaned
+
+    captured: list[str] = []
+    monkeypatch.setenv("YT_CLIENT_ID", "cid")
+    monkeypatch.setenv("YT_CLIENT_SECRET", "csec")
+    monkeypatch.setenv("YT_REFRESH_TOKEN_SPACE", "rtok")
+    monkeypatch.setattr(ap_mod, "_schedule_yt_short", lambda path, title, desc, *a, **k: (captured.append(desc) or {"ok": True}))
+
+    db_path = tmp_path / "links.db"
+    init_db(db_path)
+    mp4 = tmp_path / "v.mp4"
+    mp4.write_bytes(b"mp4")
+    with get_connection(db_path) as conn:
+        fid = insert_fact(
+            conn, niche="space", title="Link Test", claim_text="c",
+            key_numbers=[], named_entities=[], source_name="NASA",
+            source_url="https://nasa.gov", status="verified",
+        )
+        vid = create_video_job(conn, fid, "space")
+        conn.execute(
+            "UPDATE videos SET description = ?, hashtags = '#space #shorts' WHERE id = ?",
+            ("Source: https://en.wikipedia.org/wiki/Sun and nasa.gov", vid),
+        )
+        conn.commit()
+        res = auto_schedule_video(conn, vid, platforms=("youtube",), mp4_override=mp4)
+        assert res["ok"] is True
+        assert captured
+        assert "http" not in captured[0].lower()
+        assert "wikipedia.org" not in captured[0].lower()
+        assert "nasa.gov" not in captured[0].lower()
+        assert "#space #shorts" in captured[0]
 
 

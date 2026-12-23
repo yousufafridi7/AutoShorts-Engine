@@ -141,7 +141,7 @@ class V3BeatSpec(BaseModel):
 
 class V3Storyboard(BaseModel):
     title: str = Field(description="Punchy Shorts title under 80 chars")
-    description: str = Field(description="Short description with source credit")
+    description: str = Field(description="Short description with source name only — NEVER include any URLs, links, or domains like .com/.org/.gov")
     hashtags: list[str] = Field(default_factory=list, description="3-5 lowercase hashtags without #")
     series_name: str = Field(default="", description="Anime title for dark_anime (ARCVO) ONLY, else empty")
     beats: list[V3BeatSpec] = Field(description="6 to 7 fast-paced visual beats")
@@ -290,7 +290,7 @@ def plan_v3_storyboard(
         f"- Claim: {fact['claim_text']}\n"
         f"- Key Numbers: {fact['key_numbers']}\n"
         f"- Named Entities: {fact['named_entities']}\n"
-        f"- Source: {fact['source_name']} ({fact['source_url']})\n"
+        f"- Source: {fact['source_name']}\n"
         f"{extra_fb}\n\n"
         f"ALLOWED `scene_type` VALUES (NO consecutive duplicates!): {allowed_scenes}\n\n"
         f"STRICT RULES:\n"
@@ -299,7 +299,8 @@ def plan_v3_storyboard(
         f"3. NEVER repeat Beat 0's sentence in Beat 1.\n"
         f"4. Each `anchor` is 2-4 words in ALL CAPS matching that exact beat.\n"
         f"5. BANNED AI SLOP PHRASES: 'buckle up', 'delve', 'tapestry', 'let's dive in', 'in today's video', 'ever wondered', 'mind-blowing', 'picture this'.\n"
-        f"6. Stay 100% factually faithful to the verified claim above."
+        f"6. Stay 100% factually faithful to the verified claim above.\n"
+        f"7. NEVER put any URLs, links, or domain names inside `description` (source name only)."
     )
 
     models_to_try = []
@@ -382,11 +383,14 @@ def plan_v3_storyboard(
     if not hashtags:
         hashtags = list(CHANNELS[niche].get("default_tags", ["shorts"]))[:5]
 
+    from app.auto_publish import strip_description_links
+
+    clean_desc = strip_description_links(_safe_str(sb.description, f"Source: {fact['source_name']}"))[:300]
     script_json: dict[str, Any] = {
         "v3_engine": True,
         "niche": niche,
         "title": _safe_str(sb.title, str(fact["title"]))[:80],
-        "description": _safe_str(sb.description, f"Source: {fact['source_name']}")[:300],
+        "description": clean_desc,
         "hashtags": hashtags,
         "hook": beats_raw[0]["narration"],
         "beats": beats_raw,

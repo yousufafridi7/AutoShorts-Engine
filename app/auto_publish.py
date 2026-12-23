@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -39,7 +40,8 @@ def get_oauth_status(niche: str, *, env: dict[str, str] | None = None) -> dict[s
     return {"youtube": yt, "facebook": fb, "oauth_ready": yt or fb}
 
 
-DAILY_SLOTS_UTC: tuple[int, int] = (14, 20)
+# 2:00 PM & 8:00 PM Canadian Eastern Time (EST / Toronto) -> 19:00 UTC & 01:00 UTC
+DAILY_SLOTS_UTC: tuple[int, int] = (1, 19)
 NICHE_MINUTE_OFFSET: dict[str, int] = {
     "space": 0,
     "football": 5,
@@ -50,9 +52,24 @@ NICHE_MINUTE_OFFSET: dict[str, int] = {
 }
 MIN_FUTURE_BUFFER_MIN = 30
 
+_URL_RE = re.compile(
+    r"(?:https?://\S+|www\.\S+|\b(?:[a-zA-Z0-9-]+\.)+(?:com|org|net|gov|edu|io|co|tv|uk|ca|jp|info|news)(?:/\S*)?\b)",
+    re.IGNORECASE,
+)
+
+
+def strip_description_links(text: str) -> str:
+    """Remove all URLs/links/bare domains so YouTube never blocks Shorts descriptions."""
+    cleaned = _URL_RE.sub("", text or "")
+    cleaned = re.sub(r"\(\s*\)", "", cleaned)
+    cleaned = re.sub(r"\bSource\s*:\s*(?=$|\n|#)", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    lines = [ln.strip().rstrip(".,;:-") if ln.strip().endswith((" :", ":")) else ln.strip() for ln in cleaned.splitlines()]
+    return "\n".join(ln for ln in lines if ln).strip()
+
 
 def compute_next_slot_iso(niche: str, slot_index: int = 0) -> str:
-    """Compute a deterministic UTC publish slot (2 reels/day: 14:00 & 20:00 UTC)."""
+    """Compute a deterministic UTC publish slot (2 reels/day: 2 PM & 8 PM EST = 19:00 & 01:00 UTC)."""
     base_day = datetime.now(timezone.utc).date() + timedelta(days=1 + (slot_index // len(DAILY_SLOTS_UTC)))
     hour = DAILY_SLOTS_UTC[slot_index % len(DAILY_SLOTS_UTC)]
     offset_min = NICHE_MINUTE_OFFSET.get(niche, 0)
@@ -67,8 +84,8 @@ def find_next_available_slot_iso(
     now_utc: datetime | None = None,
 ) -> str:
     """
-    Pick the earliest open slot out of this channel's 2 daily Tier-1 UTC slots
-    (14:00 & 20:00 UTC = 7:00 PM & 1:00 AM PKT / 9:00 AM & 3:00 PM US EST / 2:00 PM & 8:00 PM UK).
+    Pick the earliest open slot out of this channel's 2 daily Canadian Eastern Time slots
+    (19:00 & 01:00 UTC = 2:00 PM & 8:00 PM EST / 12:00 AM & 6:00 AM PKT).
     Automatically skips passed slots (with 30-min safety buffer) and rolls to the next day
     when today's 2 slots are already booked.
     """
@@ -139,10 +156,11 @@ def _refresh_yt_token(prefix: str) -> str:
 
 
 def _schedule_yt_short(video_path: Path, title: str, description: str, tags: list[str], publish_at: str, prefix: str) -> dict[str, Any]:
+    clean_desc = strip_description_links(description)
     meta = {
         "snippet": {
             "title": title[:100],
-            "description": description[:4900],
+            "description": clean_desc[:4900],
             "tags": tags[:20],
             "categoryId": "27",
         },
@@ -277,7 +295,8 @@ def auto_schedule_video(
     pref = _prefix(niche)
     title = (row["title"] or row["fact_title"] or f"Short #{video_id}").strip()
     hashtags = (row["hashtags"] or "").strip()
-    description = "\n\n".join(p for p in [(row["description"] or "").strip(), hashtags] if p)
+    clean_body = strip_description_links(row["description"] or "")
+    description = "\n\n".join(p for p in [clean_body, hashtags] if p)
     tags = [t.lstrip("#").strip() for t in hashtags.split() if t.strip()]
     if publish_at:
         slot_iso = publish_at
