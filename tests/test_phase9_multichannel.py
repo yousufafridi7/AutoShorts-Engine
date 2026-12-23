@@ -423,3 +423,72 @@ def test_v2_hook_dedup_mapit_years_clipd_hook_and_429_defer(tmp_path: Path, monk
         res = process_video_job(conn, vid, cfg)
         assert res["deferred"] is True
         assert res["status"] == "voiced"
+
+
+def test_auto_schedule_route_calls_ensure_video_local_in_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.web as web_mod
+
+    db_path = tmp_path / "auto_sched.db"
+    out_dir = tmp_path / "out"
+    init_db(db_path)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("OUTPUT_DIR", str(out_dir))
+    monkeypatch.setenv("YT_CLIENT_ID", "cid")
+    monkeypatch.setenv("YT_CLIENT_SECRET", "csec")
+    monkeypatch.setenv("YT_REFRESH_TOKEN_SARCASTIC_CARTOON", "rtok")
+
+    with get_connection(db_path) as conn:
+        fid = insert_fact(
+            conn,
+            niche="sarcastic_cartoon",
+            title="Auto Schedule Test",
+            claim_text="Test claim.",
+            key_numbers=[],
+            named_entities=[],
+            source_name="Archive",
+            source_url="https://example.com",
+            status="verified",
+        )
+        vid = create_video_job(conn, fid, "sarcastic_cartoon")
+        conn.execute(
+            "UPDATE videos SET status = 'pending_review', file_paths = ? WHERE id = ?",
+            ('{"mp4": "/tmp/nonexistent_remote.mp4"}', vid),
+        )
+        conn.commit()
+
+    calls: list[tuple[object, object]] = []
+    monkeypatch.setattr(web_mod, "is_cloud_sync_enabled", lambda: True)
+    monkeypatch.setattr(web_mod, "sync_db_up", lambda *a, **k: None)
+    monkeypatch.setattr(web_mod, "sync_db_if_stale", lambda *a, **k: None)
+    monkeypatch.setattr(
+        web_mod,
+        "ensure_video_local",
+        lambda mp4_p, v_id: (calls.append((mp4_p, v_id)) or True),
+    )
+    monkeypatch.setattr(
+        web_mod,
+        "auto_schedule_video",
+        lambda conn, v_id, mp4_override=None: {
+            "ok": True,
+            "publish_at": "2026-12-24T14:00:00Z",
+            "results": {"youtube": {"ok": True}},
+        },
+    )
+
+    app = web_mod.create_app()
+    client = app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+        sess["username"] = "owner"
+        sess["role"] = "owner"
+        sess["csrf_token"] = "tok"
+
+    resp = client.post(f"/videos/{vid}/auto-schedule", data={"csrf_token": "tok"})
+    assert resp.status_code == 302
+    assert len(calls) == 1
+    assert isinstance(calls[0][0], Path)
+    assert calls[0][1] == vid
+

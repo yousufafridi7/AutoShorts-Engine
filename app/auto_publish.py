@@ -168,6 +168,17 @@ def _schedule_fb_reel(
     return {"ok": True, "video_id": video_id, "publish_at": publish_at}
 
 
+def _format_http_error(exc: Exception) -> str:
+    if isinstance(exc, HTTPError):
+        try:
+            body = exc.read().decode("utf-8", errors="ignore").strip()[:300]
+            if body:
+                return f"HTTP {exc.code}: {body}"
+        except Exception:
+            pass
+    return str(exc)
+
+
 def auto_schedule_video(
     conn: sqlite3.Connection,
     video_id: int,
@@ -239,7 +250,7 @@ def auto_schedule_video(
                 results["youtube"] = _schedule_yt_short(mp4_path, title, description, tags, slot_iso, pref)
                 yt_flag = 1
             except (HTTPError, URLError, RuntimeError, OSError) as exc:
-                results["youtube"] = {"ok": False, "error": str(exc)}
+                results["youtube"] = {"ok": False, "error": _format_http_error(exc)}
         elif plat == "facebook":
             if not oauth["facebook"]:
                 results["facebook"] = {"ok": False, "error": f"Missing FB OAuth env vars for {pref}"}
@@ -251,7 +262,7 @@ def auto_schedule_video(
                 results["facebook"] = _schedule_fb_reel(mp4_path, title, description, slot_iso, pref)
                 fb_flag = 1
             except (HTTPError, URLError, RuntimeError, OSError) as exc:
-                results["facebook"] = {"ok": False, "error": str(exc)}
+                results["facebook"] = {"ok": False, "error": _format_http_error(exc)}
 
     new_status = "scheduled" if (yt_flag and fb_flag and row["scheduled_tiktok"]) else row["status"]
     conn.execute(

@@ -4,6 +4,7 @@ import csv
 import functools
 import io
 import json
+import os
 import secrets
 import time
 import zipfile
@@ -382,6 +383,15 @@ def create_app(settings: Settings | None = None) -> Flask:
     # Video Review, Personal Take, Approve/Reject, Schedule
     # -----------------------------------------------------------------------
 
+    def _resolve_mp4_path(file_paths: dict[str, Any], video_id: int) -> Path:
+        """Return a safe local MP4 Path, falling back to cfg.output_dir for cross-OS paths."""
+        mp4_str = str(file_paths.get("mp4") or "").strip()
+        if mp4_str and not (os.name != "nt" and ("\\" in mp4_str or (len(mp4_str) > 1 and mp4_str[1] == ":"))):
+            cand = Path(mp4_str).resolve()
+            if cand.exists():
+                return cand
+        return (cfg.output_dir / f"video_{video_id}.mp4").resolve()
+
     @flask_app.get("/videos/<int:video_id>")
     @login_required
     def review_video(video_id: int):
@@ -400,13 +410,11 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         script = json.loads(video["script_json"]) if video["script_json"] else {}
         file_paths = json.loads(video["file_paths"]) if video["file_paths"] else {}
-        mp4_str = file_paths.get("mp4")
-        has_mp4 = False
-        if mp4_str:
-            mp4_p = Path(mp4_str)
-            if not mp4_p.exists() and is_cloud_sync_enabled():
-                ensure_video_local(mp4_p, video_id)
-            has_mp4 = mp4_p.exists()
+        mp4_p = _resolve_mp4_path(file_paths, video_id)
+        if not mp4_p.exists() and is_cloud_sync_enabled():
+            mp4_p.parent.mkdir(parents=True, exist_ok=True)
+            ensure_video_local(mp4_p, video_id)
+        has_mp4 = mp4_p.exists()
         return render_template(
             "review.html",
             video=video,
@@ -429,8 +437,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         if not row:
             abort(404)
         file_paths = json.loads(row["file_paths"] or "{}")
-        mp4_str = file_paths.get("mp4")
-        mp4_path = Path(mp4_str).resolve() if mp4_str else (cfg.output_dir / f"video_{video_id}.mp4").resolve()
+        mp4_path = _resolve_mp4_path(file_paths, video_id)
         mp4_path.parent.mkdir(parents=True, exist_ok=True)
         if not mp4_path.exists() and is_cloud_sync_enabled():
             ensure_video_local(mp4_path, video_id)
@@ -475,7 +482,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     @login_required
     def auto_schedule_video_route(video_id: int):
         with get_connection(cfg.db_path) as conn:
-            row = conn.execute("SELECT id, niche, status FROM videos WHERE id = ?", (video_id,)).fetchone()
+            row = conn.execute("SELECT id, niche, status, file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
             if row is None:
                 abort(404)
             if row["status"] == "pending_review":
@@ -492,15 +499,27 @@ def create_app(settings: Settings | None = None) -> Flask:
                     "info",
                 )
                 return redirect(url_for("review_video", video_id=video_id))
-            local_mp4 = None
-            if is_cloud_sync_enabled():
-                local_mp4 = ensure_video_local(video_id, cfg.output_dir)
-            res = auto_schedule_video(conn, video_id, mp4_override=local_mp4)
+            try:
+                file_paths = json.loads(row["file_paths"] or "{}")
+                target_mp4 = _resolve_mp4_path(file_paths, video_id)
+                if not target_mp4.exists() and is_cloud_sync_enabled():
+                    target_mp4.parent.mkdir(parents=True, exist_ok=True)
+                    ensure_video_local(target_mp4, video_id)
+                res = auto_schedule_video(conn, video_id, mp4_override=target_mp4)
+            except Exception as exc:
+                _sync_up()
+                flash(f"Video #{video_id} approved, but auto-schedule failed: {exc}", "error")
+                return redirect(url_for("review_video", video_id=video_id))
         _sync_up()
+        plat_res = res.get("results") or {}
+        summary = " | ".join(
+            f"{k.upper()}: {'OK' if v.get('ok') else v.get('error', 'ERR')}"
+            for k, v in plat_res.items()
+        )
         if res.get("ok"):
-            flash(f"Video #{video_id} auto-scheduled for {res['publish_at']}!", "success")
+            flash(f"Video #{video_id} auto-scheduled for {res['publish_at']} ({summary})", "success")
         else:
-            flash(f"Video #{video_id} approved, but auto-schedule reported errors: {res.get('results')}", "error")
+            flash(f"Video #{video_id} approved, but auto-schedule reported errors: {summary or plat_res}", "error")
         return redirect(url_for("review_video", video_id=video_id))
 
     @flask_app.post("/videos/batch-approve")
@@ -672,8 +691,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             to_fetch: list[tuple[Path, int]] = []
             for row in rows:
                 file_paths = json.loads(row["file_paths"] or "{}")
-                mp4_str = file_paths.get("mp4")
-                mp4_path = Path(mp4_str) if mp4_str else (cfg.output_dir / f"video_{row['id']}.mp4")
+                mp4_path = _resolve_mp4_path(file_paths, row["id"])
                 mp4_path.parent.mkdir(parents=True, exist_ok=True)
                 filename = _safe_title_filename(row["title"] or row["fact_title"], row["id"], used_names)
                 prepared.append((row, mp4_path, filename))
