@@ -20,6 +20,7 @@ VIDEO_STATUSES = (
     "approved",
     "downloaded",
     "scheduled",
+    "quarantined",
     "failed",
     "rejected",
 )
@@ -38,6 +39,9 @@ CREATE TABLE IF NOT EXISTS facts (
     source_name TEXT NOT NULL,
     source_url TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'verified', 'reserved', 'used', 'rejected')),
+    series_key TEXT,
+    part_num INTEGER,
+    total_parts INTEGER,
     verified_by TEXT,
     verified_at TEXT,
     created_at TEXT NOT NULL
@@ -53,7 +57,7 @@ CREATE TABLE IF NOT EXISTS videos (
     personal_take TEXT,
     status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN (
         'queued', 'scripted', 'voiced', 'rendered', 'pending_review',
-        'approved', 'downloaded', 'scheduled', 'failed', 'rejected'
+        'approved', 'downloaded', 'scheduled', 'quarantined', 'failed', 'rejected'
     )),
     current_stage TEXT NOT NULL DEFAULT 'queued',
     error TEXT,
@@ -109,7 +113,7 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
 
 
 def _migrate_niche_check_constraints(conn: sqlite3.Connection) -> None:
-    """Safely migrate legacy 2-niche SQLite DBs to support all 6 English channels."""
+    """Safely migrate legacy SQLite DBs to support all 6 English channels and 'quarantined' status."""
     facts_ddl_row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='facts'"
     ).fetchone()
@@ -117,7 +121,8 @@ def _migrate_niche_check_constraints(conn: sqlite3.Connection) -> None:
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='videos'"
     ).fetchone()
     needs_facts = bool(facts_ddl_row and "'dark_anime'" not in (facts_ddl_row["sql"] or ""))
-    needs_videos = bool(videos_ddl_row and "'dark_anime'" not in (videos_ddl_row["sql"] or ""))
+    videos_sql = (videos_ddl_row["sql"] or "") if videos_ddl_row else ""
+    needs_videos = bool(videos_ddl_row and ("'dark_anime'" not in videos_sql or "'quarantined'" not in videos_sql))
     if not needs_facts and not needs_videos:
         return
 
@@ -136,6 +141,9 @@ def _migrate_niche_check_constraints(conn: sqlite3.Connection) -> None:
                     source_name TEXT NOT NULL,
                     source_url TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'verified', 'reserved', 'used', 'rejected')),
+                    series_key TEXT,
+                    part_num INTEGER,
+                    total_parts INTEGER,
                     verified_by TEXT,
                     verified_at TEXT,
                     created_at TEXT NOT NULL
@@ -160,7 +168,7 @@ def _migrate_niche_check_constraints(conn: sqlite3.Connection) -> None:
                     personal_take TEXT,
                     status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN (
                         'queued', 'scripted', 'voiced', 'rendered', 'pending_review',
-                        'approved', 'downloaded', 'scheduled', 'failed', 'rejected'
+                        'approved', 'downloaded', 'scheduled', 'quarantined', 'failed', 'rejected'
                     )),
                     current_stage TEXT NOT NULL DEFAULT 'queued',
                     error TEXT,
@@ -208,6 +216,13 @@ def init_db(db_path: Path) -> None:
             conn.execute("ALTER TABLE videos ADD COLUMN scheduled_tiktok INTEGER NOT NULL DEFAULT 0")
         if "feedback_note" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN feedback_note TEXT")
+        fcols = {r["name"] for r in conn.execute("PRAGMA table_info(facts)").fetchall()}
+        if "series_key" not in fcols:
+            conn.execute("ALTER TABLE facts ADD COLUMN series_key TEXT")
+        if "part_num" not in fcols:
+            conn.execute("ALTER TABLE facts ADD COLUMN part_num INTEGER")
+        if "total_parts" not in fcols:
+            conn.execute("ALTER TABLE facts ADD COLUMN total_parts INTEGER")
         _migrate_niche_check_constraints(conn)
         conn.commit()
 
@@ -224,6 +239,9 @@ def insert_fact(
     source_url: str,
     status: str = "draft",
     verified_by: str | None = None,
+    series_key: str | None = None,
+    part_num: int | None = None,
+    total_parts: int | None = None,
 ) -> int:
     """Insert a fact record and return its row ID."""
     if niche not in VALID_NICHES:
@@ -237,8 +255,9 @@ def insert_fact(
         """
         INSERT INTO facts (
             niche, title, claim_text, key_numbers, named_entities,
-            source_name, source_url, status, verified_by, verified_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            source_name, source_url, status, series_key, part_num, total_parts,
+            verified_by, verified_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             niche,
@@ -249,6 +268,9 @@ def insert_fact(
             source_name.strip(),
             source_url.strip(),
             status,
+            series_key.strip() if series_key else None,
+            int(part_num) if part_num is not None else None,
+            int(total_parts) if total_parts is not None else None,
             verified_by,
             verified_at,
             now,
@@ -258,16 +280,36 @@ def insert_fact(
 
 
 def reserve_next_verified_fact(conn: sqlite3.Connection, niche: str) -> sqlite3.Row | None:
-    """Atomically pick and reserve the oldest verified fact for a niche."""
-    row = conn.execute(
-        """
-        SELECT * FROM facts
-        WHERE niche = ? AND status = 'verified'
-        ORDER BY id ASC
-        LIMIT 1
-        """,
-        (niche,),
-    ).fetchone()
+    """
+    Atomically pick and reserve the next verified fact for a niche.
+    For YAMI (`dark_anime`) ONLY: strictly enforces sequential multi-part recap order
+    (`series_key`, `part_num` Part 1 -> Part 2 -> Part 3). All other 5 channels remain
+    strictly FIFO (`ORDER BY id ASC`) with zero cross-channel bleed.
+    """
+    if niche == "dark_anime":
+        row = conn.execute(
+            """
+            SELECT * FROM facts
+            WHERE niche = ? AND status = 'verified'
+            ORDER BY
+                CASE WHEN series_key IS NOT NULL AND TRIM(series_key) != '' THEN 0 ELSE 1 END,
+                series_key ASC,
+                COALESCE(part_num, 9999) ASC,
+                id ASC
+            LIMIT 1
+            """,
+            (niche,),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """
+            SELECT * FROM facts
+            WHERE niche = ? AND status = 'verified'
+            ORDER BY id ASC
+            LIMIT 1
+            """,
+            (niche,),
+        ).fetchone()
     if row is None:
         return None
 

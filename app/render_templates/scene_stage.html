@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
 <title>ORBX Scene-as-Code Stage</title>
 <style>
+  :root {
+    --accent: #38bdf8;
+    --accent-glow: rgba(56, 189, 248, 0.55);
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 1080px;
@@ -68,8 +72,8 @@
   #progress-fill {
     height: 100%;
     width: 0%;
-    background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 60%, #7dd3fc 100%);
-    box-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
+    background: var(--accent);
+    box-shadow: 0 0 18px var(--accent-glow);
   }
   #brand-pill {
     position: absolute;
@@ -91,8 +95,8 @@
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    background: #38bdf8;
-    box-shadow: 0 0 14px #38bdf8, 0 0 24px rgba(56, 189, 248, 0.8);
+    background: var(--accent);
+    box-shadow: 0 0 14px var(--accent), 0 0 24px var(--accent-glow);
   }
   #brand-name {
     font-size: 24px;
@@ -127,8 +131,8 @@
     height: 5px;
     margin: 18px auto 0 auto;
     border-radius: 99px;
-    background: linear-gradient(90deg, rgba(56,189,248,0) 0%, #38bdf8 50%, rgba(56,189,248,0) 100%);
-    box-shadow: 0 0 16px rgba(56, 189, 248, 0.85);
+    background: linear-gradient(90deg, rgba(56,189,248,0) 0%, var(--accent) 50%, rgba(56,189,248,0) 100%);
+    box-shadow: 0 0 16px var(--accent-glow);
   }
   #flash-layer {
     position: absolute;
@@ -160,7 +164,7 @@
     max-width: 960px;
     padding: 12px 26px;
     border-radius: 24px;
-    background: rgba(3, 7, 18, 0.42);
+    background: rgba(3, 7, 18, 0.58);
   }
   .cap-word {
     display: inline-block;
@@ -178,13 +182,13 @@
     transform-origin: center center;
   }
   .cap-word.active {
-    color: #38bdf8;
+    color: var(--accent);
     transform: scale(1.06) translateY(-3px);
     padding: 0 6px;
     text-shadow:
       0 5px 0 rgba(2, 6, 23, 0.96),
-      0 0 28px rgba(56, 189, 248, 0.82),
-      0 0 54px rgba(14, 165, 233, 0.45);
+      0 0 28px var(--accent-glow),
+      0 0 54px var(--accent-glow);
   }
   .cap-word.past {
     color: #ffffff;
@@ -312,6 +316,436 @@
     },
     fmtInt(n) {
       return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    },
+    geoCountries: [],
+    assets: {},
+    _projOrtho(lonDeg, latDeg, lon0Deg, lat0Deg, cx, cy, R) {
+      const DEG = Math.PI / 180;
+      const lon = lonDeg * DEG;
+      const lat = latDeg * DEG;
+      const lon0 = lon0Deg * DEG;
+      const lat0 = lat0Deg * DEG;
+      const dLon = lon - lon0;
+      const sinLat = Math.sin(lat), cosLat = Math.cos(lat);
+      const sinLat0 = Math.sin(lat0), cosLat0 = Math.cos(lat0);
+      const cosC = sinLat0 * sinLat + cosLat0 * cosLat * Math.cos(dLon);
+      const x = R * cosLat * Math.sin(dLon);
+      const y = -R * (cosLat0 * sinLat - sinLat0 * cosLat * Math.cos(dLon));
+      return { x: cx + x, y: cy + y, cosC, nx: x / Math.max(1, R), ny: y / Math.max(1, R) };
+    },
+    drawEarthGlobe(c, cx, cy, R, rotDeg = -20, opts = {}) {
+      const tiltLat = Number(opts.tiltLat !== undefined ? opts.tiltLat : 16);
+      const countries = Array.isArray(HLP.geoCountries) ? HLP.geoCountries : [];
+      const cutaway = Boolean(opts.cutaway);
+      const cracks = Array.isArray(opts.cracks) ? opts.cracks : [];
+      const cloudShift = Number(opts.cloudShift || rotDeg * 0.55);
+
+      c.save();
+      // 1. Outer Rayleigh blue atmospheric scattering halo
+      const atmo = c.createRadialGradient(cx, cy, R * 0.88, cx, cy, R * 1.28);
+      atmo.addColorStop(0.0, "rgba(56, 189, 248, 0.58)");
+      atmo.addColorStop(0.32, "rgba(14, 165, 233, 0.26)");
+      atmo.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+      c.fillStyle = atmo;
+      c.beginPath();
+      c.arc(cx, cy, R * 1.28, 0, Math.PI * 2);
+      c.fill();
+
+      // Clip everything inside the Earth sphere
+      c.save();
+      c.beginPath();
+      c.arc(cx, cy, R, 0, Math.PI * 2);
+      c.clip();
+
+      // 2. Deep sapphire sunlit ocean base gradient
+      const ocean = c.createRadialGradient(cx - R * 0.34, cy - R * 0.32, R * 0.08, cx, cy, R * 1.12);
+      ocean.addColorStop(0.0, "#0284c7");
+      ocean.addColorStop(0.34, "#0369a1");
+      ocean.addColorStop(0.68, "#0c2d5e");
+      ocean.addColorStop(1.0, "#040d21");
+      c.fillStyle = ocean;
+      c.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
+
+      // 3. True 3D orthographic Natural Earth continents (no back-face streaking)
+      if (countries.length) {
+        const landGrad = c.createLinearGradient(cx - R * 0.8, cy - R * 0.8, cx + R * 0.8, cy + R * 0.8);
+        landGrad.addColorStop(0.0, "#22c55e");
+        landGrad.addColorStop(0.45, "#15803d");
+        landGrad.addColorStop(0.75, "#4d7c0f");
+        landGrad.addColorStop(1.0, "#14532d");
+        c.fillStyle = landGrad;
+        c.strokeStyle = "rgba(134, 239, 172, 0.28)";
+        c.lineWidth = 1.2;
+
+        for (let ci = 0; ci < countries.length; ci++) {
+          const rings = countries[ci].rings || [];
+          for (let ri = 0; ri < rings.length; ri++) {
+            const ring = rings[ri];
+            if (!ring || ring.length < 3) continue;
+            let visibleCount = 0;
+            const pts = [];
+            for (let pi = 0; pi < ring.length; pi++) {
+              const p = HLP._projOrtho(ring[pi][0], ring[pi][1], rotDeg, tiltLat, cx, cy, R);
+              if (p.cosC > 0) visibleCount++;
+              pts.push(p);
+            }
+            if (visibleCount < 2) continue;
+
+            c.beginPath();
+            for (let pi = 0; pi < pts.length; pi++) {
+              let px = pts[pi].x;
+              let py = pts[pi].y;
+              if (pts[pi].cosC < 0) {
+                // Clamp back-hemisphere vertex radially to the horizon limb cleanly
+                const dx = px - cx;
+                const dy = py - cy;
+                const len = Math.hypot(dx, dy) || 1;
+                px = cx + (dx / len) * (R * 1.01);
+                py = cy + (dy / len) * (R * 1.01);
+              }
+              if (pi === 0) c.moveTo(px, py);
+              else c.lineTo(px, py);
+            }
+            c.closePath();
+            // Desert tint accent for Sahara / Arabia / Australia bands
+            const avgLat = ring[0][1];
+            const idStr = String(countries[ci].id || "");
+            if (["SAU","EGY","LBY","DZA","SDN","AUS","MAR","MLI","NER","TCD","OMN","YEM","IRN"].includes(idStr)) {
+              c.fillStyle = "rgba(194, 152, 74, 0.88)";
+            } else if (Math.abs(avgLat) > 64) {
+              c.fillStyle = "rgba(226, 232, 240, 0.88)";
+            } else {
+              c.fillStyle = landGrad;
+            }
+            c.fill();
+            c.stroke();
+          }
+        }
+      }
+
+      // 4. Wispy translucent white swirling cloud bands
+      c.save();
+      for (let i = 0; i < 16; i++) {
+        const baseLon = ((i * 37 + cloudShift) % 360) - 180;
+        const baseLat = -55 + HLP.rand(i * 19.3) * 110;
+        const cp = HLP._projOrtho(baseLon, baseLat, rotDeg, tiltLat, cx, cy, R);
+        if (cp.cosC <= 0.05) continue;
+        const cw = R * (0.22 + HLP.rand(i * 7.1) * 0.24) * Math.min(1, cp.cosC + 0.35);
+        const ch = R * (0.045 + HLP.rand(i * 13.7) * 0.04);
+        const cg = c.createRadialGradient(cp.x, cp.y, 1, cp.x, cp.y, cw);
+        cg.addColorStop(0.0, `rgba(255, 255, 255, ${0.42 * cp.cosC})`);
+        cg.addColorStop(0.6, `rgba(241, 245, 249, ${0.18 * cp.cosC})`);
+        cg.addColorStop(1.0, "rgba(255, 255, 255, 0)");
+        c.fillStyle = cg;
+        c.beginPath();
+        c.ellipse(cp.x, cp.y, cw, ch, -0.18 + (i % 3) * 0.14, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+
+      // 5. Optional glowing tectonic cracks clipped inside Earth globe
+      if (cracks.length) {
+        c.save();
+        c.lineCap = "round";
+        c.lineJoin = "round";
+        for (const pts of cracks) {
+          c.strokeStyle = "rgba(249, 115, 22, 0.50)";
+          c.lineWidth = 14;
+          c.beginPath();
+          c.moveTo(cx + pts[0][0] * R, cy + pts[0][1] * R);
+          for (let i = 1; i < pts.length; i++) c.lineTo(cx + pts[i][0] * R, cy + pts[i][1] * R);
+          c.stroke();
+          c.strokeStyle = "#fef08a";
+          c.lineWidth = 3.5;
+          c.stroke();
+        }
+        c.restore();
+      }
+
+      // 6. 3D spherical lighting terminator shadow + sunlit specular
+      const shade = c.createRadialGradient(cx - R * 0.42, cy - R * 0.36, R * 0.15, cx + R * 0.25, cy + R * 0.25, R * 1.38);
+      shade.addColorStop(0.0, "rgba(255, 255, 255, 0.16)");
+      shade.addColorStop(0.45, "rgba(0, 0, 0, 0.0)");
+      shade.addColorStop(0.76, "rgba(2, 6, 23, 0.52)");
+      shade.addColorStop(1.0, "rgba(2, 4, 12, 0.88)");
+      c.fillStyle = shade;
+      c.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4);
+
+      // 7. Optional 90-deg front-right wedge cutaway (keeps real Earth on the rest of globe!)
+      if (cutaway) {
+        const layers = [
+          { f: 0.99, col: "#0f766e" },
+          { f: 0.94, col: "#9a3412" },
+          { f: 0.72, col: "#c2410c" },
+          { f: 0.48, col: "#f59e0b" },
+          { f: 0.23, col: "#fef08a" },
+        ];
+        c.save();
+        for (const lyr of layers) {
+          c.fillStyle = lyr.col;
+          c.beginPath();
+          c.moveTo(cx, cy);
+          c.arc(cx, cy, R * lyr.f, -Math.PI * 0.5, Math.PI * 0.5, false);
+          c.closePath();
+          c.fill();
+        }
+        // Subtle bevel edge separating real globe surface from cutaway
+        c.strokeStyle = "rgba(255, 255, 255, 0.42)";
+        c.lineWidth = 3;
+        c.beginPath();
+        c.moveTo(cx, cy - R);
+        c.lineTo(cx, cy + R);
+        c.stroke();
+        c.restore();
+      }
+
+      c.restore(); // end sphere clip
+
+      // Crisp inner cyan Fresnel rim highlight
+      c.strokeStyle = "rgba(125, 211, 252, 0.62)";
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.arc(cx, cy, R, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    },
+    drawEarthHorizon(c, cx, groundY, R, rotDeg = -18) {
+      const cy = groundY + R;
+      c.save();
+      // Glowing Rayleigh blue atmosphere arc rising above curved horizon
+      const atmo = c.createRadialGradient(cx, cy, R - 8, cx, cy, R + 130);
+      atmo.addColorStop(0.0, "rgba(125, 211, 252, 0.90)");
+      atmo.addColorStop(0.22, "rgba(14, 165, 233, 0.46)");
+      atmo.addColorStop(0.65, "rgba(3, 105, 161, 0.14)");
+      atmo.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+      c.fillStyle = atmo;
+      c.beginPath();
+      c.arc(cx, cy, R + 130, Math.PI * 1.15, Math.PI * 1.85);
+      c.fill();
+
+      // Clip inside large curved Earth body
+      c.save();
+      c.beginPath();
+      c.arc(cx, cy, R, 0, Math.PI * 2);
+      c.clip();
+
+      // Deep orbital ocean extending cleanly past bottom edge of 1920px frame
+      const ocean = c.createLinearGradient(0, groundY - 20, 0, 1920);
+      ocean.addColorStop(0.0, "#0284c7");
+      ocean.addColorStop(0.18, "#0369a1");
+      ocean.addColorStop(0.45, "#082f49");
+      ocean.addColorStop(1.0, "#020617");
+      c.fillStyle = ocean;
+      c.fillRect(cx - 720, groundY - 40, 1440, 1020);
+
+      // Realistic curved continental landmasses along orbital horizon
+      const landGrad = c.createLinearGradient(cx - 420, groundY, cx + 420, groundY + 340);
+      landGrad.addColorStop(0.0, "#15803d");
+      landGrad.addColorStop(0.42, "#166534");
+      landGrad.addColorStop(0.75, "#4d7c0f");
+      landGrad.addColorStop(1.0, "#854d0e");
+      c.fillStyle = landGrad;
+      c.beginPath();
+      c.moveTo(cx - 560, groundY + 110);
+      c.quadraticCurveTo(cx - 340, groundY + 36, cx - 120, groundY + 78);
+      c.quadraticCurveTo(cx + 80, groundY + 14, cx + 260, groundY + 62);
+      c.quadraticCurveTo(cx + 420, groundY + 30, cx + 560, groundY + 120);
+      c.lineTo(cx + 560, 1940);
+      c.lineTo(cx - 560, 1940);
+      c.closePath();
+      c.fill();
+
+      // Desert/ridge highlights inside visible landmass
+      c.fillStyle = "rgba(202, 138, 4, 0.36)";
+      c.beginPath(); c.ellipse(cx + 180, groundY + 145, 190, 56, 0.14, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "rgba(22, 163, 74, 0.30)";
+      c.beginPath(); c.ellipse(cx - 210, groundY + 135, 175, 48, -0.1, 0, Math.PI * 2); c.fill();
+
+      // Subtle glowing city-light clusters on twilight horizon
+      for (let i = 0; i < 28; i++) {
+        const lx = cx - 420 + HLP.rand(i * 17.3) * 840;
+        const ly = groundY + 95 + HLP.rand(i * 23.7) * 190;
+        const a = 0.25 + 0.45 * HLP.rand(i * 7.9);
+        c.fillStyle = `rgba(253, 224, 71, ${a})`;
+        c.beginPath();
+        c.arc(lx, ly, 2.0 + HLP.rand(i * 3.1) * 1.8, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Wispy atmospheric cloud streaks across curved horizon
+      for (let i = 0; i < 9; i++) {
+        const ox = ((i * 155 + rotDeg * 8) % 1280) - 640;
+        const oy = groundY + 26 + HLP.rand(i * 11.7) * 95;
+        const w = 130 + HLP.rand(i * 5.3) * 110;
+        const cg = c.createRadialGradient(cx + ox, oy, 2, cx + ox, oy, w);
+        cg.addColorStop(0.0, "rgba(255, 255, 255, 0.46)");
+        cg.addColorStop(1.0, "rgba(255, 255, 255, 0)");
+        c.fillStyle = cg;
+        c.beginPath();
+        c.ellipse(cx + ox, oy, w, 24, -0.04, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      c.restore();
+
+      // Bright crisp atmospheric limb line
+      c.strokeStyle = "rgba(186, 230, 253, 0.92)";
+      c.lineWidth = 5;
+      c.beginPath();
+      c.arc(cx, cy, R, Math.PI * 1.30, Math.PI * 1.70);
+      c.stroke();
+      c.restore();
+    },
+    drawSatMap(c, satObj, cx, cy, zoom = 1.15, panX = 0, panY = 0, opts = {}) {
+      if (!satObj || !Array.isArray(satObj.tiles) || !satObj.tiles.length) return;
+      const tilePx = 256 * zoom;
+      const cxf = Number(satObj.center_xf || 0);
+      const cyf = Number(satObj.center_yf || 0);
+
+      c.save();
+      // Subtle Johnny Harris dark teal vignette & crisp frame
+      c.translate(cx + panX, cy + panY);
+      for (const tile of satObj.tiles) {
+        const im = HLP._imgCache && HLP._imgCache[tile.img_uri];
+        if (!im || !im.complete || !im.naturalWidth) continue;
+        const dx = (Number(tile.tx) - cxf) * tilePx;
+        const dy = (Number(tile.ty) - cyf) * tilePx;
+        c.drawImage(im, dx, dy, tilePx + 1.2, tilePx + 1.2);
+      }
+
+      // Warm archival map tint + cartography gridlines
+      c.fillStyle = "rgba(10, 28, 25, 0.24)";
+      c.fillRect(-W, -H, W * 2, H * 2);
+      c.strokeStyle = "rgba(233, 223, 200, 0.16)";
+      c.lineWidth = 1.5;
+      for (let gx = -540; gx <= 540; gx += 135) {
+        c.beginPath(); c.moveTo(gx, -960); c.lineTo(gx, 960); c.stroke();
+      }
+      for (let gy = -960; gy <= 960; gy += 135) {
+        c.beginPath(); c.moveTo(-540, gy); c.lineTo(540, gy); c.stroke();
+      }
+
+      // Optional pulsing orange target pin at center
+      if (opts.showPin !== false) {
+        const t = Number(opts.t || 0);
+        const pulse = (t * 0.9) % 1;
+        c.strokeStyle = `rgba(249, 115, 22, ${(1 - pulse) * 0.85})`;
+        c.lineWidth = 4;
+        c.beginPath(); c.arc(0, 0, 18 + pulse * 68, 0, Math.PI * 2); c.stroke();
+        c.fillStyle = "#f97316";
+        c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = "#fef3c7"; c.lineWidth = 3; c.stroke();
+      }
+      c.restore();
+    },
+    drawGeoBorderMap(c, centerLon, centerLat, pxPerDeg, opts = {}) {
+      const countries = Array.isArray(HLP.geoCountries) ? HLP.geoCountries : [];
+      const hiSet = new Set(Array.isArray(opts.highlightIds) ? opts.highlightIds : []);
+      const hiColor = String(opts.highlightColor || "rgba(249, 115, 22, 0.42)");
+      const cx = Number(opts.cx || W * 0.5);
+      const cy = Number(opts.cy || H * 0.48);
+
+      const mapPt = (lon, lat) => [
+        cx + (lon - centerLon) * pxPerDeg,
+        cy - (lat - centerLat) * pxPerDeg * 1.08,
+      ];
+
+      c.save();
+      // Deep archival teal ocean/paper base
+      c.fillStyle = "#0b1d1b";
+      c.fillRect(0, 0, W, H);
+      // Graticule lines
+      c.strokeStyle = "rgba(233, 223, 200, 0.08)";
+      c.lineWidth = 1.5;
+      for (let lon = Math.floor(centerLon - 40); lon <= Math.ceil(centerLon + 40); lon += 5) {
+        const [x0] = mapPt(lon, centerLat);
+        c.beginPath(); c.moveTo(x0, 0); c.lineTo(x0, H); c.stroke();
+      }
+      for (let lat = Math.floor(centerLat - 40); lat <= Math.ceil(centerLat + 40); lat += 5) {
+        const [, y0] = mapPt(centerLon, lat);
+        c.beginPath(); c.moveTo(0, y0); c.lineTo(W, y0); c.stroke();
+      }
+
+      for (const co of countries) {
+        const isHi = hiSet.has(String(co.id || ""));
+        c.fillStyle = isHi ? hiColor : "#16332f";
+        c.strokeStyle = isHi ? "#fb923c" : "rgba(233, 223, 200, 0.30)";
+        c.lineWidth = isHi ? 3.2 : 1.5;
+        for (const ring of (co.rings || [])) {
+          if (!ring || ring.length < 3) continue;
+          c.beginPath();
+          for (let i = 0; i < ring.length; i++) {
+            const [px, py] = mapPt(ring[i][0], ring[i][1]);
+            if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+          }
+          c.closePath();
+          c.fill();
+          c.stroke();
+        }
+      }
+
+      // Optional animated routes / border lines in lon/lat
+      const routes = Array.isArray(opts.routes) ? opts.routes : [];
+      for (const rt of routes) {
+        const pts = rt.pts || [];
+        const prog = HLP.clamp(rt.progress !== undefined ? rt.progress : 1, 0, 1);
+        const maxIdx = Math.max(2, Math.ceil(pts.length * prog));
+        c.save();
+        if (rt.dash) c.setLineDash(rt.dash);
+        c.strokeStyle = rt.color || "#f97316";
+        c.lineWidth = rt.width || 6;
+        c.lineCap = "round";
+        c.beginPath();
+        for (let i = 0; i < maxIdx && i < pts.length; i++) {
+          const [px, py] = mapPt(pts[i][0], pts[i][1]);
+          if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.stroke();
+        c.restore();
+      }
+      c.restore();
+    },
+    drawPhotoPopup(c, uri, x, y, w, h, label = "", enterP = 1, tilt = -0.04) {
+      const im = HLP._imgCache && HLP._imgCache[uri];
+      if (!im || !im.complete || !im.naturalWidth) return;
+      const sc = HLP.lerp(0.75, 1.0, HLP.easeOutBack(HLP.clamp(enterP, 0, 1)));
+      c.save();
+      c.globalAlpha = HLP.clamp(enterP * 1.4, 0, 1);
+      c.translate(x, y);
+      c.rotate(tilt);
+      c.scale(sc, sc);
+
+      // Soft card shadow
+      c.fillStyle = "rgba(0, 0, 0, 0.55)";
+      c.beginPath(); c.roundRect(-w / 2 + 8, -h / 2 + 14, w, h + 44, 14); c.fill();
+
+      // Warm Johnny Harris parchment frame
+      c.fillStyle = "#e9dfc8";
+      c.beginPath(); c.roundRect(-w / 2, -h / 2, w, h + 44, 14); c.fill();
+      c.strokeStyle = "#f97316"; c.lineWidth = 3; c.stroke();
+
+      // Photo clipped cleanly inside frame
+      c.save();
+      c.beginPath(); c.roundRect(-w / 2 + 10, -h / 2 + 10, w - 20, h - 10, 8); c.clip();
+      const arImg = im.naturalWidth / im.naturalHeight;
+      const arBox = (w - 20) / (h - 10);
+      let dw = w - 20, dh = h - 10;
+      if (arImg > arBox) { dw = dh * arImg; } else { dh = dw / arImg; }
+      c.drawImage(im, -dw / 2, -h / 2 + 10 - (dh - (h - 10)) / 2, dw, dh);
+      c.restore();
+
+      if (label) {
+        c.fillStyle = "#0f2421";
+        c.font = '900 20px "Segoe UI", sans-serif';
+        c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillText(label.toUpperCase(), 0, h / 2 + 20);
+      }
+
+      // Orange pushpin at top center
+      c.fillStyle = "#f97316";
+      c.beginPath(); c.arc(0, -h / 2 + 2, 11, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = "#fff7ed"; c.lineWidth = 3; c.stroke();
+      c.restore();
     }
   };
 
@@ -403,6 +837,24 @@
     state.duration = Math.max(1, Number(payload.duration || 30));
     state.words = Array.isArray(payload.words) ? payload.words : [];
     state.chunks = buildCaptionChunks(state.words, 4);
+    HLP.geoCountries = Array.isArray(payload.geo_countries) ? payload.geo_countries : [];
+    HLP.assets = (payload.assets && typeof payload.assets === "object") ? payload.assets : {};
+    const accent = String(payload.accent || "#38bdf8");
+    document.documentElement.style.setProperty("--accent", accent);
+    document.documentElement.style.setProperty("--accent-glow", payload.accent_glow || "rgba(56, 189, 248, 0.55)");
+    if (payload.anchor_bg) {
+      anchorText.style.background = String(payload.anchor_bg);
+      anchorText.style.padding = "10px 30px";
+      anchorText.style.borderRadius = "20px";
+      anchorText.style.border = "4px solid #111111";
+      anchorText.style.boxShadow = "6px 6px 0 #111111";
+    } else {
+      anchorText.style.background = "";
+      anchorText.style.padding = "";
+      anchorText.style.borderRadius = "";
+      anchorText.style.border = "";
+      anchorText.style.boxShadow = "";
+    }
     brandName.textContent = String(payload.brand || "ORBX").toUpperCase();
 
     const rawBeats = Array.isArray(payload.beats) ? payload.beats : [];
@@ -423,10 +875,15 @@
       };
     });
 
-    const uniqueUris = Array.from(new Set(state.beats.map(b => b.bg_uri).filter(Boolean)));
+    const uniqueUris = Array.from(new Set(
+      state.beats.map(b => b.bg_uri)
+        .concat(Array.isArray(payload.preload_uris) ? payload.preload_uris : [])
+        .filter(Boolean)
+    ));
+    HLP._imgCache = {};
     window.__PRELOAD_PROMISE = Promise.all(uniqueUris.map(uri => new Promise(resolve => {
       const im = new Image();
-      im.onload = () => resolve();
+      im.onload = () => { HLP._imgCache[uri] = im; resolve(); };
       im.onerror = () => resolve();
       im.src = uri;
     })));

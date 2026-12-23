@@ -114,6 +114,53 @@ def master_audio(raw_wav: Path, mastered_wav: Path) -> Path:
     return mastered_wav
 
 
+def _trim_segment_silence(
+    audio_np: np.ndarray,
+    words: list[dict[str, Any]],
+    seg_start: float,
+    sample_rate: int = SAMPLE_RATE,
+    threshold: float = 0.008,
+    keep_pad_sec: float = 0.045,
+) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """
+    Trim leading and trailing dead air from a single TTS segment BEFORE concatenation,
+    shifting word timestamps by the exact leading trim so captions stay 100% locked.
+    """
+    if audio_np.size == 0:
+        return audio_np, words
+    orig_dur = len(audio_np) / float(sample_rate)
+    if orig_dur < 0.15:
+        return audio_np, words
+
+    active = np.flatnonzero(np.abs(audio_np) >= threshold)
+    if active.size == 0:
+        return audio_np, words
+
+    pad = int(keep_pad_sec * sample_rate)
+    start_idx = max(0, int(active[0]) - pad)
+    end_idx = min(len(audio_np), int(active[-1]) + 1 + pad)
+    if end_idx - start_idx < int(0.10 * sample_rate):
+        return audio_np, words
+
+    trimmed = audio_np[start_idx:end_idx]
+    lead_trim_sec = start_idx / float(sample_rate)
+    new_dur = len(trimmed) / float(sample_rate)
+    seg_end = seg_start + new_dur
+
+    shifted: list[dict[str, Any]] = []
+    for w in words:
+        ws = float(w["start"]) - lead_trim_sec
+        we = float(w["end"]) - lead_trim_sec
+        ws = max(seg_start, min(seg_end, ws))
+        we = max(ws, min(seg_end, we))
+        shifted.append({
+            **w,
+            "start": round(ws, 3),
+            "end": round(we, 3),
+        })
+    return trimmed, shifted
+
+
 def synthesize_text_segments(
     segments: list[str],
     output_dir: Path,
@@ -121,6 +168,7 @@ def synthesize_text_segments(
     voice_preset: str = "am_michael",
     speed: float = 1.11,
     pipeline=None,
+    trim_silence: bool = True,
 ) -> dict[str, Any]:
     """
     Synthesize an ordered list of narration segments (e.g. hook + scenes).
@@ -141,16 +189,30 @@ def synthesize_text_segments(
             continue
 
         seg_start = cumulative_sec
+        seg_chunks: list[np.ndarray] = []
+        seg_words: list[dict[str, Any]] = []
+        seg_offset = seg_start
         for result in pipe(clean_text, voice=voice_arg, speed=speed, split_pattern=r"\n+"):
             if result.audio is None:
                 continue
             audio_np = result.audio.detach().cpu().numpy().astype(np.float32)
             chunk_dur = len(audio_np) / float(SAMPLE_RATE)
+            chunk_words = extract_chunk_words(result.tokens, seg_offset, chunk_dur)
+            seg_words.extend(chunk_words)
+            seg_chunks.append(audio_np)
+            seg_offset += chunk_dur
 
-            chunk_words = extract_chunk_words(result.tokens, cumulative_sec, chunk_dur)
-            all_words.extend(chunk_words)
-            all_audio.append(audio_np)
-            cumulative_sec += chunk_dur
+        if not seg_chunks:
+            continue
+
+        seg_audio = np.concatenate(seg_chunks)
+        if trim_silence:
+            seg_audio, seg_words = _trim_segment_silence(seg_audio, seg_words, seg_start, SAMPLE_RATE)
+
+        seg_dur = len(seg_audio) / float(SAMPLE_RATE)
+        all_audio.append(seg_audio)
+        all_words.extend(seg_words)
+        cumulative_sec += seg_dur
 
         segment_timings.append({
             "index": seg_idx,

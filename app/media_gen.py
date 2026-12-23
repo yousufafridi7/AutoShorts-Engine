@@ -13,12 +13,173 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
+
 CF_FLUX_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+CF_SDXL_MODEL = "@cf/lykon/dreamshaper-8-lcm"
 DEFAULT_UA = "AutoShortsEngine/1.0 (https://github.com/yousufafridi7/AutoShorts-Engine)"
 
 
 class FluxQuotaExceededError(RuntimeError):
     """Raised when Cloudflare Workers AI returns HTTP 429 (daily 10,000 neuron limit reached)."""
+
+
+def _get_cf_accounts(
+    account_id: str | None = None,
+    api_token: str | None = None,
+) -> list[tuple[str, str]]:
+    """Return ordered (account_id, api_token) pairs from args, CF_ACCOUNTS, or CF_ACCOUNT_ID/CF_API_TOKEN."""
+    if account_id is not None or api_token is not None:
+        a = (account_id or "").strip()
+        t = (api_token or "").strip()
+        return [(a, t)] if (a and t) else []
+
+    raw_multi = os.environ.get("CF_ACCOUNTS", "").strip()
+    accounts: list[tuple[str, str]] = []
+    if raw_multi:
+        for pair in raw_multi.split(","):
+            if ":" not in pair:
+                continue
+            a, t = pair.split(":", 1)
+            a, t = a.strip(), t.strip()
+            if a and t:
+                accounts.append((a, t))
+    if accounts:
+        return accounts
+
+    a = os.environ.get("CF_ACCOUNT_ID", "").strip()
+    t = os.environ.get("CF_API_TOKEN", "").strip()
+    return [(a, t)] if (a and t) else []
+
+
+def _is_valid_image_bytes(data: bytes) -> bool:
+    if not data or len(data) < 2048:
+        return False
+    return (
+        data[:2] == b"\xff\xd8"  # JPEG
+        or data[:8] == b"\x89PNG\r\n\x1a\n"  # PNG
+        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")  # WebP
+    )
+
+
+def is_image_pure_for_channel(
+    image_bytes: bytes,
+    niche: str,
+    query: str = "",
+    *,
+    shot_type: str = "auto",
+    use_llm: bool = True,
+    cache_dir: Path | None = None,
+) -> tuple[bool, str]:
+    """
+    Pre-render binary image purity gate (rejects tiny/corrupt files, text infographics,
+    watermarks, unrelated objects, and—for ground_photo queries—orbital/space shots & map diagrams).
+    Verdicts are cached by content hash + niche + shot_type so each image is checked once.
+    """
+    if not _is_valid_image_bytes(image_bytes):
+        return False, "invalid_or_tiny_image"
+
+    cdir = cache_dir if cache_dir is not None else MEDIA_CACHE_DIR
+    digest = hashlib.sha256(image_bytes + f"|v2|{niche}|{shot_type}".encode("utf-8")).hexdigest()[:16]
+    cache_path = cdir / f"purity_{digest}.json"
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            return bool(cached.get("is_pure", True)), str(cached.get("reason", "cached"))
+        except Exception:
+            pass
+
+    if not use_llm:
+        return True, "deterministic_ok"
+
+    try:
+        from app.config import get_gemini_api_keys
+        keys = get_gemini_api_keys()
+        if not keys:
+            return True, "purity_check_skipped_no_key"
+
+        from google import genai
+        from google.genai import types
+        from pydantic import BaseModel
+
+        class PurityVerdict(BaseModel):
+            is_pure: bool
+            has_text_or_infographic: bool
+            has_watermark: bool
+            is_unrelated_object: bool
+            is_space_or_orbital_view: bool = False
+            is_map_diagram: bool = False
+            reason: str
+
+        mime = "image/png" if image_bytes[:8] == b"\x89PNG\r\n\x1a\n" else (
+            "image/webp" if image_bytes[:4] == b"RIFF" else "image/jpeg"
+        )
+        require_ground = (
+            shot_type == "ground_photo"
+            or (niche in ("geopolitics_jh", "football", "internet_drama") and shot_type != "space_photo")
+        )
+        ground_clause = (
+            " ALSO set is_space_or_orbital_view=true if the image shows Earth from space/ISS/orbit/planet horizon, "
+            "and is_map_diagram=true if it is a map, flag graphic, coat of arms, or diagram overlay."
+            if require_ground
+            else ""
+        )
+        prompt = (
+            f"Inspect this candidate image for a '{niche}' documentary Short "
+            f"(search query: '{query}', shot_type: '{shot_type}'). "
+            "IMPORTANT: Real portraits, news photos, stadiums, or street scenes that naturally have incidental background text "
+            "(such as a press conference logo wall behind a speaker, jersey sponsors, or street signs) ARE VALID (has_text_or_infographic=false, is_pure=true). "
+            "ONLY set has_text_or_infographic=true if the image IS a text-only slide, infographic chart, tweet screenshot, meme caption, or book page. "
+            "Set has_watermark=true for visible stock watermarks, and is_unrelated_object=true for totally off-topic objects (e.g. socks for a space query)."
+            + ground_clause
+        )
+        last_err: Exception | None = None
+        for key in keys:
+            try:
+                client = genai.Client(api_key=key)
+                resp = client.models.generate_content(
+                    model=os.environ.get("GEMINI_CHECKER_MODEL", "gemini-3.5-flash-lite"),
+                    contents=[
+                        types.Part.from_bytes(data=image_bytes, mime_type=mime),
+                        prompt,
+                    ],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=PurityVerdict,
+                        temperature=0.0,
+                    ),
+                )
+                verdict = resp.parsed or PurityVerdict.model_validate_json(resp.text)
+                ok = bool(
+                    verdict.is_pure
+                    and not verdict.has_text_or_infographic
+                    and not verdict.has_watermark
+                    and not verdict.is_unrelated_object
+                    and not (require_ground and (verdict.is_space_or_orbital_view or verdict.is_map_diagram))
+                )
+                reason = str(verdict.reason or ("ok" if ok else "rejected_by_vision"))[:200]
+                try:
+                    cdir.mkdir(parents=True, exist_ok=True)
+                    cache_path.write_text(
+                        json.dumps({"is_pure": ok, "reason": reason}),
+                        encoding="utf-8",
+                    )
+                except OSError:
+                    pass
+                return ok, reason
+            except Exception as exc:
+                last_err = exc
+                continue
+        if last_err is not None:
+            print(f"[Purity] skipped after error: {last_err}", flush=True)
+        return True, "purity_check_skipped"
+    except Exception as exc:
+        print(f"[Purity] skipped non-fatal: {exc}", flush=True)
+        return True, "purity_check_skipped"
 _ROOT = Path(__file__).resolve().parent.parent
 FLUX_CACHE_DIR = _ROOT / "output" / "flux_cache"
 MAP_CACHE_DIR = _ROOT / "output" / "map_cache"
@@ -72,82 +233,35 @@ def generate_anime_keyframe_uri(
     timeout: int = 60,
     cache_dir: Path | None = None,
     raise_on_429: bool = False,
+    model: str = CF_FLUX_MODEL,
+    width: int = 768,
+    height: int = 1152,
+    fallback_to_sdxl: bool = True,
 ) -> str:
     """
-    Generate a moody dark anime keyframe via Cloudflare Workers AI Flux free tier.
-    Caches results on disk under output/flux_cache/ keyed by prompt hash.
-    Falls back cleanly to a deterministic SVG backdrop when CF credentials are unset or fail.
+    Generate a moody dark anime keyframe via Cloudflare Workers AI (multi-account
+    rotation + optional SDXL fallback) cached under output/flux_cache/dark_anime/.
+    Falls back cleanly to a deterministic SVG backdrop when CF credentials are unset.
     """
-    acct = (account_id if account_id is not None else os.environ.get("CF_ACCOUNT_ID", "")).strip()
-    token = (api_token if api_token is not None else os.environ.get("CF_API_TOKEN", "")).strip()
-    if not acct or not token:
-        return _build_offline_anime_svg_uri(prompt)
-
-    cdir = cache_dir if cache_dir is not None else (FLUX_CACHE_DIR / "dark_anime")
-    styled_prompt = (
-        f"dark cinematic anime illustration, moody high contrast chiaroscuro, indigo violet and cyan rim lighting, "
-        f"detailed manga film still, vertical composition, no text, no watermark, no speech bubbles: {prompt[:320]}"
+    style = (
+        "dark cinematic seinen anime film still, moody high contrast chiaroscuro, "
+        "deep indigo violet and eerie cyan rim lighting, detailed atmospheric background, "
+        "vertical 9:16 composition, no text, no watermark, no speech bubbles"
     )
-    cache_file = cdir / f"{_cache_key(styled_prompt)}.jpg"
-    if cache_file.exists() and cache_file.stat().st_size > 2048:
-        b64 = base64.b64encode(cache_file.read_bytes()).decode("ascii")
-        return f"data:image/jpeg;base64,{b64}"
-
-    url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{CF_FLUX_MODEL}"
-    body = json.dumps({
-        "prompt": styled_prompt,
-        "steps": 4,
-    }).encode("utf-8")
-    req = Request(
-        url,
-        data=body,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": DEFAULT_UA,
-        },
-        method="POST",
+    uri = generate_themed_keyframe_uri(
+        prompt,
+        style,
+        account_id=account_id,
+        api_token=api_token,
+        timeout=timeout,
+        cache_dir=cache_dir if cache_dir is not None else (FLUX_CACHE_DIR / "dark_anime"),
+        raise_on_429=raise_on_429,
+        model=model,
+        width=width,
+        height=height,
+        fallback_to_sdxl=fallback_to_sdxl,
     )
-    import time as _time
-    for attempt in range(3):
-        try:
-            with urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
-            img_bytes: bytes | None = None
-            try:
-                payload = json.loads(raw.decode("utf-8"))
-                b64_img = (payload.get("result") or {}).get("image")
-                if b64_img:
-                    img_bytes = base64.b64decode(b64_img)
-            except Exception:
-                if raw[:2] == b"\xff\xd8":
-                    img_bytes = raw
-            if img_bytes and len(img_bytes) > 1024:
-                try:
-                    cdir.mkdir(parents=True, exist_ok=True)
-                    cache_file.write_bytes(img_bytes)
-                except OSError:
-                    pass
-                return "data:image/jpeg;base64," + base64.b64encode(img_bytes).decode("ascii")
-        except HTTPError as exc:
-            err_body = ""
-            try:
-                err_body = exc.read().decode("utf-8", errors="ignore")[:200]
-            except Exception:
-                pass
-            print(f"[Flux] attempt {attempt+1} HTTP {exc.code}: {err_body}", flush=True)
-            if exc.code == 429:
-                if raise_on_429:
-                    raise FluxQuotaExceededError(f"Cloudflare Flux HTTP 429: {err_body}") from exc
-                return _build_offline_anime_svg_uri(prompt)
-            if attempt < 2:
-                _time.sleep(2.5)
-        except (URLError, TimeoutError, OSError) as exc:
-            print(f"[Flux] attempt {attempt+1} net error: {exc}", flush=True)
-            if attempt < 2:
-                _time.sleep(2.5)
-
-    return _build_offline_anime_svg_uri(prompt)
+    return uri or _build_offline_anime_svg_uri(prompt)
 
 
 def generate_themed_keyframe_uri(
@@ -159,73 +273,101 @@ def generate_themed_keyframe_uri(
     timeout: int = 60,
     cache_dir: Path | None = None,
     raise_on_429: bool = False,
+    model: str = CF_FLUX_MODEL,
+    width: int = 768,
+    height: int = 1152,
+    fallback_to_sdxl: bool = False,
 ) -> str:
     """
-    Generate a themed 9:16 keyframe via Cloudflare Workers AI Flux free tier with disk caching.
-    Returns '' when CF credentials are unset or fail so callers can keep clean offline fallbacks.
+    Generate a themed 9:16 keyframe via Cloudflare Workers AI with disk caching,
+    multi-account rotation (CF_ACCOUNTS), and optional whole-video SDXL fallback.
     """
-    acct = (account_id if account_id is not None else os.environ.get("CF_ACCOUNT_ID", "")).strip()
-    token = (api_token if api_token is not None else os.environ.get("CF_API_TOKEN", "")).strip()
-    if not acct or not token:
+    accounts = _get_cf_accounts(account_id, api_token)
+    if not accounts:
         return ""
 
     cdir = cache_dir if cache_dir is not None else FLUX_CACHE_DIR
     styled_prompt = f"{style_prefix}: {prompt[:320]}"
-    cache_file = cdir / f"{_cache_key(styled_prompt)}.jpg"
-    if cache_file.exists() and cache_file.stat().st_size > 2048:
-        b64 = base64.b64encode(cache_file.read_bytes()).decode("ascii")
-        return f"data:image/jpeg;base64,{b64}"
+    model_chain = [model]
+    if fallback_to_sdxl and model != CF_SDXL_MODEL:
+        model_chain.append(CF_SDXL_MODEL)
 
-    url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{CF_FLUX_MODEL}"
-    body = json.dumps({"prompt": styled_prompt, "steps": 4}).encode("utf-8")
-    req = Request(
-        url,
-        data=body,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": DEFAULT_UA,
-        },
-        method="POST",
-    )
     import time as _time
-    for attempt in range(3):
-        try:
-            with urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
-            img_bytes: bytes | None = None
-            try:
-                payload = json.loads(raw.decode("utf-8"))
-                b64_img = (payload.get("result") or {}).get("image")
-                if b64_img:
-                    img_bytes = base64.b64decode(b64_img)
-            except Exception:
-                if raw[:2] == b"\xff\xd8":
-                    img_bytes = raw
-            if img_bytes and len(img_bytes) > 1024:
+    hit_429 = False
+    last_429_msg = ""
+
+    for active_model in model_chain:
+        ck = _cache_key(f"{active_model}|{width}x{height}|{styled_prompt}")
+        cache_file = cdir / f"{ck}.jpg"
+        legacy_file = cdir / f"{_cache_key(styled_prompt)}.jpg"
+        if cache_file.exists() and cache_file.stat().st_size > 2048:
+            b64 = base64.b64encode(cache_file.read_bytes()).decode("ascii")
+            return f"data:image/jpeg;base64,{b64}"
+        if active_model == CF_FLUX_MODEL and legacy_file.exists() and legacy_file.stat().st_size > 2048:
+            b64 = base64.b64encode(legacy_file.read_bytes()).decode("ascii")
+            return f"data:image/jpeg;base64,{b64}"
+
+        payload_body: dict[str, Any] = {
+            "prompt": styled_prompt,
+            "steps": 4,
+        }
+        if active_model != CF_FLUX_MODEL and active_model != CF_SDXL_MODEL:
+            payload_body["width"] = width
+            payload_body["height"] = height
+        body = json.dumps(payload_body).encode("utf-8")
+
+        for acct, token in accounts:
+            url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/run/{active_model}"
+            req = Request(
+                url,
+                data=body,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                    "User-Agent": DEFAULT_UA,
+                },
+                method="POST",
+            )
+            for attempt in range(2):
                 try:
-                    cdir.mkdir(parents=True, exist_ok=True)
-                    cache_file.write_bytes(img_bytes)
-                except OSError:
-                    pass
-                return "data:image/jpeg;base64," + base64.b64encode(img_bytes).decode("ascii")
-        except HTTPError as exc:
-            err_body = ""
-            try:
-                err_body = exc.read().decode("utf-8", errors="ignore")[:200]
-            except Exception:
-                pass
-            print(f"[Flux] attempt {attempt+1} HTTP {exc.code}: {err_body}", flush=True)
-            if exc.code == 429:
-                if raise_on_429:
-                    raise FluxQuotaExceededError(f"Cloudflare Flux HTTP 429: {err_body}") from exc
-                return ""
-            if attempt < 2:
-                _time.sleep(2.5)
-        except (URLError, TimeoutError, OSError) as exc:
-            print(f"[Flux] attempt {attempt+1} net error: {exc}", flush=True)
-            if attempt < 2:
-                _time.sleep(2.5)
+                    with urlopen(req, timeout=timeout) as resp:
+                        raw = resp.read()
+                    img_bytes: bytes | None = None
+                    try:
+                        payload = json.loads(raw.decode("utf-8"))
+                        b64_img = (payload.get("result") or {}).get("image")
+                        if b64_img:
+                            img_bytes = base64.b64decode(b64_img)
+                    except Exception:
+                        if raw[:2] == b"\xff\xd8":
+                            img_bytes = raw
+                    if img_bytes and len(img_bytes) > 1024:
+                        try:
+                            cdir.mkdir(parents=True, exist_ok=True)
+                            cache_file.write_bytes(img_bytes)
+                        except OSError:
+                            pass
+                        return "data:image/jpeg;base64," + base64.b64encode(img_bytes).decode("ascii")
+                except HTTPError as exc:
+                    err_body = ""
+                    try:
+                        err_body = exc.read().decode("utf-8", errors="ignore")[:200]
+                    except Exception:
+                        pass
+                    print(f"[Flux] {active_model} attempt {attempt+1} HTTP {exc.code}: {err_body}", flush=True)
+                    if exc.code == 429:
+                        hit_429 = True
+                        last_429_msg = err_body
+                        break  # immediately rotate to next account / model
+                    if attempt < 1:
+                        _time.sleep(2.0)
+                except (URLError, TimeoutError, OSError) as exc:
+                    print(f"[Flux] {active_model} attempt {attempt+1} net error: {exc}", flush=True)
+                    if attempt < 1:
+                        _time.sleep(2.0)
+
+    if hit_429 and raise_on_429:
+        raise FluxQuotaExceededError(f"Cloudflare Flux HTTP 429: {last_429_msg}")
     return ""
 
 
@@ -307,15 +449,140 @@ def generate_comic_panel_uri(
     )
 
 
+def _data_uri_to_bytes(uri: str) -> bytes:
+    if not uri or "," not in uri:
+        return b""
+    try:
+        return base64.b64decode(uri.split(",", 1)[1])
+    except Exception:
+        return b""
+
+
+def fetch_anilist_anime_assets(
+    anime_title: str,
+    character_names: list[str] | None = None,
+    *,
+    timeout: int = 12,
+    cache_dir: Path | None = None,
+) -> dict[str, Any]:
+    """
+    Fetch free, unlimited official anime cover, banner, and character portraits
+    from AniList GraphQL (0 Cloudflare neurons). Cached under output/media_cache/.
+    """
+    clean_title = (anime_title or "").strip()
+    if not clean_title:
+        return {"banner": "", "cover": "", "characters": {}}
+    cdir = cache_dir if cache_dir is not None else MEDIA_CACHE_DIR
+    want_chars = [c.strip() for c in (character_names or []) if c.strip()]
+
+    meta_cache = cdir / f"anilist_v2_{_cache_key(clean_title.lower() + '|' + ','.join(want_chars).lower())}.json"
+    meta: dict[str, Any] | None = None
+    if meta_cache.exists():
+        try:
+            meta = json.loads(meta_cache.read_text(encoding="utf-8"))
+        except Exception:
+            meta = None
+
+    if meta is None:
+        gql = {
+            "query": (
+                "query ($search: String) { "
+                "Media(search: $search, type: ANIME) { "
+                "title { romaji } bannerImage coverImage { extraLarge large } "
+                "streamingEpisodes { title thumbnail } "
+                "characters(sort: ROLE, perPage: 16) { "
+                "nodes { name { full } image { large } } } } }"
+            ),
+            "variables": {"search": clean_title},
+        }
+        try:
+            req = Request(
+                "https://graphql.anilist.co",
+                data=json.dumps(gql).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 AutoShorts/1.0"},
+                method="POST",
+            )
+            with urlopen(req, timeout=timeout) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            media = (raw.get("data") or {}).get("Media") or {}
+            char_urls: dict[str, str] = {}
+            for ch in ((media.get("characters") or {}).get("nodes") or []):
+                nm = str(((ch.get("name") or {}).get("full") or "")).strip()
+                iu = str(((ch.get("image") or {}).get("large") or "")).strip()
+                if nm and iu:
+                    char_urls[nm] = iu
+
+            # Explicitly query any requested character missing from top 16
+            for w in want_chars:
+                if any(w.lower() in k.lower() for k in char_urls):
+                    continue
+                cq = {
+                    "query": "query ($s: String) { Character(search: $s) { name { full } image { large } } }",
+                    "variables": {"s": w},
+                }
+                try:
+                    creq = Request(
+                        "https://graphql.anilist.co",
+                        data=json.dumps(cq).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 AutoShorts/1.0"},
+                        method="POST",
+                    )
+                    with urlopen(creq, timeout=timeout) as cresp:
+                        cres = json.loads(cresp.read().decode("utf-8"))
+                    cnode = (cres.get("data") or {}).get("Character") or {}
+                    iu = str(((cnode.get("image") or {}).get("large") or "")).strip()
+                    if iu:
+                        char_urls[w] = iu
+                except Exception:
+                    pass
+
+            ep_urls: list[str] = []
+            for ep in (media.get("streamingEpisodes") or []):
+                tu = str((ep or {}).get("thumbnail") or "").strip()
+                if tu and tu not in ep_urls:
+                    ep_urls.append(tu)
+                if len(ep_urls) >= 6:
+                    break
+
+            meta = {
+                "banner_url": str(media.get("bannerImage") or ""),
+                "cover_url": str(((media.get("coverImage") or {}).get("extraLarge") or (media.get("coverImage") or {}).get("large") or "")),
+                "char_urls": char_urls,
+                "ep_urls": ep_urls,
+            }
+            try:
+                cdir.mkdir(parents=True, exist_ok=True)
+                meta_cache.write_text(json.dumps(meta), encoding="utf-8")
+            except OSError:
+                pass
+        except Exception:
+            return {"banner": "", "cover": "", "characters": {}}
+
+    banner_uri = _download_image_as_data_uri(meta.get("banner_url", ""), cdir, timeout) if meta.get("banner_url") else ""
+    cover_uri = _download_image_as_data_uri(meta.get("cover_url", ""), cdir, timeout) if meta.get("cover_url") else ""
+    chars_out: dict[str, str] = {}
+    for nm, u in (meta.get("char_urls") or {}).items():
+        uri = _download_image_as_data_uri(u, cdir, timeout)
+        if uri:
+            chars_out[nm] = uri
+    episodes_out: list[str] = []
+    for eu in (meta.get("ep_urls") or [])[:6]:
+        uri = _download_image_as_data_uri(eu, cdir, timeout)
+        if uri:
+            episodes_out.append(uri)
+    return {"banner": banner_uri, "cover": cover_uri, "characters": chars_out, "episodes": episodes_out}
+
+
 def fetch_nasa_space_photo_uri(
     query: str,
     *,
     timeout: int = 12,
     cache_dir: Path | None = None,
+    verify_purity: bool = True,
 ) -> str:
     """
     Fetch a real, free, unlimited NASA Hubble/JWST/mission JPEG from images-api.nasa.gov (0 CF neurons).
-    Cached under output/media_cache/nasa_<hash>.jpg. Returns data URI or '' on failure.
+    Optionally runs the cached binary purity gate to skip infographics/unrelated photos.
     """
     clean_q = (query or "").strip()
     if not clean_q:
@@ -326,7 +593,7 @@ def fetch_nasa_space_photo_uri(
         cached_url = meta_cache.read_text(encoding="utf-8").strip()
         if cached_url:
             uri = _download_image_as_data_uri(cached_url, cdir, timeout)
-            if uri:
+            if uri and (not verify_purity or is_image_pure_for_channel(_data_uri_to_bytes(uri), "space", clean_q, cache_dir=cdir)[0]):
                 return uri
 
     api_url = f"https://images-api.nasa.gov/search?q={quote(clean_q)}&media_type=image&page_size=6"
@@ -341,13 +608,19 @@ def fetch_nasa_space_photo_uri(
                 low = href.lower().split("?")[0]
                 if href and (low.endswith(".jpg") or low.endswith(".jpeg") or low.endswith(".png")):
                     uri = _download_image_as_data_uri(href, cdir, timeout)
-                    if uri:
-                        try:
-                            cdir.mkdir(parents=True, exist_ok=True)
-                            meta_cache.write_text(href, encoding="utf-8")
-                        except OSError:
-                            pass
-                        return uri
+                    if not uri:
+                        continue
+                    if verify_purity:
+                        ok, reason = is_image_pure_for_channel(_data_uri_to_bytes(uri), "space", clean_q, cache_dir=cdir)
+                        if not ok:
+                            print(f"[Purity] NASA skipped '{clean_q}' candidate: {reason}", flush=True)
+                            continue
+                    try:
+                        cdir.mkdir(parents=True, exist_ok=True)
+                        meta_cache.write_text(href, encoding="utf-8")
+                    except OSError:
+                        pass
+                    return uri
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
         pass
     return ""
@@ -511,36 +784,119 @@ def _wiki_search_image_url(query: str, timeout: int) -> str:
     return ""
 
 
+def _commons_search_image_urls(
+    query: str,
+    timeout: int,
+    *,
+    limit: int = 8,
+    shot_type: str = "ground_photo",
+) -> list[str]:
+    """Search Wikimedia Commons File namespace (6) for crisp ground-level raster photos."""
+    q = quote(query.strip())
+    url = (
+        "https://commons.wikimedia.org/w/api.php?action=query&generator=search"
+        f"&gsrnamespace=6&gsrsearch={q}&gsrlimit={limit}"
+        "&prop=imageinfo&iiprop=url|mime&iiurlwidth=1000&format=json"
+    )
+    bad_tokens = ("map", "location", "locator", "diagram", "coat_of_arms", "flag_of", "blank", "chart", "logo", "iss0", "from_space", "orbit")
+    out: list[str] = []
+    try:
+        raw, _ = _http_get_bytes(url, timeout=timeout)
+        data = json.loads(raw.decode("utf-8"))
+        pages = (data.get("query") or {}).get("pages") or {}
+        for pg in pages.values():
+            title = str(pg.get("title") or "").lower()
+            if shot_type == "ground_photo" and any(tok in title for tok in bad_tokens):
+                continue
+            ii_list = pg.get("imageinfo") or []
+            if not ii_list:
+                continue
+            ii = ii_list[0]
+            mime = str(ii.get("mime") or "").lower()
+            if mime not in ("image/jpeg", "image/png", "image/webp"):
+                continue
+            cand = str(ii.get("thumburl") or ii.get("url") or "")
+            low = cand.lower().split("?")[0]
+            if cand and not any(low.endswith(ext) for ext in (".svg", ".gif", ".tif", ".tiff", ".pdf")):
+                out.append(cand)
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
+        pass
+    return out
+
+
 def fetch_wikimedia_photo_uri(
     query: str,
     *,
     timeout: int = 12,
     cache_dir: Path | None = None,
+    verify_purity: bool = True,
+    niche: str = "general",
+    shot_type: str = "ground_photo",
+    exclude_uris: set[str] | None = None,
 ) -> str:
     """
-    Fetch a real crisp raster photo/logo from Wikipedia REST / pageimages API.
-    Cached under output/media_cache/. Returns a data URI or '' on failure.
+    Fetch a real crisp raster photo from Wikimedia Commons + Wikipedia REST / pageimages API.
+    Cached under output/media_cache/. Runs the binary purity gate (blocking orbital/map photos
+    on ground_photo queries) and honors exclude_uris so beats never recycle duplicate photos.
     """
     clean_q = (query or "").strip()
     if not clean_q:
         return ""
+    excluded = exclude_uris or set()
     cdir = cache_dir if cache_dir is not None else MEDIA_CACHE_DIR
-    meta_cache = cdir / f"query_{_cache_key(clean_q.lower())}.txt"
+    meta_cache = cdir / f"query_{shot_type}_{_cache_key(f'{niche}|{clean_q.lower()}')}.txt"
     if meta_cache.exists():
         cached_url = meta_cache.read_text(encoding="utf-8").strip()
         if cached_url:
             uri = _download_image_as_data_uri(cached_url, cdir, timeout)
-            if uri:
+            if (
+                uri
+                and uri not in excluded
+                and (
+                    not verify_purity
+                    or is_image_pure_for_channel(
+                        _data_uri_to_bytes(uri),
+                        niche,
+                        clean_q,
+                        shot_type=shot_type,
+                        cache_dir=cdir,
+                    )[0]
+                )
+            ):
                 return uri
 
-    img_url = _wiki_summary_image_url(clean_q, timeout) or _wiki_search_image_url(clean_q, timeout)
-    if not img_url:
-        return ""
-    uri = _download_image_as_data_uri(img_url, cdir, timeout)
-    if uri:
+    candidates: list[str] = []
+    # 1. Prefer Wikimedia Commons ground-level photography first
+    for cu in _commons_search_image_urls(clean_q, timeout, limit=8, shot_type=shot_type):
+        if cu not in candidates:
+            candidates.append(cu)
+    # 2. Fall back to Wikipedia article summary / opensearch
+    summary_url = _wiki_summary_image_url(clean_q, timeout)
+    if summary_url and summary_url not in candidates:
+        candidates.append(summary_url)
+    search_url = _wiki_search_image_url(clean_q, timeout)
+    if search_url and search_url not in candidates:
+        candidates.append(search_url)
+
+    for img_url in candidates:
+        uri = _download_image_as_data_uri(img_url, cdir, timeout)
+        if not uri or uri in excluded:
+            continue
+        if verify_purity:
+            ok, reason = is_image_pure_for_channel(
+                _data_uri_to_bytes(uri),
+                niche,
+                clean_q,
+                shot_type=shot_type,
+                cache_dir=cdir,
+            )
+            if not ok:
+                print(f"[Purity] Wikimedia skipped '{clean_q}' ({shot_type}): {reason}", flush=True)
+                continue
         try:
             cdir.mkdir(parents=True, exist_ok=True)
             meta_cache.write_text(img_url, encoding="utf-8")
         except OSError:
             pass
-    return uri
+        return uri
+    return ""

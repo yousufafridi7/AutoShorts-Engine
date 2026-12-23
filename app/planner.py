@@ -281,6 +281,24 @@ class ScriptJSON(BaseModel):
     title: str = Field(description="YouTube Shorts title (max 80 chars)")
     description: str = Field(description="YouTube description with source credit (max 300 chars)")
     hashtags: list[str] = Field(description="3-5 relevant hashtags without # prefix")
+    visual_mode: str | None = Field(default=None, description="For football: 'on_pitch_3d' or 'doc_broadcast'")
+
+
+_FOOTBALL_DOC_KEYWORDS = (
+    "referee", "red card", "yellow card", "traffic light", "scam",
+    "fake player", "bankrupt", "lawsuit", "arrested", "banned",
+    "rule", "contract", "bribe", "transfer fee", "fifa", "court",
+)
+_FOOTBALL_ON_PITCH_KEYWORDS = (
+    "sprint", "dribble", "free kick", "bicycle kick", "counter attack",
+    "offside trap", "assist", "solo goal", "tactic", "formation",
+    "penalty kick", "corner kick", "overhead kick", "volley",
+)
+
+
+def resolve_football_visual_mode(fact: dict[str, Any], script: ScriptJSON) -> str:
+    """Route all MatchMystery stories to the unified Hybrid Explainer (doc + 3/4 tactical pitch)."""
+    return "hybrid_explainer"
 
 
 class HookCandidate(BaseModel):
@@ -1115,6 +1133,8 @@ def plan_script(
             script = humanize_script(script, fact)
             script = dedup_hook_and_scene1(script)
             script = enforce_channel_layouts(script, niche)
+            if niche == "football":
+                script.visual_mode = resolve_football_visual_mode(fact, script)
 
             # Step 4: Code check - numbers and entities
             code_violations = check_numbers_and_entities(script, fact)
@@ -1128,19 +1148,40 @@ def plan_script(
                 last_error = f"Model check failed: {'; '.join(model_violations)}"
                 continue
 
-            # Step 6: Script & Storyboard Council Gate (>= 8.5/10)
+            # Step 6: Fail-Closed Script & Storyboard Council Gate (>= 8.5/10)
             council_score: float | None = None
             if run_council_gate:
                 try:
                     verdict = critique_script_and_storyboard(script, fact, niche)
                     council_score = verdict.overall_score
-                    if not verdict.passed and attempt < max_retries:
-                        fb_extra = verdict.revision_feedback or "Improve 0-2s hook, pacing, and beat-to-visual match."
-                        feedback_note = f"{feedback_note or ''}\nCOUNCIL REWRITE ({verdict.overall_score}/10): {fb_extra}".strip()
-                        last_error = f"Council gate failed ({verdict.overall_score}/10): {fb_extra}"
-                        continue
                 except Exception as c_exc:
-                    print(f"[Council] skipped non-fatal check: {c_exc}", flush=True)
+                    c_str = str(c_exc)
+                    if any(tok in c_str for tok in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                        raise
+                    last_error = f"Council check unavailable: {c_str[:220]}"
+                    if attempt < max_retries:
+                        continue
+                    return {
+                        "success": False,
+                        "story_format": story_format,
+                        "lead_layout": lead_layout,
+                        "quarantine_reason": last_error,
+                        "error": last_error,
+                    }
+                if not verdict.passed:
+                    fb_extra = verdict.revision_feedback or "Improve 0-2s hook, pacing, and beat-to-visual match."
+                    last_error = f"Council gate failed ({verdict.overall_score}/10): {fb_extra}"
+                    if attempt < max_retries:
+                        feedback_note = f"{feedback_note or ''}\nCOUNCIL REWRITE ({verdict.overall_score}/10): {fb_extra}".strip()
+                        continue
+                    return {
+                        "success": False,
+                        "story_format": story_format,
+                        "lead_layout": lead_layout,
+                        "council_score": council_score,
+                        "quarantine_reason": last_error,
+                        "error": last_error,
+                    }
 
             script_dump = script.model_dump(exclude_none=True)
             if council_score is not None:

@@ -39,6 +39,14 @@
   </div>
 </div>
 
+{% if channel_alerts and current_role == 'owner' %}
+<div class="card" style="border-color:#f43f5e; background:rgba(244,63,94,0.12); padding:10px 16px; margin-bottom:14px;">
+  {% for alert in channel_alerts %}
+  <div style="font-family:var(--font-mono); font-size:12px; color:#fda4af;">&#9888; {{ alert }}</div>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if revision_videos and current_role == 'owner' %}
 <div class="card" style="border-color:var(--gold);">
   <h3 style="margin-bottom:12px;">REVISION QUEUE ({{ revision_videos|length }})</h3>
@@ -71,6 +79,9 @@
         <a href="{{ url_for('dashboard', status='approved', niche=niche_filter) }}" class="badge{% if status_filter == 'approved' %} badge-active{% endif %}">READY TO POST</a>
       {% endif %}
       <a href="{{ url_for('dashboard', status='scheduled', niche=niche_filter) }}" class="badge{% if status_filter == 'scheduled' %} badge-active{% endif %}">POSTED</a>
+      {% if current_role == 'owner' %}
+        <a href="{{ url_for('dashboard', status='quarantined', niche=niche_filter) }}" class="badge{% if status_filter == 'quarantined' %} badge-active{% endif %}">QUARANTINED ({{ status_counts.get('quarantined', 0) }})</a>
+      {% endif %}
       <a href="{{ url_for('dashboard', status='all', niche=niche_filter) }}" class="badge{% if status_filter == 'all' %} badge-active{% endif %}">ALL</a>
     </div>
   </div>

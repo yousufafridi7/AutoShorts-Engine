@@ -38,7 +38,13 @@ def main() -> None:
     b_parser = sub.add_parser("backup-db", help="Create an online SQLite backup")
     b_parser.add_argument("--dest", default="backups", help="Backup output directory")
 
-    sub.add_parser("run-batch", help="Run one nightly batch cycle")
+    rb_parser = sub.add_parser("run-batch", help="Run one nightly batch cycle")
+    rb_parser.add_argument("--niche", default="all", help="Channel niche or 'all'")
+    rb_parser.add_argument("--max-jobs", type=int, default=0, help="Override MAX_BATCH_JOBS (0=env default)")
+    rb_parser.add_argument("--export-result", default="", help="Write channel result JSON for parallel merge-db")
+
+    mr_parser = sub.add_parser("merge-results", help="Merge parallel channel result JSONs into SQLite DB")
+    mr_parser.add_argument("--dir", required=True, help="Directory containing result_*.json files")
 
     r_parser = sub.add_parser("fetch-radar", help="Pull live zero-slop trending ideas")
     r_parser.add_argument("--niche", default="all", help="Channel niche or 'all'")
@@ -118,7 +124,9 @@ def main() -> None:
             print(f"Imported & auto-verified {total_inserted} council idea(s).")
 
     elif args.command == "run-batch":
-        max_jobs = int(os.environ.get("MAX_BATCH_JOBS", "12"))
+        max_jobs = args.max_jobs if args.max_jobs > 0 else int(os.environ.get("MAX_BATCH_JOBS", "12"))
+        niche_filter = None if args.niche == "all" else args.niche
+        export_path = Path(args.export_result) if args.export_result else None
         conn = get_connection(settings.db_path)
         res = None
         synced_ids: set[int] = set()
@@ -141,16 +149,19 @@ def main() -> None:
                                 synced_ids.add(video_id)
                             except Exception as exc:
                                 print(f"Warning: failed to sync video #{video_id}: {exc}", flush=True)
-            try:
-                sync_db_up(settings.db_path)
-            except Exception as exc:
-                print(f"Warning: failed to sync DB after video #{video_id}: {exc}", flush=True)
+            if export_path is None:
+                try:
+                    sync_db_up(settings.db_path)
+                except Exception as exc:
+                    print(f"Warning: failed to sync DB after video #{video_id}: {exc}", flush=True)
 
         try:
             res = run_nightly_batch(
                 conn,
                 settings,
+                max_new_jobs=max_jobs,
                 max_process_jobs=max_jobs,
+                niche_filter=niche_filter,
                 on_job_done=_sync_single_job,
             )
         finally:
@@ -170,14 +181,103 @@ def main() -> None:
                                     sync_video_up(mp4_path, r["id"])
                                 except Exception as exc:
                                     print(f"Warning: failed to sync video #{r['id']}: {exc}")
+                if export_path is not None and res is not None:
+                    export_path.parent.mkdir(parents=True, exist_ok=True)
+                    touched_ids = sorted({int(item["video_id"]) for item in res["processed"]} | {int(i) for i in res["created_jobs"]})
+                    vid_rows = []
+                    fact_rows = []
+                    if touched_ids:
+                        ph = ",".join("?" for _ in touched_ids)
+                        vid_rows = [dict(r) for r in conn.execute(f"SELECT * FROM videos WHERE id IN ({ph})", tuple(touched_ids)).fetchall()]
+                        fids = sorted({int(vr["fact_id"]) for vr in vid_rows})
+                        if fids:
+                            fph = ",".join("?" for _ in fids)
+                            fact_rows = [dict(r) for r in conn.execute(f"SELECT * FROM facts WHERE id IN ({fph})", tuple(fids)).fetchall()]
+                    export_path.write_text(
+                        json.dumps({"niche": args.niche, "facts": fact_rows, "videos": vid_rows}, indent=2),
+                        encoding="utf-8",
+                    )
             finally:
                 conn.close()
-            if is_cloud_sync_enabled():
+            if is_cloud_sync_enabled() and export_path is None:
                 sync_db_up(settings.db_path)
         if res is not None:
             print(f"Batch complete: created={len(res['created_jobs'])}, processed={len(res['processed'])}")
             for item in res["processed"]:
                 print(f"  -> video #{item.get('video_id')}: status={item.get('status')}, error={item.get('error')}")
+
+    elif args.command == "merge-results":
+        res_dir = Path(args.dir)
+        files = sorted(res_dir.rglob("result_*.json"))
+        merged_facts = 0
+        merged_videos = 0
+        with get_connection(settings.db_path) as conn:
+            for fp in files:
+                data = json.loads(fp.read_text(encoding="utf-8"))
+                for frow in data.get("facts", []):
+                    conn.execute(
+                        """
+                        INSERT INTO facts (
+                            id, niche, title, claim_text, key_numbers, named_entities,
+                            source_name, source_url, status, verified_by, verified_at, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(id) DO UPDATE SET status=excluded.status
+                        """,
+                        (
+                            frow["id"], frow["niche"], frow["title"], frow["claim_text"],
+                            frow["key_numbers"], frow["named_entities"], frow["source_name"],
+                            frow["source_url"], frow["status"], frow.get("verified_by"),
+                            frow.get("verified_at"), frow["created_at"],
+                        ),
+                    )
+                    merged_facts += 1
+                for vrow in data.get("videos", []):
+                    exists = conn.execute(
+                        "SELECT id FROM videos WHERE fact_id = ? AND niche = ? AND status = ?",
+                        (vrow["fact_id"], vrow["niche"], vrow["status"]),
+                    ).fetchone()
+                    if exists:
+                        conn.execute(
+                            """
+                            UPDATE videos
+                            SET story_format=?, lead_layout=?, script_json=?, status=?, current_stage=?,
+                                error=?, retry_count=?, file_paths=?, title=?, description=?, hashtags=?, updated_at=?
+                            WHERE id=?
+                            """,
+                            (
+                                vrow.get("story_format"), vrow.get("lead_layout"), vrow.get("script_json"),
+                                vrow["status"], vrow.get("current_stage", "queued"), vrow.get("error"),
+                                vrow.get("retry_count", 0), vrow.get("file_paths", "{}"),
+                                vrow.get("title"), vrow.get("description"), vrow.get("hashtags"),
+                                vrow["updated_at"], exists["id"],
+                            ),
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            INSERT INTO videos (
+                                fact_id, niche, story_format, lead_layout, script_json, personal_take,
+                                status, current_stage, error, retry_count, file_paths, title, description,
+                                hashtags, rejection_reason, feedback_note, scheduled_youtube,
+                                scheduled_facebook, scheduled_tiktok, created_at, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                vrow["fact_id"], vrow["niche"], vrow.get("story_format"),
+                                vrow.get("lead_layout"), vrow.get("script_json"), vrow.get("personal_take"),
+                                vrow["status"], vrow.get("current_stage", "queued"), vrow.get("error"),
+                                vrow.get("retry_count", 0), vrow.get("file_paths", "{}"),
+                                vrow.get("title"), vrow.get("description"), vrow.get("hashtags"),
+                                vrow.get("rejection_reason"), vrow.get("feedback_note"),
+                                vrow.get("scheduled_youtube", 0), vrow.get("scheduled_facebook", 0),
+                                vrow.get("scheduled_tiktok", 0), vrow["created_at"], vrow["updated_at"],
+                            ),
+                        )
+                    merged_videos += 1
+            conn.commit()
+        if is_cloud_sync_enabled():
+            sync_db_up(settings.db_path)
+        print(f"Merged {len(files)} result file(s): facts={merged_facts}, videos={merged_videos}")
 
 
 if __name__ == "__main__":

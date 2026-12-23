@@ -17,6 +17,9 @@ def generate_halal_assets(work_dir: Path, niche: str, duration: float) -> dict[s
     amb = sfx_dir / f"{niche}_ambience.wav"
     thud = sfx_dir / "impact_thud.wav"
     whoosh = sfx_dir / "air_whoosh.wav"
+    pop_click = sfx_dir / "pop_click.wav"
+    air_riser = sfx_dir / "air_riser.wav"
+    tension_drop = sfx_dir / "tension_drop.wav"
 
     fade_out_st = max(0.3, duration - 0.5)
     if niche == "football":
@@ -84,7 +87,44 @@ def generate_halal_assets(work_dir: Path, niche: str, duration: float) -> dict[s
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
-    return {"ambience": amb, "thud": thud, "whoosh": whoosh}
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-f", "lavfi",
+            "-i", "anoisesrc=d=0.07:c=white:r=48000:a=0.70",
+            "-ac", "2", "-af", "highpass=f=1800,lowpass=f=5200,afade=t=in:st=0:d=0.005,afade=t=out:st=0.01:d=0.06",
+            str(pop_click),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-f", "lavfi",
+            "-i", "anoisesrc=d=0.50:c=pink:r=48000:a=0.72",
+            "-ac", "2", "-af", "bandpass=f=1200:w=1100,afade=t=in:st=0:d=0.40,afade=t=out:st=0.42:d=0.08",
+            str(air_riser),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-f", "lavfi",
+            "-i", "anoisesrc=d=0.55:c=brown:r=48000:a=0.92",
+            "-ac", "2", "-af", "lowpass=f=110,afade=t=in:st=0:d=0.015,afade=t=out:st=0.06:d=0.49",
+            str(tension_drop),
+        ],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    return {
+        "ambience": amb,
+        "thud": thud,
+        "whoosh": whoosh,
+        "pop_click": pop_click,
+        "air_riser": air_riser,
+        "tension_drop": tension_drop,
+    }
 
 
 def two_pass_loudnorm(input_wav: Path, output_wav: Path) -> Path:
@@ -147,10 +187,13 @@ def mix_halal_soundtrack(
 
     inputs = [
         ffmpeg, "-y",
-        "-i", str(voice_wav),           # 0: voice
-        "-i", str(assets["ambience"]),  # 1: ambience (-22 dB)
-        "-i", str(assets["thud"]),      # 2: thud
-        "-i", str(assets["whoosh"]),    # 3: whoosh
+        "-i", str(voice_wav),              # 0: voice
+        "-i", str(assets["ambience"]),     # 1: ambience
+        "-i", str(assets["thud"]),         # 2: thud (hook impact)
+        "-i", str(assets["whoosh"]),       # 3: whoosh (scene cut)
+        "-i", str(assets["pop_click"]),    # 4: pop_click (number/anchor tick)
+        "-i", str(assets["air_riser"]),    # 5: air_riser (pre-payoff swell)
+        "-i", str(assets["tension_drop"]), # 6: tension_drop (climax/finale hit)
     ]
 
     amb_vol_map = {
@@ -168,11 +211,23 @@ def mix_halal_soundtrack(
     ]
     labels = ["[v]", "[amb]", "[th0]"]
 
-    for idx, st in enumerate(scene_starts[1:], start=1):
+    mid_starts = scene_starts[1:-1] if len(scene_starts) >= 3 else scene_starts[1:]
+    for idx, st in enumerate(mid_starts, start=1):
         ms = max(0, int(st * 1000))
-        lbl = f"wh{idx}"
-        filters.append(f"[3]adelay={ms}|{ms},volume=-8dB[{lbl}]")
+        if idx % 2 == 1:
+            lbl = f"wh{idx}"
+            filters.append(f"[3]adelay={ms}|{ms},volume=-8dB[{lbl}]")
+        else:
+            lbl = f"pc{idx}"
+            filters.append(f"[4]adelay={ms}|{ms},volume=-9dB[{lbl}]")
         labels.append(f"[{lbl}]")
+
+    if len(scene_starts) >= 3:
+        final_ms = max(0, int(scene_starts[-1] * 1000))
+        riser_ms = max(0, final_ms - 450)
+        filters.append(f"[5]adelay={riser_ms}|{riser_ms},volume=-9dB[rsr]")
+        filters.append(f"[6]adelay={final_ms}|{final_ms},volume=-6dB[tdr]")
+        labels.extend(["[rsr]", "[tdr]"])
 
     fc = (
         "; ".join(filters)

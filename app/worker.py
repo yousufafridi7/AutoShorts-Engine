@@ -54,6 +54,7 @@ from app.sound import mix_halal_soundtrack
 from app.voice import synthesize_script
 
 MAX_RETRIES = 2
+MAX_PIVOTS_PER_CHANNEL = 2
 TARGET_UNSCHEDULED_STOCK = 84
 NIGHTLY_BATCH_LIMIT = 12
 
@@ -449,9 +450,15 @@ def process_video_job(
     file_paths: dict[str, Any] = _load_json(video.get("file_paths"), {})
 
     try:
+        is_live_v3 = planner_fn is plan_script and render_fn is render_video_mp4
+
         # Stage 1: Script planning
         if status == "queued":
-            if "feedback_note" in inspect.signature(planner_fn).parameters:
+            if is_live_v3:
+                from app.engines.v3_compiler import plan_v3_storyboard
+
+                plan_res = plan_v3_storyboard(conn, video["fact_id"], feedback_note=video.get("feedback_note"))
+            elif "feedback_note" in inspect.signature(planner_fn).parameters:
                 plan_res = planner_fn(conn, video["fact_id"], feedback_note=video.get("feedback_note"))
             else:
                 plan_res = planner_fn(conn, video["fact_id"])
@@ -463,6 +470,25 @@ def process_video_job(
                     )
                     conn.commit()
                     return {"status": "queued", "stage": "queued", "deferred": True, "error": plan_res.get("error")}
+                if plan_res.get("quarantine_reason"):
+                    q_reason = str(plan_res["quarantine_reason"])[:500]
+                    conn.execute(
+                        """
+                        UPDATE videos
+                        SET story_format = ?, lead_layout = ?, status = 'quarantined',
+                            current_stage = 'queued', error = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            plan_res.get("story_format"),
+                            plan_res.get("lead_layout"),
+                            q_reason,
+                            _now_iso(),
+                            video_id,
+                        ),
+                    )
+                    conn.commit()
+                    return {"status": "quarantined", "stage": "queued", "quarantined": True, "error": q_reason}
                 raise RuntimeError(plan_res.get("error") or "Script planning failed")
 
             script_json = plan_res["script_json"]
@@ -496,19 +522,29 @@ def process_video_job(
         # Stage 2: Voice synthesis + word timings
         if status == "scripted":
             script_json = _load_json(video.get("script_json"), {})
-            if niche in ("space", "football"):
-                v_preset = cfg.default_voice
-                v_speed = cfg.default_voice_speed
+            ch_cfg = CHANNELS.get(niche, {})
+            v_preset = str(ch_cfg.get("voice_preset") or cfg.default_voice)
+            v_speed = float(ch_cfg.get("voice_speed") or cfg.default_voice_speed)
+            if script_json.get("v3_engine") and voice_fn is synthesize_script:
+                from app.voice import synthesize_text_segments
+
+                voice_res = synthesize_text_segments(
+                    [str(b.get("narration") or "") for b in script_json.get("beats", [])],
+                    work_dir / "tts",
+                    voice_preset=v_preset,
+                    speed=v_speed,
+                    trim_silence=True,
+                )
             else:
-                ch_cfg = CHANNELS.get(niche, {})
-                v_preset = str(ch_cfg.get("voice_preset") or cfg.default_voice)
-                v_speed = float(ch_cfg.get("voice_speed") or cfg.default_voice_speed)
-            voice_res = voice_fn(
-                script_json,
-                work_dir,
-                voice_preset=v_preset,
-                speed=v_speed,
-            )
+                if niche in ("space", "football"):
+                    v_preset = cfg.default_voice
+                    v_speed = cfg.default_voice_speed
+                voice_res = voice_fn(
+                    script_json,
+                    work_dir,
+                    voice_preset=v_preset,
+                    speed=v_speed,
+                )
             timings_path = work_dir / "voice_timings.json"
             timings_path.write_text(
                 json.dumps({
@@ -539,41 +575,121 @@ def process_video_job(
         if status == "voiced":
             timings_path = Path(file_paths.get("voice_timings", ""))
             mastered_wav = Path(file_paths.get("voice_mastered", ""))
+            script_json = _load_json(video.get("script_json"), {})
             if not timings_path.exists() or not mastered_wav.exists():
-                # Runner changed (e.g. ephemeral GitHub Actions) — re-synthesize voice from script_json
-                status = "scripted"
-            else:
-                script_json = _load_json(video.get("script_json"), {})
-                voice_res = json.loads(timings_path.read_text(encoding="utf-8"))
+                # Ephemeral runner changed — re-synthesize voice cleanly right here before rendering
+                ch_cfg = CHANNELS.get(niche, {})
+                v_preset = str(ch_cfg.get("voice_preset") or cfg.default_voice)
+                v_speed = float(ch_cfg.get("voice_speed") or cfg.default_voice_speed)
+                if script_json.get("v3_engine") and voice_fn is synthesize_script:
+                    from app.voice import synthesize_text_segments
 
-            from app.media_gen import FluxQuotaExceededError
-
-            try:
-                payload = _build_render_payload(
-                    niche,
-                    script_json,
-                    voice_res,
-                    cfg,
-                    strict_flux=(planner_fn is plan_script and render_fn is render_video_mp4),
+                    voice_res = synthesize_text_segments(
+                        [str(b.get("narration") or "") for b in script_json.get("beats", [])],
+                        work_dir / "tts",
+                        voice_preset=v_preset,
+                        speed=v_speed,
+                        trim_silence=True,
+                    )
+                else:
+                    if niche in ("space", "football"):
+                        v_preset = cfg.default_voice
+                        v_speed = cfg.default_voice_speed
+                    voice_res = voice_fn(
+                        script_json,
+                        work_dir,
+                        voice_preset=v_preset,
+                        speed=v_speed,
+                    )
+                timings_path = work_dir / "voice_timings.json"
+                timings_path.write_text(
+                    json.dumps({
+                        "duration_sec": voice_res["duration_sec"],
+                        "words": voice_res["words"],
+                        "segment_timings": voice_res["segment_timings"],
+                    }),
+                    encoding="utf-8",
                 )
-            except FluxQuotaExceededError as qexc:
+                mastered_wav = Path(voice_res["mastered_wav"])
+                file_paths.update({
+                    "voice_raw": str(voice_res["raw_wav"]),
+                    "voice_mastered": str(mastered_wav),
+                    "voice_timings": str(timings_path),
+                })
                 conn.execute(
-                    "UPDATE videos SET error = ?, updated_at = ? WHERE id = ?",
-                    (f"Deferred (Flux daily quota): {qexc}"[:400], _now_iso(), video_id),
+                    "UPDATE videos SET file_paths = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(file_paths), _now_iso(), video_id),
                 )
                 conn.commit()
-                return {"status": status, "stage": status, "deferred": True, "error": str(qexc)}
-            scene_starts = [s["start"] for s in payload["scenes"]]
+            else:
+                voice_res = json.loads(timings_path.read_text(encoding="utf-8"))
 
-            final_audio = sound_fn(
-                mastered_wav,
-                work_dir,
-                niche=niche,
-                duration=payload["duration"],
-                scene_starts=scene_starts,
-            )
-            output_mp4 = work_dir / f"video_{video_id}.mp4"
-            render_fn(payload, final_audio, output_mp4)
+            if script_json.get("v3_engine"):
+                from app.engines.v3_compiler import (
+                    SCENE_STAGE_HTML,
+                    V3QuarantineError,
+                    compile_v3_payload,
+                    qa_and_repair_v3_payload,
+                )
+
+                payload = compile_v3_payload(niche, script_json, voice_res, cfg)
+                try:
+                    qa_report = qa_and_repair_v3_payload(
+                        payload,
+                        niche,
+                        work_dir / "qa",
+                        use_vision_qa=is_live_v3,
+                    )
+                    file_paths["qa_report"] = str(work_dir / "qa" / "qa_report.json")
+                except V3QuarantineError as qerr:
+                    q_msg = str(qerr)[:500]
+                    conn.execute(
+                        "UPDATE videos SET status = 'quarantined', error = ?, updated_at = ? WHERE id = ?",
+                        (q_msg, _now_iso(), video_id),
+                    )
+                    conn.commit()
+                    return {"status": "quarantined", "stage": "voiced", "quarantined": True, "error": q_msg}
+
+                beat_starts = [float(b["start"]) for b in payload["beats"]]
+                final_audio = sound_fn(
+                    mastered_wav,
+                    work_dir,
+                    niche=niche,
+                    duration=payload["duration"],
+                    scene_starts=beat_starts,
+                )
+                output_mp4 = work_dir / f"video_{video_id}.mp4"
+                render_fn(payload, final_audio, output_mp4, fps=24, stage_html=SCENE_STAGE_HTML)
+                _ = qa_report
+            else:
+                from app.media_gen import FluxQuotaExceededError
+
+                try:
+                    payload = _build_render_payload(
+                        niche,
+                        script_json,
+                        voice_res,
+                        cfg,
+                        strict_flux=is_live_v3,
+                    )
+                except FluxQuotaExceededError as qexc:
+                    conn.execute(
+                        "UPDATE videos SET error = ?, updated_at = ? WHERE id = ?",
+                        (f"Deferred (Flux daily quota): {qexc}"[:400], _now_iso(), video_id),
+                    )
+                    conn.commit()
+                    return {"status": status, "stage": status, "deferred": True, "error": str(qexc)}
+                scene_starts = [s["start"] for s in payload["scenes"]]
+
+                final_audio = sound_fn(
+                    mastered_wav,
+                    work_dir,
+                    niche=niche,
+                    duration=payload["duration"],
+                    scene_starts=scene_starts,
+                )
+                output_mp4 = work_dir / f"video_{video_id}.mp4"
+                render_fn(payload, final_audio, output_mp4)
 
             file_paths.update({
                 "final_audio": str(final_audio),
@@ -735,6 +851,8 @@ def run_nightly_batch(
     max_new_jobs: int = NIGHTLY_BATCH_LIMIT,
     target_stock: int = TARGET_UNSCHEDULED_STOCK,
     max_process_jobs: int | None = None,
+    niche_filter: str | None = None,
+    max_pivots_per_channel: int = MAX_PIVOTS_PER_CHANNEL,
     on_job_done: Callable[[int, dict[str, Any]], None] | None = None,
     planner_fn: Callable[[sqlite3.Connection, int], dict[str, Any]] = plan_script,
     voice_fn: Callable[..., dict[str, Any]] = synthesize_script,
@@ -742,24 +860,29 @@ def run_nightly_batch(
     render_fn: Callable[..., Path] = render_video_mp4,
 ) -> dict[str, Any]:
     """
-    Queue up to max_new_jobs (balanced across niches) until unscheduled stock
-    reaches target_stock, then process pending jobs one at a time.
+    Queue up to max_new_jobs (balanced across niches or scoped to niche_filter),
+    process pending jobs one at a time, and perform Same-Night Auto-Pivot on
+    quarantined/failed ideas up to max_pivots_per_channel before tripping the
+    circuit breaker + Day-1 webhook alert.
     """
+    from app.qa_gate import notify_alert_webhook
+
     cfg = settings or get_settings()
+    active_niches = (niche_filter,) if (niche_filter and niche_filter in VALID_NICHES) else VALID_NICHES
     stock = count_unscheduled_stock(conn)
     needed = max(0, min(max_new_jobs, target_stock - stock))
 
     created_ids: list[int] = []
-    per_niche_target = max(1, needed // len(VALID_NICHES)) if needed > 0 else 0
+    per_niche_target = max(1, needed // len(active_niches)) if needed > 0 else 0
 
-    for niche in VALID_NICHES:
+    for niche in active_niches:
         # Auto-refill & auto-verify viral ideas when verified stock runs low (live runs only)
         if planner_fn is plan_script:
             _restock_channel_ideas(conn, niche, target=14, min_new=0)
 
-    # Queue new jobs in round-robin order so every batch stays balanced across all 6 channels
+    # Queue new jobs in round-robin order so every batch stays balanced across channels
     for _ in range(per_niche_target):
-        for niche in VALID_NICHES:
+        for niche in active_niches:
             if len(created_ids) >= needed:
                 break
             fact = reserve_next_verified_fact(conn, niche)
@@ -773,38 +896,87 @@ def run_nightly_batch(
 
     # Process queued/in-progress jobs one at a time (revisions with feedback_note first)
     limit_sql = f" LIMIT {int(max_process_jobs)}" if max_process_jobs is not None else ""
-    pending_rows = conn.execute(
-        f"""
-        SELECT id FROM videos
-        WHERE status IN ('queued', 'scripted', 'voiced')
-        ORDER BY CASE WHEN feedback_note IS NOT NULL AND feedback_note != '' THEN 0 ELSE 1 END, id ASC
-        {limit_sql}
-        """
-    ).fetchall()
+    if niche_filter and niche_filter in VALID_NICHES:
+        pending_rows = conn.execute(
+            f"""
+            SELECT id, niche FROM videos
+            WHERE status IN ('queued', 'scripted', 'voiced') AND niche = ?
+            ORDER BY CASE WHEN feedback_note IS NOT NULL AND feedback_note != '' THEN 0 ELSE 1 END, id ASC
+            {limit_sql}
+            """,
+            (niche_filter,),
+        ).fetchall()
+    else:
+        pending_rows = conn.execute(
+            f"""
+            SELECT id, niche FROM videos
+            WHERE status IN ('queued', 'scripted', 'voiced')
+            ORDER BY CASE WHEN feedback_note IS NOT NULL AND feedback_note != '' THEN 0 ELSE 1 END, id ASC
+            {limit_sql}
+            """
+        ).fetchall()
 
+    queue: list[tuple[int, str]] = [(int(r["id"]), str(r["niche"])) for r in pending_rows]
     results = []
-    for r in pending_rows:
-        print(f"[Batch] Processing video #{r['id']}...", flush=True)
+    consecutive_failures: dict[str, int] = {}
+    pivots_used: dict[str, int] = {}
+    tripped_niches: set[str] = set()
+
+    q_idx = 0
+    while q_idx < len(queue):
+        vid_id, v_niche = queue[q_idx]
+        q_idx += 1
+        if v_niche in tripped_niches:
+            continue
+
+        print(f"[Batch] Processing video #{vid_id} ({v_niche})...", flush=True)
         res = process_video_job(
             conn,
-            r["id"],
+            vid_id,
             cfg,
             planner_fn=planner_fn,
             voice_fn=voice_fn,
             sound_fn=sound_fn,
             render_fn=render_fn,
         )
-        results.append({"video_id": r["id"], **res})
-        print(f"[Batch] Finished video #{r['id']}: status={res.get('status')}, error={res.get('error')}", flush=True)
+        results.append({"video_id": vid_id, "niche": v_niche, **res})
+        print(f"[Batch] Finished video #{vid_id}: status={res.get('status')}, error={res.get('error')}", flush=True)
         if on_job_done is not None:
-            on_job_done(r["id"], res)
+            on_job_done(vid_id, res)
         if res.get("deferred"):
             break
+
+        status_out = res.get("status")
+        if status_out == "pending_review":
+            consecutive_failures[v_niche] = 0
+        elif status_out in ("quarantined", "failed"):
+            fails = consecutive_failures.get(v_niche, 0) + 1
+            consecutive_failures[v_niche] = fails
+            used = pivots_used.get(v_niche, 0)
+            if used < max_pivots_per_channel:
+                next_fact = reserve_next_verified_fact(conn, v_niche)
+                if next_fact is not None:
+                    pivot_id = create_video_job(conn, next_fact["id"], v_niche)
+                    conn.commit()
+                    created_ids.append(pivot_id)
+                    pivots_used[v_niche] = used + 1
+                    queue.append((pivot_id, v_niche))
+                    print(f"[AutoPivot] {v_niche}: queued replacement video #{pivot_id} (pivot {used + 1}/{max_pivots_per_channel})", flush=True)
+            else:
+                tripped_niches.add(v_niche)
+                msg = (
+                    f"Circuit breaker tripped for '{v_niche}': {fails} consecutive ideas failed/quarantined. "
+                    f"Last error: {res.get('error')}"
+                )
+                print(f"[CircuitBreaker] {msg}", flush=True)
+                notify_alert_webhook("AutoShorts Circuit Breaker", msg)
 
     return {
         "initial_stock": stock,
         "created_jobs": created_ids,
         "processed": results,
+        "pivots_used": pivots_used,
+        "tripped_niches": sorted(tripped_niches),
     }
 
 

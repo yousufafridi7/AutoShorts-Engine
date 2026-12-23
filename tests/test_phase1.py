@@ -103,5 +103,11 @@ def test_health_endpoint(tmp_path: Path, monkeypatch):
     client = flask_app.test_client()
     resp = client.get("/health")
     assert resp.status_code == 200
-    assert resp.get_json() == {"status": "ok", "facts": 0, "videos": 0}
+    assert resp.get_json() == {
+        "status": "ok",
+        "facts": 0,
+        "videos": 0,
+        "backlog": 0,
+        "rendered_today": 0,
+    }
 

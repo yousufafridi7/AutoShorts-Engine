@@ -317,6 +317,17 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         queued_count = sum(status_counts.get(s, 0) for s in ("queued", "scripted", "voiced"))
 
+        channel_alerts: list[str] = []
+        with get_connection(cfg.db_path) as conn:
+            q_rows = conn.execute(
+                "SELECT niche, COUNT(*) AS cnt FROM videos WHERE status = 'quarantined' GROUP BY niche"
+            ).fetchall()
+            for r in q_rows:
+                if int(r["cnt"]) >= 3:
+                    channel_alerts.append(f"{r['niche'].upper()} has {r['cnt']} quarantined videos — check QA/API logs.")
+        if total_stock > 0 and buffer_days < 2.0:
+            channel_alerts.append(f"Buffer low: {buffer_days}D left (< 2.0D).")
+
         return render_template(
             "dashboard.html",
             buffer_days=buffer_days,
@@ -328,6 +339,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             verified_total=sum(verified_counts.values()),
             daily_post_rate=DAILY_POST_RATE,
             low_fact_warnings=low_fact_warnings,
+            channel_alerts=channel_alerts,
             status_counts=status_counts,
             status_filter=status_filter,
             niche_filter=niche_filter,
