@@ -10,9 +10,25 @@ permissions:
   contents: write
 
 jobs:
-  render-batch:
+  render-channel:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: space
+            stagger_sec: 0
+          - channel: football
+            stagger_sec: 45
+          - channel: dark_anime
+            stagger_sec: 90
+          - channel: geopolitics_jh
+            stagger_sec: 135
+          - channel: sarcastic_cartoon
+            stagger_sec: 180
+          - channel: internet_drama
+            stagger_sec: 225
 
     steps:
       - name: Checkout repository
@@ -39,14 +55,64 @@ jobs:
           playwright install chromium
           playwright install-deps chromium
 
-      - name: Run nightly batch (sync DB, plan, voice, render, upload MP4s)
+      - name: Stagger Gemini/API start
+        run: sleep ${{ matrix.stagger_sec }}
+
+      - name: Run channel batch (${{ matrix.channel }})
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNTS: ${{ secrets.CF_ACCOUNTS }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
           GH_STORAGE_REPO: ${{ github.repository }}
           GH_STORAGE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DB_PATH: /tmp/autoshorts.db
           OUTPUT_DIR: /tmp/output
         run: |
-          python -m app.cli run-batch
+          python -m app.cli run-batch --niche ${{ matrix.channel }} --max-jobs 2 --export-result /tmp/result_${{ matrix.channel }}.json
+
+      - name: Upload channel result artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: channel-result-${{ matrix.channel }}
+          path: /tmp/result_${{ matrix.channel }}.json
+          if-no-files-found: ignore
+
+  merge-db:
+    needs: render-channel
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download all channel results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: channel-result-*
+          path: /tmp/results
+          merge-multiple: false
+
+      - name: Merge channel results atomically into storage DB
+        env:
+          GH_STORAGE_REPO: ${{ github.repository }}
+          GH_STORAGE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DB_PATH: /tmp/autoshorts.db
+        run: |
+          python -m app.cli merge-results --dir /tmp/results
