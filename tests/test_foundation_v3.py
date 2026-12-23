@@ -437,3 +437,54 @@ def test_v3_compiler_all_6_niches(monkeypatch: pytest.MonkeyPatch) -> None:
         assert payload["duration"] > 6.0
 
 
+def test_all_35_v3_scene_modules_pass_deterministic_qa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.engines import v3_compiler
+
+    monkeypatch.setattr(v3_compiler, "fetch_nasa_space_photo_uri", lambda *a, **k: "")
+    monkeypatch.setattr(v3_compiler, "fetch_wikimedia_photo_uri", lambda *a, **k: "")
+    monkeypatch.setattr(v3_compiler, "fetch_satellite_tiles", lambda *a, **k: {"tiles": []})
+    monkeypatch.setattr(
+        v3_compiler,
+        "fetch_anilist_anime_assets",
+        lambda *a, **k: {"cover": "", "banner": "", "episodes": [], "characters": {}},
+    )
+
+    for niche, stypes in v3_compiler.CHANNEL_SCENE_TYPES.items():
+        beats = [{
+            "anchor": f"BEAT {i+1}",
+            "narration": "Fast kinetic regression check.",
+            "scene_type": st,
+            "metric_big": "$9B",
+            "metric_label": "METRIC LABEL",
+            "left_label": "LEFT",
+            "right_label": "RIGHT",
+            "headline": "HEADLINE TEST",
+            "bubble_text": "WAIT WHAT?!",
+            "stamp_text": "APPROVED!",
+            "start_val": "$9B",
+            "end_val": "$0",
+            "drop_badge": "-99%",
+            "lon": 33.74,
+            "lat": 21.87,
+            "highlight_iso": ["EGY", "SDN"],
+        } for i, st in enumerate(stypes)]
+        voice = {
+            "duration_sec": len(beats) * 4.0,
+            "words": [{"word": "TEST", "start": i * 4.0 + 0.2, "end": i * 4.0 + 1.2} for i in range(len(beats))],
+            "segment_timings": [{"start": i * 4.0, "end": (i + 1) * 4.0} for i in range(len(beats))],
+        }
+        script = {
+            "v3_engine": True,
+            "niche": niche,
+            "series_name": "Death Note",
+            "part_num": 1,
+            "total_parts": 4,
+            "beats": beats,
+        }
+        payload = v3_compiler.compile_v3_payload(niche, script, voice)
+        res = run_deterministic_stage_qa(payload, v3_compiler.SCENE_STAGE_HTML, tmp_path / niche, niche=niche)
+        assert res["scene_errors"] == [], f"{niche} JS errors: {res['scene_errors']}"
+        assert res["passed"] is True, f"{niche} failed beats: {res['beat_reasons']}"
+
+
+
