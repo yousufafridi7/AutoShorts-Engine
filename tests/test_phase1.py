@@ -109,5 +109,7 @@ def test_health_endpoint(tmp_path: Path, monkeypatch):
         "videos": 0,
         "backlog": 0,
         "rendered_today": 0,
+        "unscheduled_stock": 0,
+        "target_stock": 84,
     }
 

@@ -832,15 +832,26 @@ def _restock_channel_ideas(
     return 0
 
 
-def count_unscheduled_stock(conn: sqlite3.Connection) -> int:
-    """Count active/ready videos not yet scheduled on both platforms."""
-    row = conn.execute(
-        """
-        SELECT COUNT(*) FROM videos
-        WHERE status IN ('queued', 'scripted', 'voiced', 'rendered', 'pending_review', 'approved', 'downloaded')
-          AND (scheduled_youtube = 0 OR scheduled_facebook = 0)
-        """
-    ).fetchone()
+def count_unscheduled_stock(conn: sqlite3.Connection, niche: str | None = None) -> int:
+    """Count active/ready videos not yet scheduled on both platforms (optionally per niche)."""
+    if niche:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) FROM videos
+            WHERE status IN ('queued', 'scripted', 'voiced', 'rendered', 'pending_review', 'approved', 'downloaded')
+              AND (scheduled_youtube = 0 OR scheduled_facebook = 0)
+              AND niche = ?
+            """,
+            (niche,),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) FROM videos
+            WHERE status IN ('queued', 'scripted', 'voiced', 'rendered', 'pending_review', 'approved', 'downloaded')
+              AND (scheduled_youtube = 0 OR scheduled_facebook = 0)
+            """
+        ).fetchone()
     return int(row[0])
 
 
@@ -868,9 +879,15 @@ def run_nightly_batch(
     from app.qa_gate import notify_alert_webhook
 
     cfg = settings or get_settings()
-    active_niches = (niche_filter,) if (niche_filter and niche_filter in VALID_NICHES) else VALID_NICHES
-    stock = count_unscheduled_stock(conn)
-    needed = max(0, min(max_new_jobs, target_stock - stock))
+    if niche_filter and niche_filter in VALID_NICHES:
+        active_niches = (niche_filter,)
+        stock = count_unscheduled_stock(conn, niche_filter)
+        channel_target = max(1, target_stock // len(VALID_NICHES)) if target_stock >= len(VALID_NICHES) else target_stock
+        needed = max(0, min(max_new_jobs, channel_target - stock))
+    else:
+        active_niches = VALID_NICHES
+        stock = count_unscheduled_stock(conn)
+        needed = max(0, min(max_new_jobs, target_stock - stock))
 
     created_ids: list[int] = []
     per_niche_target = max(1, needed // len(active_niches)) if needed > 0 else 0

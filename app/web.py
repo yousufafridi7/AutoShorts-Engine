@@ -154,7 +154,8 @@ def create_app(settings: Settings | None = None) -> Flask:
     # -----------------------------------------------------------------------
 
     _last_auto_chain = [0.0]
-    DAILY_AUTO_RENDER_CAP = 24
+    DAILY_AUTO_RENDER_CAP = 36  # 3 parallel batches/day x 12 videos (auto-builds 84 buffer in ~3-4 days)
+    AUTO_REFILL_TRIGGER_GAP = 12  # Trigger replacement batch once 1 full day's batch is posted (<= 72)
 
     @flask_app.get("/health")
     def health():
@@ -166,19 +167,22 @@ def create_app(settings: Settings | None = None) -> Flask:
             backlog = conn.execute(
                 "SELECT COUNT(*) FROM videos WHERE status IN ('queued', 'scripted', 'voiced')"
             ).fetchone()[0]
+            unscheduled_stock = count_unscheduled_stock(conn)
             rendered_today = conn.execute(
                 """
                 SELECT COUNT(*) FROM videos
                 WHERE status IN ('pending_review', 'approved', 'downloaded', 'scheduled')
-                  AND updated_at >= ?
+                  AND created_at >= ?
                 """,
                 (today_prefix,),
             ).fetchone()[0]
+        needs_refill = unscheduled_stock <= (TARGET_UNSCHEDULED_STOCK - AUTO_REFILL_TRIGGER_GAP)
+        cooldown_sec = 180 if backlog > 0 else 1800
         if (
             is_cloud_sync_enabled()
-            and backlog > 0
+            and (backlog > 0 or needs_refill)
             and rendered_today < DAILY_AUTO_RENDER_CAP
-            and (time.time() - _last_auto_chain[0] >= 180)
+            and (time.time() - _last_auto_chain[0] >= cooldown_sec)
         ):
             _last_auto_chain[0] = time.time()
             try:
@@ -186,7 +190,15 @@ def create_app(settings: Settings | None = None) -> Flask:
                     trigger_github_render_workflow()
             except Exception:
                 pass
-        return jsonify({"status": "ok", "facts": fact_count, "videos": video_count, "backlog": backlog, "rendered_today": rendered_today})
+        return jsonify({
+            "status": "ok",
+            "facts": fact_count,
+            "videos": video_count,
+            "backlog": backlog,
+            "rendered_today": rendered_today,
+            "unscheduled_stock": unscheduled_stock,
+            "target_stock": TARGET_UNSCHEDULED_STOCK,
+        })
 
     @flask_app.route("/login", methods=["GET", "POST"])
     def login():

@@ -593,3 +593,74 @@ def test_strip_description_links_removes_all_urls_and_domains(
         assert "#space #shorts" in captured[0]
 
 
+def test_health_auto_buffer_3_batches_buildup_and_replace_when_needed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime, timezone
+    import app.web as web_mod
+
+    db_path = tmp_path / "autobuilt.db"
+    init_db(db_path)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
+
+    triggers: list[int] = []
+    monkeypatch.setattr(web_mod, "is_cloud_sync_enabled", lambda: True)
+    monkeypatch.setattr(web_mod, "sync_db_if_stale", lambda *a, **k: None)
+    monkeypatch.setattr(web_mod, "is_render_workflow_running", lambda: False)
+    monkeypatch.setattr(web_mod, "trigger_github_render_workflow", lambda: (triggers.append(1) or (True, "ok")))
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%dT01:00:00Z")
+    with get_connection(db_path) as conn:
+        fid = insert_fact(
+            conn, niche="space", title="Buf Fact", claim_text="c",
+            key_numbers=[], named_entities=[], source_name="NASA",
+            source_url="https://nasa.gov", status="verified",
+        )
+        # 1) Stock <= 72 and rendered_today < 36 -> triggers!
+        for _ in range(10):
+            conn.execute(
+                "INSERT INTO videos (fact_id, niche, status, current_stage, created_at, updated_at) VALUES (?, 'space', 'pending_review', 'rendered', ?, ?)",
+                (fid, today, today),
+            )
+        conn.commit()
+
+    app = web_mod.create_app()
+    client = app.test_client()
+    r1 = client.get("/health")
+    assert r1.status_code == 200
+    assert r1.get_json()["unscheduled_stock"] == 10
+    assert len(triggers) == 1
+
+    # 2) Buffer full (73 pending_review, created yesterday) -> does NOT trigger!
+    triggers.clear()
+    with get_connection(db_path) as conn:
+        for _ in range(63):
+            conn.execute(
+                "INSERT INTO videos (fact_id, niche, status, current_stage, created_at, updated_at) VALUES (?, 'space', 'pending_review', 'rendered', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z')",
+                (fid,),
+            )
+        conn.commit()
+    app2 = web_mod.create_app()
+    r2 = app2.test_client().get("/health")
+    assert r2.get_json()["unscheduled_stock"] == 73
+    assert len(triggers) == 0
+
+    # 3) rendered_today >= 36 -> pauses until next UTC day!
+    triggers.clear()
+    with get_connection(db_path) as conn:
+        conn.execute("DELETE FROM videos")
+        for _ in range(36):
+            conn.execute(
+                "INSERT INTO videos (fact_id, niche, status, current_stage, created_at, updated_at) VALUES (?, 'space', 'pending_review', 'rendered', ?, ?)",
+                (fid, today, today),
+            )
+        conn.commit()
+    app3 = web_mod.create_app()
+    r3 = app3.test_client().get("/health")
+    assert r3.get_json()["rendered_today"] == 36
+    assert len(triggers) == 0
+
+
+
