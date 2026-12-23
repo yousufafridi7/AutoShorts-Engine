@@ -1,6 +1,6 @@
-"""Channel 5/6 Engine — YAMI V3 (Serialized Multi-Part Famous Anime Recaps).
+"""Channel 5/6 Engine — ARCVO V3 (Serialized Multi-Part Famous Anime Recaps).
 
-Strictly isolated to `dark_anime` (`YAMI`):
+Strictly isolated to `dark_anime` (`ARCVO`):
   - Serialized Part 1 -> Part 2 -> Part 3 ordering via `series_key` / `part_num`
     in `app/db.py` (all other 5 channels remain strictly FIFO).
   - Pulls 100% free official AniList artwork (cover, banner, streamingEpisodes
@@ -352,7 +352,7 @@ def render_yami_v3_sample(
         output_mp4.unlink()
     raw_beats = build_yami_deathnote_part1_beats()
 
-    print("[YAMI V3] 1/4 Fetching free official AniList art + episode stills + characters (0 CF neurons)...", flush=True)
+    print("[ARCVO V3] 1/4 Fetching free official AniList art + episode stills + characters (0 CF neurons)...", flush=True)
     ani = fetch_anilist_anime_assets("Death Note", ["Light Yagami", "Ryuk", "L Lawliet"])
     chars = ani.get("characters") or {}
     eps = ani.get("episodes") or []
@@ -378,7 +378,7 @@ def render_yami_v3_sample(
     print(f"  - AniList episodes fetched: {len(eps)}", flush=True)
     preload_uris = list({u for u in assets.values() if u})
 
-    print("[YAMI V3] 2/4 Synthesizing silence-trimmed Kokoro narration (verlo_deep)...", flush=True)
+    print("[ARCVO V3] 2/4 Synthesizing silence-trimmed Kokoro narration (verlo_deep)...", flush=True)
     tts = synthesize_text_segments(
         [b["narration"] for b in raw_beats],
         WORK_DIR / "tts",
@@ -404,7 +404,7 @@ def render_yami_v3_sample(
             "code": b["code"],
         })
 
-    print(f"[YAMI V3] 3/4 Mixing 5 Halal rain/wind SFX (-14 LUFS) | duration={duration:.2f}s...", flush=True)
+    print(f"[ARCVO V3] 3/4 Mixing 5 Halal rain/wind SFX (-14 LUFS) | duration={duration:.2f}s...", flush=True)
     sound_wav = mix_halal_soundtrack(
         Path(tts["mastered_wav"]),
         WORK_DIR,
@@ -414,7 +414,7 @@ def render_yami_v3_sample(
     )
 
     payload = {
-        "brand": "YAMI",
+        "brand": "ARCVO",
         "niche": "dark_anime",
         "accent": "#a855f7",
         "accent_glow": "rgba(168, 85, 247, 0.58)",
@@ -425,7 +425,7 @@ def render_yami_v3_sample(
         "beats": payload_beats,
     }
 
-    print("[YAMI V3] 3.5/4 Running deterministic DOM/motion QA + 2x2 Binary Vision QA...", flush=True)
+    print("[ARCVO V3] 3.5/4 Running deterministic DOM/motion QA + 2x2 Binary Vision QA...", flush=True)
     det_qa = run_deterministic_stage_qa(payload, SCENE_STAGE_HTML, QA_DIR, niche="dark_anime")
     vis_qa = run_binary_vision_qa(det_qa["mid_stills"], payload_beats, "dark_anime", QA_DIR, use_llm=use_vision_qa)
     qa_report = {
@@ -442,11 +442,11 @@ def render_yami_v3_sample(
     print(f"  - Deterministic QA: passed={det_qa['passed']} errors={len(det_qa['scene_errors'])} failed={det_qa['failed_beats']}", flush=True)
     print(f"  - Vision QA: passed={vis_qa['passed']} skipped={vis_qa.get('skipped', False)} failed={vis_qa.get('failed_beats', [])}", flush=True)
 
-    print(f"[YAMI V3] 4/4 Rendering 1080x1920 @ 24fps -> {output_mp4} ...", flush=True)
+    print(f"[ARCVO V3] 4/4 Rendering 1080x1920 @ 24fps -> {output_mp4} ...", flush=True)
     render_video_mp4(payload, sound_wav, output_mp4, fps=24, stage_html=SCENE_STAGE_HTML)
     elapsed = round(time.monotonic() - t0, 1)
     size_mb = round(output_mp4.stat().st_size / (1024 * 1024), 2)
-    print(f"[YAMI V3] DONE in {elapsed}s | {size_mb} MB | {duration:.2f}s | {output_mp4}", flush=True)
+    print(f"[ARCVO V3] DONE in {elapsed}s | {size_mb} MB | {duration:.2f}s | {output_mp4}", flush=True)
     return {
         "output_mp4": str(output_mp4),
         "duration": round(duration, 2),

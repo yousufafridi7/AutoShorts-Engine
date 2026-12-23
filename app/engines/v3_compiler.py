@@ -6,7 +6,7 @@ matching each channel's user-approved V3 visual benchmark:
   - `football`          (MatchMystery) : Hybrid Explainer (Wikimedia archival + 3/4 tactical pitch)
   - `geopolitics_jh`    (MAPIT)        : Natural Earth borders + 5x6 Esri satellite + Wikimedia popups
   - `internet_drama`    (CLIPD)        : SunnyV2 kinetic receipts + Wikimedia portraits + crash chart
-  - `dark_anime`        (YAMI)         : Multi-part serialized recap + AniList official art/episodes/chars
+  - `dark_anime`        (ARCVO)        : Multi-part serialized recap + AniList official art/episodes/chars
   - `sarcastic_cartoon` (SNARK.)       : Bold-ink animated pop-art vector cartoon (0 external fetches)
 
 All dynamic text/numbers are injected via `json.dumps(...)` (`const P = ...;`)
@@ -96,7 +96,7 @@ CHANNEL_VISUAL_BRAND: dict[str, dict[str, str]] = {
     "football": {"brand": "MATCHMYSTERY", "accent": "#22c55e", "accent_glow": "rgba(34, 197, 94, 0.58)"},
     "geopolitics_jh": {"brand": "MAPIT", "accent": "#f97316", "accent_glow": "rgba(249, 115, 22, 0.58)"},
     "internet_drama": {"brand": "CLIPD", "accent": "#ff2e43", "accent_glow": "rgba(255, 46, 67, 0.58)"},
-    "dark_anime": {"brand": "YAMI", "accent": "#a855f7", "accent_glow": "rgba(168, 85, 247, 0.58)"},
+    "dark_anime": {"brand": "ARCVO", "accent": "#a855f7", "accent_glow": "rgba(168, 85, 247, 0.58)"},
     "sarcastic_cartoon": {
         "brand": "SNARK.",
         "accent": "#facc15",
@@ -143,7 +143,7 @@ class V3Storyboard(BaseModel):
     title: str = Field(description="Punchy Shorts title under 80 chars")
     description: str = Field(description="Short description with source credit")
     hashtags: list[str] = Field(default_factory=list, description="3-5 lowercase hashtags without #")
-    series_name: str = Field(default="", description="Anime title for dark_anime (YAMI) ONLY, else empty")
+    series_name: str = Field(default="", description="Anime title for dark_anime (ARCVO) ONLY, else empty")
     beats: list[V3BeatSpec] = Field(description="6 to 7 fast-paced visual beats")
 
 
@@ -243,7 +243,7 @@ def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
         else:
             part_info = " Set `series_name` to the exact official famous anime title discussed."
         return (
-            "Channel: YAMI (Dark Anime Serialized Recaps)." + part_info +
+            "Channel: ARCVO (Serialized Anime Recaps)." + part_info +
             " Put exact main character full names in `asset_query` / `asset_query_2` "
             "(e.g. 'Light Yagami', 'Ryuk', 'L Lawliet', 'Eren Yeager', 'Mikasa Ackerman'). "
             "Make the final beat `cliffhanger_part_cta` with a strong follow hook."
@@ -358,7 +358,7 @@ def plan_v3_storyboard(
 
     beats_raw = _normalize_scene_types(beats_raw, niche)
 
-    # Strict isolation: YAMI (dark_anime) multi-part series metadata ONLY
+    # Strict isolation: ARCVO (dark_anime) multi-part series metadata ONLY
     series_name = ""
     part_num = None
     total_parts = None

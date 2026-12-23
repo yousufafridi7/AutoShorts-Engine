@@ -29,9 +29,9 @@ CHANNELS: dict[str, dict[str, Any]] = {
     },
     "dark_anime": {
         "id": "dark_anime",
-        "label": "YAMI",
-        "pill_text": "YAMI",
-        "tagline": "the dark side of anime.",
+        "label": "ARCVO",
+        "pill_text": "ARCVO",
+        "tagline": "every anime arc. zero filler.",
         "style_preset": "anime_25d",
         "voice_preset": "verlo_deep",
         "voice_speed": 0.96,
@@ -44,7 +44,7 @@ CHANNELS: dict[str, dict[str, Any]] = {
             "secondary": "#38BDF8",
             "ink": "#F1F5F9",
         },
-        "default_tags": ["anime", "darkanime", "animefacts", "manga", "shorts"],
+        "default_tags": ["anime", "animerecap", "animearcs", "manga", "shorts"],
     },
     "geopolitics_jh": {
         "id": "geopolitics_jh",
