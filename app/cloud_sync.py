@@ -26,6 +26,24 @@ def _cfg() -> tuple[str, dict[str, str]]:
     return repo, headers
 
 
+def _workflow_cfg() -> tuple[str, dict[str, str]]:
+    """Return (repo, headers) for GitHub Actions dispatch/status (split from private Vault storage)."""
+    wf_repo = os.getenv("GH_WORKFLOW_REPO", "").strip()
+    if not wf_repo:
+        storage_repo = os.getenv("GH_STORAGE_REPO", "").strip()
+        if storage_repo.lower().endswith("-vault"):
+            wf_repo = storage_repo[:-6] + "-Engine"
+        else:
+            wf_repo = storage_repo
+    wf_token = os.getenv("GH_WORKFLOW_TOKEN", "").strip() or os.getenv("GH_STORAGE_TOKEN", "").strip()
+    headers = {
+        "Authorization": f"Bearer {wf_token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    return wf_repo, headers
+
+
 def _get_or_create_release() -> dict[str, Any]:
     repo, headers = _cfg()
     r = requests.get(
@@ -182,7 +200,7 @@ def is_render_workflow_running() -> bool:
     """Return True if nightly-render.yml already has a queued or in_progress run."""
     if not is_cloud_sync_enabled():
         return False
-    repo, headers = _cfg()
+    repo, headers = _workflow_cfg()
     for st in ("in_progress", "queued"):
         try:
             r = requests.get(
@@ -205,7 +223,7 @@ def is_render_workflow_failing(window_hours: float = 3.0, min_failures: int = 2)
     from datetime import datetime, timedelta, timezone
 
     try:
-        repo, headers = _cfg()
+        repo, headers = _workflow_cfg()
         r = requests.get(
             f"https://api.github.com/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs",
             headers=headers,
@@ -231,7 +249,7 @@ def trigger_github_render_workflow() -> tuple[bool, str]:
     """Trigger the GitHub Actions nightly-render workflow remotely."""
     if not is_cloud_sync_enabled():
         return False, "Cloud sync not configured"
-    repo, headers = _cfg()
+    repo, headers = _workflow_cfg()
     r = requests.post(
         f"https://api.github.com/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/dispatches",
         headers=headers,
