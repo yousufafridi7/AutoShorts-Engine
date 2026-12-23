@@ -31,6 +31,7 @@ from app.channels import CHANNELS
 from app.cloud_sync import (
     ensure_video_local,
     is_cloud_sync_enabled,
+    is_render_workflow_failing,
     is_render_workflow_running,
     sync_db_down,
     sync_db_if_stale,
@@ -186,7 +187,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         ):
             _last_auto_chain[0] = time.time()
             try:
-                if not is_render_workflow_running():
+                if not is_render_workflow_running() and not is_render_workflow_failing():
                     trigger_github_render_workflow()
             except Exception:
                 pass

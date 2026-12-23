@@ -198,6 +198,35 @@ def is_render_workflow_running() -> bool:
     return False
 
 
+def is_render_workflow_failing(window_hours: float = 3.0, min_failures: int = 2) -> bool:
+    """True if the latest completed render runs all failed recently (billing/outage) so auto-chain should back off."""
+    if not is_cloud_sync_enabled():
+        return False
+    from datetime import datetime, timedelta, timezone
+
+    try:
+        repo, headers = _cfg()
+        r = requests.get(
+            f"https://api.github.com/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs",
+            headers=headers,
+            params={"status": "completed", "per_page": min_failures},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return False
+        runs = r.json().get("workflow_runs", [])
+        if len(runs) < min_failures:
+            return False
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+        for run in runs[:min_failures]:
+            created = datetime.fromisoformat(str(run["created_at"]).replace("Z", "+00:00"))
+            if run.get("conclusion") != "failure" or created < cutoff:
+                return False
+        return True
+    except Exception:
+        return False
+
+
 def trigger_github_render_workflow() -> tuple[bool, str]:
     """Trigger the GitHub Actions nightly-render workflow remotely."""
     if not is_cloud_sync_enabled():

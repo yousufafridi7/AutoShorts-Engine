@@ -307,7 +307,7 @@ def plan_v3_storyboard(
     env_m = os.environ.get("GEMINI_PLANNER_MODEL", "").strip()
     if env_m:
         models_to_try.append(env_m)
-    for m in ("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"):
+    for m in ("gemini-3.5-flash", "gemini-3.5-flash-lite"):
         if m not in models_to_try:
             models_to_try.append(m)
 

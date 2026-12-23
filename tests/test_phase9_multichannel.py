@@ -609,6 +609,7 @@ def test_health_auto_buffer_3_batches_buildup_and_replace_when_needed(
     monkeypatch.setattr(web_mod, "is_cloud_sync_enabled", lambda: True)
     monkeypatch.setattr(web_mod, "sync_db_if_stale", lambda *a, **k: None)
     monkeypatch.setattr(web_mod, "is_render_workflow_running", lambda: False)
+    monkeypatch.setattr(web_mod, "is_render_workflow_failing", lambda: False)
     monkeypatch.setattr(web_mod, "trigger_github_render_workflow", lambda: (triggers.append(1) or (True, "ok")))
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%dT01:00:00Z")
