@@ -492,3 +492,56 @@ def test_auto_schedule_route_calls_ensure_video_local_in_order(
     assert isinstance(calls[0][0], Path)
     assert calls[0][1] == vid
 
+
+def test_find_next_available_slot_rolls_over_and_moves_to_scheduled(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime, timezone
+    from app.auto_publish import find_next_available_slot_iso
+    import app.auto_publish as ap_mod
+
+    db_path = tmp_path / "slots.db"
+    init_db(db_path)
+    monkeypatch.setenv("YT_CLIENT_ID", "cid")
+    monkeypatch.setenv("YT_CLIENT_SECRET", "csec")
+    monkeypatch.setenv("YT_REFRESH_TOKEN_SPACE", "rtok")
+    monkeypatch.setenv("FB_PAGE_ID_SPACE", "pid")
+    monkeypatch.setenv("FB_PAGE_TOKEN_SPACE", "ptok")
+
+    fixed_now = datetime(2026, 12, 23, 6, 0, tzinfo=timezone.utc)
+    mp4 = tmp_path / "v.mp4"
+    mp4.write_bytes(b"mp4")
+
+    monkeypatch.setattr(ap_mod, "_schedule_yt_short", lambda *a, **k: {"ok": True, "video_id": "yt1"})
+    monkeypatch.setattr(ap_mod, "_schedule_fb_reel", lambda *a, **k: {"ok": True, "video_id": "fb1"})
+
+    with get_connection(db_path) as conn:
+        ids = []
+        for i in range(4):
+            fid = insert_fact(
+                conn, niche="space", title=f"Space {i}", claim_text="c",
+                key_numbers=[], named_entities=[], source_name="NASA",
+                source_url="https://nasa.gov", status="verified",
+            )
+            ids.append(create_video_job(conn, fid, "space"))
+        conn.commit()
+
+        # Before 13:30 UTC -> today 14:00 UTC, then 20:00 UTC, then tomorrow 14:00 UTC, then tomorrow 20:00 UTC
+        expected = [
+            "2026-12-23T14:00:00Z",
+            "2026-12-23T20:00:00Z",
+            "2026-12-24T14:00:00Z",
+            "2026-12-24T20:00:00Z",
+        ]
+        for vid, exp in zip(ids, expected):
+            slot = find_next_available_slot_iso(conn, "space", now_utc=fixed_now)
+            assert slot == exp
+            res = auto_schedule_video(conn, vid, publish_at=slot, mp4_override=mp4)
+            assert res["ok"] is True
+            row = conn.execute("SELECT status, scheduled_publish_at, scheduled_tiktok FROM videos WHERE id = ?", (vid,)).fetchone()
+            assert row["status"] == "scheduled"
+            assert row["scheduled_publish_at"] == exp
+            assert row["scheduled_tiktok"] == 0
+
+

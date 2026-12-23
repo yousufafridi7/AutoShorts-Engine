@@ -39,13 +39,86 @@ def get_oauth_status(niche: str, *, env: dict[str, str] | None = None) -> dict[s
     return {"youtube": yt, "facebook": fb, "oauth_ready": yt or fb}
 
 
+DAILY_SLOTS_UTC: tuple[int, int] = (14, 20)
+NICHE_MINUTE_OFFSET: dict[str, int] = {
+    "space": 0,
+    "football": 5,
+    "geopolitics_jh": 10,
+    "internet_drama": 15,
+    "dark_anime": 20,
+    "sarcastic_cartoon": 25,
+}
+MIN_FUTURE_BUFFER_MIN = 30
+
+
 def compute_next_slot_iso(niche: str, slot_index: int = 0) -> str:
-    """Compute the next UTC publish slot (2 reels/day: 14:00 & 20:00 UTC)."""
-    base_day = datetime.now(timezone.utc).date() + timedelta(days=1 + (slot_index // 2))
-    hour = 14 if (slot_index % 2 == 0) else 20
-    offset_min = (abs(hash(niche)) % 4) * 5
+    """Compute a deterministic UTC publish slot (2 reels/day: 14:00 & 20:00 UTC)."""
+    base_day = datetime.now(timezone.utc).date() + timedelta(days=1 + (slot_index // len(DAILY_SLOTS_UTC)))
+    hour = DAILY_SLOTS_UTC[slot_index % len(DAILY_SLOTS_UTC)]
+    offset_min = NICHE_MINUTE_OFFSET.get(niche, 0)
     dt = datetime(base_day.year, base_day.month, base_day.day, hour, offset_min, tzinfo=timezone.utc)
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def find_next_available_slot_iso(
+    conn: sqlite3.Connection,
+    niche: str,
+    *,
+    now_utc: datetime | None = None,
+) -> str:
+    """
+    Pick the earliest open slot out of this channel's 2 daily Tier-1 UTC slots
+    (14:00 & 20:00 UTC = 7:00 PM & 1:00 AM PKT / 9:00 AM & 3:00 PM US EST / 2:00 PM & 8:00 PM UK).
+    Automatically skips passed slots (with 30-min safety buffer) and rolls to the next day
+    when today's 2 slots are already booked.
+    """
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    earliest = now + timedelta(minutes=MIN_FUTURE_BUFFER_MIN)
+    offset_min = NICHE_MINUTE_OFFSET.get(niche, 0)
+
+    occupied: set[tuple[Any, int]] = set()
+    legacy_untracked = 0
+    rows = conn.execute(
+        """
+        SELECT scheduled_publish_at, updated_at
+        FROM videos
+        WHERE niche = ? AND (scheduled_youtube = 1 OR scheduled_facebook = 1)
+        """,
+        (niche,),
+    ).fetchall()
+    cutoff = now - timedelta(days=14)
+    for r in rows:
+        raw_ts = (r["scheduled_publish_at"] or "").strip() if "scheduled_publish_at" in r.keys() else ""
+        if raw_ts:
+            try:
+                dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(timezone.utc)
+                occupied.add((dt.date(), dt.hour))
+                continue
+            except ValueError:
+                pass
+        raw_upd = (r["updated_at"] or "").strip()
+        if raw_upd:
+            try:
+                udt = datetime.fromisoformat(raw_upd.replace("Z", "+00:00")).astimezone(timezone.utc)
+                if udt >= cutoff:
+                    legacy_untracked += 1
+            except ValueError:
+                pass
+
+    skipped_legacy = 0
+    for day_offset in range(0, 366):
+        day = now.date() + timedelta(days=day_offset)
+        for hour in DAILY_SLOTS_UTC:
+            cand = datetime(day.year, day.month, day.day, hour, offset_min, tzinfo=timezone.utc)
+            if cand < earliest:
+                continue
+            if (day, hour) in occupied:
+                continue
+            if skipped_legacy < legacy_untracked:
+                skipped_legacy += 1
+                continue
+            return cand.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return compute_next_slot_iso(niche, slot_index=0)
 
 
 def _refresh_yt_token(prefix: str) -> str:
@@ -209,13 +282,7 @@ def auto_schedule_video(
     if publish_at:
         slot_iso = publish_at
     else:
-        already_scheduled = int(
-            conn.execute(
-                "SELECT COUNT(*) FROM videos WHERE niche = ? AND (scheduled_youtube = 1 OR scheduled_facebook = 1)",
-                (niche,),
-            ).fetchone()[0]
-        )
-        slot_iso = compute_next_slot_iso(niche, slot_index=already_scheduled)
+        slot_iso = find_next_available_slot_iso(conn, niche)
     oauth = get_oauth_status(niche)
 
     if dry_run:
@@ -264,14 +331,21 @@ def auto_schedule_video(
             except (HTTPError, URLError, RuntimeError, OSError) as exc:
                 results["facebook"] = {"ok": False, "error": _format_http_error(exc)}
 
-    new_status = "scheduled" if (yt_flag and fb_flag and row["scheduled_tiktok"]) else row["status"]
+    all_configured_posted = (
+        (yt_flag or not oauth["youtube"])
+        and (fb_flag or not oauth["facebook"])
+        and bool(yt_flag or fb_flag)
+    )
+    new_status = "scheduled" if all_configured_posted else row["status"]
+    saved_slot = slot_iso if (yt_flag or fb_flag) else (row["scheduled_publish_at"] if "scheduled_publish_at" in row.keys() else None)
     conn.execute(
         """
         UPDATE videos
-        SET scheduled_youtube = ?, scheduled_facebook = ?, status = ?, updated_at = ?
+        SET scheduled_youtube = ?, scheduled_facebook = ?, scheduled_publish_at = ?,
+            status = ?, updated_at = ?
         WHERE id = ?
         """,
-        (yt_flag, fb_flag, new_status, datetime.now(timezone.utc).isoformat(), video_id),
+        (yt_flag, fb_flag, saved_slot, new_status, datetime.now(timezone.utc).isoformat(), video_id),
     )
     conn.commit()
     return {

@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS videos (
     scheduled_youtube INTEGER NOT NULL DEFAULT 0,
     scheduled_facebook INTEGER NOT NULL DEFAULT 0,
     scheduled_tiktok INTEGER NOT NULL DEFAULT 0,
+    scheduled_publish_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -182,6 +183,7 @@ def _migrate_niche_check_constraints(conn: sqlite3.Connection) -> None:
                     scheduled_youtube INTEGER NOT NULL DEFAULT 0,
                     scheduled_facebook INTEGER NOT NULL DEFAULT 0,
                     scheduled_tiktok INTEGER NOT NULL DEFAULT 0,
+                    scheduled_publish_at TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
@@ -214,6 +216,8 @@ def init_db(db_path: Path) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)").fetchall()}
         if "scheduled_tiktok" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN scheduled_tiktok INTEGER NOT NULL DEFAULT 0")
+        if "scheduled_publish_at" not in cols:
+            conn.execute("ALTER TABLE videos ADD COLUMN scheduled_publish_at TEXT")
         if "feedback_note" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN feedback_note TEXT")
         fcols = {r["name"] for r in conn.execute("PRAGMA table_info(facts)").fetchall()}
@@ -224,6 +228,15 @@ def init_db(db_path: Path) -> None:
         if "total_parts" not in fcols:
             conn.execute("ALTER TABLE facts ADD COLUMN total_parts INTEGER")
         _migrate_niche_check_constraints(conn)
+        # Move already auto-posted YT+FB videos straight into POSTED ('scheduled') without waiting on TikTok
+        conn.execute(
+            """
+            UPDATE videos
+            SET status = 'scheduled'
+            WHERE status IN ('approved', 'downloaded')
+              AND scheduled_youtube = 1 AND scheduled_facebook = 1
+            """
+        )
         conn.commit()
 
 
