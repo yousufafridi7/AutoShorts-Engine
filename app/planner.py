@@ -148,7 +148,7 @@ def enforce_channel_layouts(script: "ScriptJSON", niche: str) -> "ScriptJSON":
             sc.layout = picked or allowed[0]
         if not sc.sound_events:
             sfx_type = "thud" if idx == 0 else ("reveal" if idx == len(script.scenes) - 1 else "whoosh")
-            sc.sound_events = [SoundEvent(at_sec=0.0, type=sfx_type)]
+            sc.sound_events = [SoundEvent(type=sfx_type, trigger="scene_start")]
         prev_layout = sc.layout
     return script
 
@@ -626,7 +626,7 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
 8. Target total narration: 34-54 seconds when spoken at brisk Shorts pace (~2.5-2.7 words/sec, roughly 85-145 words total across hook + scenes) so animations stay fast and retention stays high.
 9. {hook_instruction}
    - NEVER repeat the hook sentence inside Scene 1's narration — Scene 1 must immediately advance the story!
-10. Each scene needs: layout ID, concise punchy narration (15-28 words so each visual animation stays dynamic and never stalls), layout parameters, and at least 1 `sound_events` trigger (`at_sec: 0.0`, type `'whoosh'`, `'thud'`, or `'reveal'`) synced to the visual reveal.
+10. Each scene needs: layout ID, concise punchy narration (15-28 words so each visual animation stays dynamic and never stalls), layout parameters, and at least 1 `sound_events` trigger (`trigger: 'scene_start'`, type `'whoosh'`, `'thud'`, or `'reveal'`) synced to the visual reveal.
 11. IMPORTANT: Never put framework labels like "THE CONTEXT", "THE LEAN", or "THE SNAPBACK" as on-screen text — use real topic labels!
 12. Layout parameters vary by layout:
    - kinetic_headline: kicker (short label), headline (main text), subtext (optional detail)
