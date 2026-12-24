@@ -1,6 +1,9 @@
 """Optional GitHub Releases storage sync for split Render (web) + GitHub Actions (render) mode."""
 
 import os
+import sqlite3
+import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +11,7 @@ import requests
 
 RELEASE_TAG = "storage-v1"
 WORKFLOW_FILE = "nightly-render.yml"
+_SYNC_LOCK = threading.RLock()
 
 
 def is_cloud_sync_enabled() -> bool:
@@ -72,6 +76,17 @@ def _get_or_create_release() -> dict[str, Any]:
     return {}
 
 
+def _cleanup_sqlite_sidecars(db_path: Path) -> None:
+    """Remove stale SQLite WAL/SHM files before replacing a DB file on disk."""
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = db_path.parent / f"{db_path.name}{suffix}"
+        if sidecar.exists():
+            try:
+                sidecar.unlink()
+            except OSError:
+                pass
+
+
 def _download_asset(asset_name: str, dest_path: Path) -> bool:
     if not is_cloud_sync_enabled():
         return False
@@ -90,13 +105,15 @@ def _download_asset(asset_name: str, dest_path: Path) -> bool:
         for chunk in r.iter_content(chunk_size=65536):
             if chunk:
                 f.write(chunk)
+    if dest_path.suffix == ".db":
+        _cleanup_sqlite_sidecars(dest_path)
     tmp_path.replace(dest_path)
     return True
 
 
-def _upload_asset(asset_name: str, src_path: Path, content_type: str = "application/octet-stream") -> None:
+def _upload_asset(asset_name: str, src_path: Path, content_type: str = "application/octet-stream") -> dict[str, Any]:
     if not is_cloud_sync_enabled() or not src_path.exists():
-        return
+        return {}
     repo, headers = _cfg()
     rel = _get_or_create_release()
 
@@ -119,6 +136,10 @@ def _upload_asset(asset_name: str, src_path: Path, content_type: str = "applicat
             timeout=120,
         )
     r.raise_for_status()
+    try:
+        return r.json()
+    except Exception:
+        return {}
 
 
 _LAST_SYNC_CHECK = 0.0
@@ -126,19 +147,20 @@ _LAST_REMOTE_TS = ""
 
 
 def sync_db_down(db_path: Path) -> bool:
-    """Download autoshorts.db from GitHub storage release if present."""
+    """Download autoshorts.db from GitHub storage release if present (thread-safe, WAL-safe)."""
     global _LAST_REMOTE_TS
-    try:
-        ok = _download_asset("autoshorts.db", db_path)
-        if ok:
-            rel = _get_or_create_release()
-            asset = next((a for a in rel.get("assets", []) if a["name"] == "autoshorts.db"), None)
-            if asset:
-                _LAST_REMOTE_TS = asset.get("updated_at", "")
-        return ok
-    except Exception as exc:
-        print(f"[cloud_sync] sync_db_down skipped: {exc}")
-        return False
+    with _SYNC_LOCK:
+        try:
+            ok = _download_asset("autoshorts.db", db_path)
+            if ok:
+                rel = _get_or_create_release()
+                asset = next((a for a in rel.get("assets", []) if a["name"] == "autoshorts.db"), None)
+                if asset:
+                    _LAST_REMOTE_TS = asset.get("updated_at", "")
+            return ok
+        except Exception as exc:
+            print(f"[cloud_sync] sync_db_down skipped: {exc}")
+            return False
 
 
 def sync_db_if_stale(db_path: Path, ttl_sec: int = 60) -> None:
@@ -147,34 +169,46 @@ def sync_db_if_stale(db_path: Path, ttl_sec: int = 60) -> None:
     import time
     if not is_cloud_sync_enabled():
         return
-    now = time.time()
-    if now - _LAST_SYNC_CHECK < ttl_sec:
-        return
-    _LAST_SYNC_CHECK = now
-    try:
-        rel = _get_or_create_release()
-        asset = next((a for a in rel.get("assets", []) if a["name"] == "autoshorts.db"), None)
-        remote_ts = asset.get("updated_at", "") if asset else ""
-        if remote_ts and remote_ts != _LAST_REMOTE_TS:
-            _download_asset("autoshorts.db", db_path)
-            _LAST_REMOTE_TS = remote_ts
-    except Exception as exc:
-        print(f"[cloud_sync] sync_db_if_stale skipped: {exc}")
+    with _SYNC_LOCK:
+        now = time.time()
+        if now - _LAST_SYNC_CHECK < ttl_sec:
+            return
+        _LAST_SYNC_CHECK = now
+        try:
+            rel = _get_or_create_release()
+            asset = next((a for a in rel.get("assets", []) if a["name"] == "autoshorts.db"), None)
+            remote_ts = asset.get("updated_at", "") if asset else ""
+            if remote_ts and remote_ts != _LAST_REMOTE_TS:
+                _download_asset("autoshorts.db", db_path)
+                _LAST_REMOTE_TS = remote_ts
+        except Exception as exc:
+            print(f"[cloud_sync] sync_db_if_stale skipped: {exc}")
 
 
 def sync_db_up(db_path: Path) -> None:
-    """Checkpoint SQLite WAL and upload autoshorts.db to GitHub storage release."""
-    import sqlite3
-    try:
-        if db_path.exists():
-            c = sqlite3.connect(str(db_path))
-            try:
-                c.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-            finally:
-                c.close()
-        _upload_asset("autoshorts.db", db_path, "application/x-sqlite3")
-    except Exception as exc:
-        print(f"[cloud_sync] sync_db_up warning: {exc}")
+    """Create a clean single-file SQLite backup snapshot and upload to GitHub storage release."""
+    global _LAST_REMOTE_TS
+    with _SYNC_LOCK:
+        try:
+            if not db_path.exists():
+                return
+            with tempfile.TemporaryDirectory() as td:
+                snap = Path(td) / "autoshorts.db"
+                src = sqlite3.connect(str(db_path), timeout=30)
+                try:
+                    src.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                    dst = sqlite3.connect(str(snap))
+                    try:
+                        src.backup(dst)
+                    finally:
+                        dst.close()
+                finally:
+                    src.close()
+                meta = _upload_asset("autoshorts.db", snap, "application/x-sqlite3")
+                if meta.get("updated_at"):
+                    _LAST_REMOTE_TS = str(meta["updated_at"])
+        except Exception as exc:
+            print(f"[cloud_sync] sync_db_up warning: {exc}")
 
 
 def sync_video_up(mp4_path: Path, video_id: int) -> None:

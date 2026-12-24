@@ -6,6 +6,7 @@ import io
 import json
 import os
 import secrets
+import threading
 import time
 import zipfile
 from collections import defaultdict
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         flask_app.config["SESSION_COOKIE_SECURE"] = True
 
     login_attempts: dict[str, list[float]] = defaultdict(list)
+    auto_schedule_lock = threading.Lock()
 
     def _get_csrf_token() -> str:
         if "csrf_token" not in session:
@@ -494,41 +496,42 @@ def create_app(settings: Settings | None = None) -> Flask:
     @flask_app.post("/videos/<int:video_id>/auto-schedule")
     @login_required
     def auto_schedule_video_route(video_id: int):
-        if is_cloud_sync_enabled():
-            sync_db_if_stale(cfg.db_path, ttl_sec=0)
-        with get_connection(cfg.db_path) as conn:
-            row = conn.execute("SELECT id, niche, status, file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
-            if row is None:
-                abort(404)
-            if row["status"] == "scheduled":
-                flash(f"Video #{video_id} is already in POSTED (duplicate upload blocked).", "info")
-                return redirect(url_for("review_video", video_id=video_id))
-            if row["status"] == "pending_review":
-                approve_video(conn, video_id)
-                conn.commit()
-            niche = row["niche"]
-            oauth = get_oauth_status(niche)
-            if not oauth["oauth_ready"]:
-                _sync_up()
-                pref = CHANNELS[niche]["oauth_env_prefix"]
-                flash(
-                    f"Video #{video_id} approved to Ayan's Batch. Connect OAuth Tokens in Env "
-                    f"(YT_REFRESH_TOKEN_{pref} / FB_PAGE_TOKEN_{pref}) to enable direct auto-scheduling.",
-                    "info",
-                )
-                return redirect(url_for("review_video", video_id=video_id))
-            try:
-                file_paths = json.loads(row["file_paths"] or "{}")
-                target_mp4 = _resolve_mp4_path(file_paths, video_id)
-                if not target_mp4.exists() and is_cloud_sync_enabled():
-                    target_mp4.parent.mkdir(parents=True, exist_ok=True)
-                    ensure_video_local(target_mp4, video_id)
-                res = auto_schedule_video(conn, video_id, mp4_override=target_mp4)
-            except Exception as exc:
-                _sync_up()
-                flash(f"Video #{video_id} approved, but auto-schedule failed: {exc}", "error")
-                return redirect(url_for("review_video", video_id=video_id))
-        _sync_up()
+        with auto_schedule_lock:
+            if is_cloud_sync_enabled():
+                sync_db_if_stale(cfg.db_path, ttl_sec=0)
+            with get_connection(cfg.db_path) as conn:
+                row = conn.execute("SELECT id, niche, status, file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
+                if row is None:
+                    abort(404)
+                if row["status"] == "scheduled":
+                    flash(f"Video #{video_id} is already in POSTED (duplicate upload blocked).", "info")
+                    return redirect(url_for("review_video", video_id=video_id))
+                if row["status"] == "pending_review":
+                    approve_video(conn, video_id)
+                    conn.commit()
+                niche = row["niche"]
+                oauth = get_oauth_status(niche)
+                if not oauth["oauth_ready"]:
+                    _sync_up()
+                    pref = CHANNELS[niche]["oauth_env_prefix"]
+                    flash(
+                        f"Video #{video_id} approved to Ayan's Batch. Connect OAuth Tokens in Env "
+                        f"(YT_REFRESH_TOKEN_{pref} / FB_PAGE_TOKEN_{pref}) to enable direct auto-scheduling.",
+                        "info",
+                    )
+                    return redirect(url_for("review_video", video_id=video_id))
+                try:
+                    file_paths = json.loads(row["file_paths"] or "{}")
+                    target_mp4 = _resolve_mp4_path(file_paths, video_id)
+                    if not target_mp4.exists() and is_cloud_sync_enabled():
+                        target_mp4.parent.mkdir(parents=True, exist_ok=True)
+                        ensure_video_local(target_mp4, video_id)
+                    res = auto_schedule_video(conn, video_id, mp4_override=target_mp4)
+                except Exception as exc:
+                    _sync_up()
+                    flash(f"Video #{video_id} approved, but auto-schedule failed: {exc}", "error")
+                    return redirect(url_for("review_video", video_id=video_id))
+            _sync_up()
         plat_res = res.get("results") or {}
         summary = " | ".join(
             f"{k.upper()}: {'OK' if v.get('ok') else v.get('error', 'ERR')}"
