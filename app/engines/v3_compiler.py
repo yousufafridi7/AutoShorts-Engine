@@ -49,6 +49,10 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "cosmic_scale_compare",
         "earth_horizon_impact",
         "pulsar_beam_radar",
+        "star_collapse_bracket",
+        "atom_crush_compression",
+        "earth_core_cutaway",
+        "axis_tunnel_oscillation",
     ),
     "football": (
         "archival_stadium_card",
@@ -75,6 +79,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "crimson_crash_chart",
         "guilty_verdict_bars",
         "wealth_cube_scale",
+        "crossed_vs_comparison",
     ),
     "dark_anime": (
         "series_hook_reveal",
@@ -91,6 +96,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "absurd_prop_showcase",
         "headline_rubber_stamp",
         "kaboom_punchline_outro",
+        "planet_arc_voyage",
     ),
 }
 
@@ -205,10 +211,14 @@ def _normalize_scene_types(beats: list[dict[str, Any]], niche: str) -> list[dict
 def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
     if niche == "space":
         return (
-            "Channel: ORBX (Space & Astrophysics). Hook with an impossible scale or cosmic shock. "
+            "Channel: ORBX (Space & Astrophysics — Physics Diagram Benchmark). Hook with an impossible scale or cosmic shock. "
             "Every beat MUST have `asset_query` = a crisp 2-4 word NASA image archive query "
-            "(e.g. 'carina nebula webb', 'black hole', 'neutron star', 'solar flare', 'hubble deep field'). "
-            "Use `metric_big` for numbers like '6B TONS', '14.3M KM'. NEVER write textbook intros."
+            "(e.g. 'carina nebula webb', 'crab nebula supernova', 'hubble ultra deep field'). "
+            "Match each physics line to the closest bespoke diagram: `gravity_well_drop` (spoon/mass warping spacetime), "
+            "`star_collapse_bracket` (collapsing radius + measurement bracket), `atom_crush_compression` (crushing empty space), "
+            "`earth_core_cutaway` (CRUST/MANTLE/CORE + depth gauge), `axis_tunnel_oscillation` (gravity pendulum through Earth), "
+            "`earth_horizon_impact` (tectonic cracks & plasma bore), `pulsar_beam_radar` (spinning beams + RPM ring). "
+            "Use `metric_big` for numbers like '6B TONS', '12 MILES'. NEVER write textbook intros."
         )
     if niche == "football":
         return (
@@ -498,43 +508,68 @@ def _js_for_orbx(beat: dict[str, Any], idx: int) -> str:
     if st == "gravity_well_drop":
         body = r"""
 HLP.drawStarfield(ctx, t, P.idx + 1, 90);
-const dropP = HLP.clamp(t / Math.max(0.5, dur * 0.55), 0, 1);
-const impactT = Math.max(0, t - 0.35);
-const warp = 95 + 115 * Math.sin(t * 2.1) + (impactT > 0 ? Math.sin(impactT * 6) * 28 : 0);
-const cx = W * 0.5, cy = 890, rows = 14, cols = 14, gW = 920, gH = 560;
-ctx.save(); ctx.lineWidth = 3.2;
+const dropP = HLP.clamp(t / 0.56, 0, 1);
+const impactT = Math.max(0, t - 0.50);
+const warp = impactT > 0
+  ? HLP.easeOutBack(HLP.clamp(impactT / 0.50, 0, 1)) * 188 + Math.sin(impactT * 10) * Math.exp(-impactT * 2.2) * 28
+  : 14 * Math.sin(t * 2.2);
+const cx = W * 0.5, cy = 920, rows = 15, cols = 15, gW = 900, gH = 560;
+ctx.save(); ctx.lineWidth = 2.6;
 for (let r = 0; r <= rows; r++) {
   ctx.beginPath();
   for (let c = 0; c <= cols; c++) {
     const u = (c / cols - 0.5) * 2, v = (r / rows - 0.5) * 2;
-    const well = warp * Math.exp(-(u*u + v*v) * 2.8);
+    const dist = Math.hypot(u * 1.12, v * 1.12);
+    const well = warp * Math.exp(-dist * dist * 3.1);
     const sx = cx + u * (gW * 0.5) * (1 + v * 0.24);
-    const sy = cy + v * (gH * 0.5) * 0.62 + well;
+    const sy = cy + v * (gH * 0.5) * 0.60 + well;
     if (c === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
   }
-  ctx.strokeStyle = `rgba(56, 189, 248, ${0.34 + (r/rows)*0.48})`; ctx.stroke();
+  ctx.strokeStyle = `rgba(56, 189, 248, ${0.24 + (r/rows)*0.40})`; ctx.stroke();
 }
 for (let c = 0; c <= cols; c++) {
   ctx.beginPath();
   for (let r = 0; r <= rows; r++) {
     const u = (c / cols - 0.5) * 2, v = (r / rows - 0.5) * 2;
-    const well = warp * Math.exp(-(u*u + v*v) * 2.8);
+    const dist = Math.hypot(u * 1.12, v * 1.12);
+    const well = warp * Math.exp(-dist * dist * 3.1);
     const sx = cx + u * (gW * 0.5) * (1 + v * 0.24);
-    const sy = cy + v * (gH * 0.5) * 0.62 + well;
+    const sy = cy + v * (gH * 0.5) * 0.60 + well;
     if (r === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
   }
-  ctx.strokeStyle = "rgba(125, 211, 252, 0.45)"; ctx.stroke();
+  ctx.strokeStyle = "rgba(14, 165, 233, 0.36)"; ctx.stroke();
 }
-const orbY = HLP.lerp(420, cy + 80, dropP);
-HLP.drawGlowCircle(ctx, cx, orbY, 44 * (1 + 0.14 * Math.sin(t * 7)), "#ffffff", "#38bdf8", 1);
-for (let k = 0; k < 3; k++) {
-  const rp = (t * 0.65 + k * 0.33) % 1;
-  const rx = 70 + rp * 430;
-  ctx.strokeStyle = `rgba(125, 211, 252, ${(1 - rp) * 0.85})`; ctx.lineWidth = 4.5 * (1 - rp * 0.4);
-  ctx.beginPath(); ctx.ellipse(cx, cy + warp * 0.28, rx, rx * 0.38, 0, 0, Math.PI * 2); ctx.stroke();
+if (impactT > 0) {
+  for (let k = 0; k < 3; k++) {
+    const rp = ((impactT * 0.88 + k * 0.33) % 1);
+    const rx = 55 + rp * 390;
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(1 - rp) * 0.72})`; ctx.lineWidth = 3.5 * (1 - rp * 0.5);
+    ctx.beginPath(); ctx.ellipse(cx, cy + warp * 0.26, rx, rx * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+  }
 }
+// Metallic spoon bowl holding ultra-dense core
+const spoonSink = impactT > 0 ? HLP.easeOutCubic(HLP.clamp(impactT / 0.48, 0, 1)) * 78 : Math.sin(t * 2.6) * 6;
+const syBase = 795 + spoonSink;
+const hGrad = ctx.createLinearGradient(cx + 68, syBase - 82, cx + 325, syBase - 145);
+hGrad.addColorStop(0, "#cbd5e1"); hGrad.addColorStop(0.5, "#64748b"); hGrad.addColorStop(1, "#e2e8f0");
+ctx.strokeStyle = hGrad; ctx.lineWidth = 22; ctx.lineCap = "round";
+ctx.beginPath(); ctx.moveTo(cx + 78, syBase - 16); ctx.quadraticCurveTo(cx + 195, syBase - 62, cx + 322, syBase - 108); ctx.stroke();
+const bGrad = ctx.createLinearGradient(cx - 98, syBase - 40, cx + 98, syBase + 60);
+bGrad.addColorStop(0, "#e2e8f0"); bGrad.addColorStop(0.45, "#475569"); bGrad.addColorStop(1, "#94a3b8");
+ctx.fillStyle = bGrad; ctx.beginPath(); ctx.ellipse(cx, syBase + 6, 98, 44, -0.05, 0, Math.PI * 2); ctx.fill();
+ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3; ctx.stroke();
+ctx.fillStyle = "rgba(5, 14, 34, 0.86)"; ctx.beginPath(); ctx.ellipse(cx, syBase + 1, 78, 27, -0.05, 0, Math.PI * 2); ctx.fill();
+const orbY = dropP < 1 ? HLP.lerp(420, syBase - 2, HLP.easeInCubic(dropP)) : syBase - 2;
+if (dropP < 1) {
+  const tg = ctx.createLinearGradient(cx, orbY - 190, cx, orbY);
+  tg.addColorStop(0, "rgba(56, 189, 248, 0)"); tg.addColorStop(1, "rgba(186, 230, 253, 0.94)");
+  ctx.strokeStyle = tg; ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.moveTo(cx, orbY - 190); ctx.lineTo(cx, orbY); ctx.stroke();
+}
+HLP.drawGlowCircle(ctx, cx, orbY, 26 * (1 + 0.08 * Math.sin(t * 14)), "#ffffff", "#38bdf8", 1);
 ctx.restore();
 svg.appendChild(HLP.svgEl("text", { x: 540, y: 1295, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 48, "font-weight": 900, "letter-spacing": "0.06em" }, P.metric_big));
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1340, "text-anchor": "middle", fill: "rgba(226,232,240,0.75)", "font-size": 24, "font-weight": 700, "letter-spacing": "0.18em" }, (P.metric_label || "GRAVITY WELL DEPTH").slice(0, 24)));
 """
     elif st == "earth_globe_orbit":
         body = r"""
@@ -594,43 +629,202 @@ svg.appendChild(HLP.svgEl("text", { x: 540, y: 1290, "text-anchor": "middle", fi
     elif st == "earth_horizon_impact":
         body = r"""
 HLP.drawStarfield(ctx, t, P.idx + 13, 95);
-const rot = -18 + t * 38;
-HLP.drawEarthHorizon(ctx, 540, 1140 + Math.sin(t * 1.4) * 18, 1080, rot);
-const drop = HLP.clamp((t * 0.52) % 1, 0, 1);
-const bx = HLP.lerp(180, 560, drop);
-const by = HLP.lerp(360, 1080, HLP.easeInCubic(drop));
+const cx = W * 0.5, groundY = 995;
+const impactT = dur * 0.34;
+const fallP = HLP.clamp(t / Math.max(0.2, impactT), 0, 1);
+const postT = Math.max(0, t - impactT);
+HLP.drawEarthHorizon(ctx, cx, groundY, 1260, -18 + t * 14);
 ctx.save();
-const tg = ctx.createLinearGradient(bx - 210, by - 260, bx, by);
-tg.addColorStop(0, "rgba(249,115,22,0)"); tg.addColorStop(1, "rgba(253,224,71,0.98)");
-ctx.strokeStyle = tg; ctx.lineWidth = 28; ctx.lineCap = "round";
-ctx.beginPath(); ctx.moveTo(bx - 210, by - 260); ctx.lineTo(bx, by); ctx.stroke();
+if (postT > 0) {
+  const crackP = HLP.easeOutCubic(HLP.clamp(postT / 0.65, 0, 1));
+  const crackPaths = [
+    [[0, 6], [-56, 48], [-128, 72], [-210, 148], [-285, 192]],
+    [[0, 6], [-28, 72], [-80, 126], [-122, 215]],
+    [[0, 6], [52, 46], [122, 82], [186, 156], [260, 210]],
+    [[0, 6], [26, 62], [68, 134], [108, 224]],
+  ];
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const pts of crackPaths) {
+    const cnt = Math.max(2, Math.ceil(pts.length * crackP));
+    ctx.strokeStyle = `rgba(249, 115, 22, ${0.55 * (1 - postT * 0.08)})`; ctx.lineWidth = 20;
+    ctx.beginPath(); ctx.moveTo(cx + pts[0][0], groundY + pts[0][1]);
+    for (let i = 1; i < cnt; i++) ctx.lineTo(cx + pts[i][0], groundY + pts[i][1]);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(254, 240, 138, ${0.98 * (1 - postT * 0.08)})`; ctx.lineWidth = 4.5; ctx.stroke();
+  }
+  for (let k = 0; k < 2; k++) {
+    const sp = (t * 0.72 + k * 0.45) % 1;
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(1 - sp) * 0.90})`; ctx.lineWidth = 8 * (1 - sp * 0.6);
+    ctx.beginPath(); ctx.ellipse(cx, groundY, 45 + sp * 420, 16 + sp * 95, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  for (let i = 0; i < 24; i++) {
+    const ang = -Math.PI * (0.12 + HLP.rand(i * 19) * 0.76);
+    const spd = 210 + HLP.rand(i * 7) * 320;
+    const px = cx + Math.cos(ang) * spd * postT * 0.55;
+    const py = groundY + Math.sin(ang) * spd * postT * 0.55 + 200 * postT * postT;
+    if (py < 1380) HLP.drawGlowCircle(ctx, px, py, 6, "#fef08a", "#f97316", Math.max(0.1, 1 - postT * 0.45));
+  }
+}
+const orbY = fallP < 1 ? HLP.lerp(400, groundY, HLP.easeInCubic(fallP)) : groundY + HLP.easeOutCubic(HLP.clamp(postT / 1.8, 0, 1)) * 260;
+const tg = ctx.createLinearGradient(cx, Math.max(360, orbY - 240), cx, orbY);
+tg.addColorStop(0, "rgba(56, 189, 248, 0)"); tg.addColorStop(1, "rgba(186, 230, 253, 0.95)");
+ctx.strokeStyle = tg; ctx.lineWidth = 14;
+ctx.beginPath(); ctx.moveTo(cx, Math.max(360, orbY - 240)); ctx.lineTo(cx, orbY); ctx.stroke();
+HLP.drawGlowCircle(ctx, cx, orbY, 28, "#ffffff", "#38bdf8", 1);
+ctx.restore();
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 515, "text-anchor": "middle", fill: "#fde047", "font-size": 56, "font-weight": 900 }, P.metric_big));
+"""
+    elif st == "star_collapse_bracket":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 19, 100);
+const cx = W * 0.5, cy = 835;
+const collapseP = HLP.easeInOutQuart(HLP.clamp((t - 0.08) / Math.max(0.4, dur * 0.58), 0, 1));
+const starR = HLP.lerp(280, 42, collapseP);
+ctx.save();
 for (let k = 0; k < 3; k++) {
-  const rp = (t * 0.72 + k * 0.33) % 1;
-  ctx.strokeStyle = `rgba(253, 224, 71, ${(1 - rp) * 0.78})`; ctx.lineWidth = 6 * (1 - rp * 0.4);
-  ctx.beginPath(); ctx.ellipse(540, 1060, 90 + rp * 440, 35 + rp * 165, 0, 0, Math.PI * 2); ctx.stroke();
+  const sp = (t * 0.65 + k * 0.33) % 1;
+  ctx.strokeStyle = k % 2 === 0 ? `rgba(56, 189, 248, ${(1 - sp) * 0.85})` : `rgba(251, 191, 36, ${(1 - sp) * 0.72})`;
+  ctx.lineWidth = 8 * (1 - sp * 0.6);
+  ctx.beginPath(); ctx.arc(cx, cy, 55 + sp * 430, 0, Math.PI * 2); ctx.stroke();
+}
+for (let i = 0; i < 40; i++) {
+  const ang = (i / 40) * Math.PI * 2 + t * 0.25;
+  const dist = (1 - ((t * (0.65 + HLP.rand(i * 11) * 0.7) + HLP.rand(i * 7)) % 1)) * 410 + starR;
+  ctx.strokeStyle = collapseP > 0.65 ? "rgba(125,211,252,0.58)" : "rgba(253,224,71,0.50)";
+  ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * dist, cy + Math.sin(ang) * dist);
+  ctx.lineTo(cx + Math.cos(ang) * (dist + 46), cy + Math.sin(ang) * (dist + 46)); ctx.stroke();
+}
+const bg = ctx.createRadialGradient(cx - starR * 0.22, cy - starR * 0.22, starR * 0.08, cx, cy, starR);
+if (collapseP < 0.72) {
+  bg.addColorStop(0, "#ffffff"); bg.addColorStop(0.38, "#fde047"); bg.addColorStop(0.80, "#ea580c"); bg.addColorStop(1, "#7c2d12");
+} else {
+  bg.addColorStop(0, "#ffffff"); bg.addColorStop(0.45, "#7dd3fc"); bg.addColorStop(1, "#0284c7");
+}
+ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(cx, cy, starR, 0, Math.PI * 2); ctx.fill();
+ctx.restore();
+const span = Math.max(68, starR * 2 + 12), bxL = cx - span / 2, bxR = cx + span / 2, by = 1205;
+svg.appendChild(HLP.svgEl("line", { x1: bxL, y1: by, x2: bxR, y2: by, stroke: "#38bdf8", "stroke-width": 4 }));
+svg.appendChild(HLP.svgEl("line", { x1: bxL, y1: by - 22, x2: bxL, y2: by + 22, stroke: "#38bdf8", "stroke-width": 4 }));
+svg.appendChild(HLP.svgEl("line", { x1: bxR, y1: by - 22, x2: bxR, y2: by + 22, stroke: "#38bdf8", "stroke-width": 4 }));
+svg.appendChild(HLP.svgEl("text", { x: cx, y: 1292, "text-anchor": "middle", fill: collapseP > 0.72 ? "#7dd3fc" : "#fde047", "font-size": 52, "font-weight": 900 }, P.metric_big));
+"""
+    elif st == "atom_crush_compression":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 23, 95);
+const cx = W * 0.5, cy = 830;
+const crushP = HLP.easeInOutQuart(HLP.clamp((t - 0.06) / Math.max(0.4, dur * 0.62), 0, 1));
+const orbitScale = HLP.lerp(1.0, 0.16, crushP);
+for (let i = 0; i < 8; i++) {
+  const ang = (i / 8) * Math.PI * 2;
+  const outer = HLP.lerp(425, 225, crushP) + Math.sin(t * 9) * 10;
+  const inner = outer - 76;
+  const x1 = cx + Math.cos(ang) * outer, y1 = cy + Math.sin(ang) * outer;
+  const x2 = cx + Math.cos(ang) * inner, y2 = cy + Math.sin(ang) * inner;
+  svg.appendChild(HLP.svgEl("line", { x1, y1, x2, y2, stroke: "#f43f5e", "stroke-width": 7, "stroke-linecap": "round" }));
+  svg.appendChild(HLP.svgEl("polygon", {
+    points: `${x2},${y2} ${x2 + Math.cos(ang + 2.55) * 18},${y2 + Math.sin(ang + 2.55) * 18} ${x2 + Math.cos(ang - 2.55) * 18},${y2 + Math.sin(ang - 2.55) * 18}`,
+    fill: "#f43f5e"
+  }));
+}
+ctx.save();
+const tilts = [0.22, -0.52, 1.05];
+for (let k = 0; k < 3; k++) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(tilts[k] + t * (0.65 + k * 0.2));
+  const rx = 290 * orbitScale, ry = 112 * orbitScale;
+  ctx.strokeStyle = `rgba(56, 189, 248, ${0.80 - crushP * 0.30})`; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+  const eAng = t * (4.2 + k * 1.4) + k * 2.1;
+  HLP.drawGlowCircle(ctx, Math.cos(eAng) * rx, Math.sin(eAng) * ry, 14, "#ffffff", "#38bdf8", 0.95);
+  ctx.restore();
+}
+const offsets = [[0,0],[1,0],[-1,0],[0.5,0.87],[-0.5,0.87],[0.5,-0.87],[-0.5,-0.87]];
+const spread = HLP.lerp(56, 46, crushP), vib = crushP > 0.6 ? Math.sin(t * 36) * 3.5 : 0;
+for (let i = 0; i < offsets.length; i++) {
+  const ox = cx + offsets[i][0] * spread + (i % 2 === 0 ? vib : -vib);
+  const oy = cy + offsets[i][1] * spread + (i % 3 === 0 ? -vib : vib);
+  const g = ctx.createRadialGradient(ox - 8, oy - 8, 4, ox, oy, 28);
+  g.addColorStop(0, "#ffffff"); g.addColorStop(0.45, i % 2 === 0 ? "#38bdf8" : "#818cf8"); g.addColorStop(1, "#0f172a");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ox, oy, 27, 0, Math.PI * 2); ctx.fill();
 }
 ctx.restore();
-HLP.drawGlowCircle(ctx, bx, by, 58, "#fff", "#f97316", 1);
-svg.appendChild(HLP.svgEl("text", { x: 540, y: 520, "text-anchor": "middle", fill: "#fde047", "font-size": 56, "font-weight": 900 }, P.metric_big));
+const emptyPct = Math.max(0.0, HLP.lerp(99.9, 0.0, crushP));
+svg.appendChild(HLP.svgEl("text", { x: cx, y: 1295, "text-anchor": "middle", fill: "#fda4af", "font-size": 46, "font-weight": 900 }, `${emptyPct.toFixed(1)}% EMPTY SPACE`));
+"""
+    elif st == "earth_core_cutaway":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 29, 95);
+const cx = W * 0.45, cy = 860, R = 310;
+const sliceP = HLP.easeInOutQuart(HLP.clamp(t / Math.max(0.4, dur * 0.85), 0, 1));
+const orbY = HLP.lerp(cy - R - 80, cy + R + 45, sliceP);
+HLP.drawEarthGlobe(ctx, cx, cy, R, 12 + t * 24, { tiltLat: 18, cutaway: true });
+const boreTop = cy - R, boreBot = Math.min(cy + R, Math.max(boreTop, orbY));
+if (boreBot > boreTop) {
+  const bGrad = ctx.createLinearGradient(cx - 24, 0, cx + 24, 0);
+  bGrad.addColorStop(0, "rgba(56, 189, 248, 0)"); bGrad.addColorStop(0.5, "rgba(186, 230, 253, 0.94)"); bGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+  ctx.fillStyle = bGrad; ctx.fillRect(cx - 24, boreTop, 48, boreBot - boreTop);
+}
+HLP.drawGlowCircle(ctx, cx, orbY, 26, "#ffffff", "#38bdf8", 1);
+const gx = 890, gyTop = cy - R, gyBot = cy + R;
+const fillH = HLP.clamp((orbY - gyTop) / (gyBot - gyTop), 0, 1);
+svg.appendChild(HLP.svgEl("line", { x1: gx, y1: gyTop, x2: gx, y2: gyBot, stroke: "rgba(148,163,184,0.38)", "stroke-width": 8, "stroke-linecap": "round" }));
+svg.appendChild(HLP.svgEl("line", { x1: gx, y1: gyTop, x2: gx, y2: gyTop + (gyBot - gyTop) * fillH, stroke: "#38bdf8", "stroke-width": 8, "stroke-linecap": "round" }));
+svg.appendChild(HLP.svgEl("text", { x: gx, y: gyTop - 26, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 28, "font-weight": 900 }, "DEPTH"));
+svg.appendChild(HLP.svgEl("text", { x: gx, y: gyBot + 52, "text-anchor": "middle", fill: "#f8fafc", "font-size": 36, "font-weight": 900 }, `${HLP.fmtInt(fillH * 3959)} MI`));
+svg.appendChild(HLP.svgEl("text", { x: cx + 22, y: cy - 236, fill: "#5eead4", "font-size": 22, "font-weight": 800 }, "CRUST"));
+svg.appendChild(HLP.svgEl("text", { x: cx + 100, y: cy - 108, fill: "#fdba74", "font-size": 22, "font-weight": 800 }, "MANTLE"));
+svg.appendChild(HLP.svgEl("text", { x: cx + 22, y: cy + 8, fill: "#1e293b", "font-size": 22, "font-weight": 900 }, "CORE"));
+"""
+    elif st == "axis_tunnel_oscillation":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 31, 95);
+const cx = W * 0.5, cy = 855, R = 250, omega = 4.2;
+const amp = 365 * (1 - 0.05 * (t / Math.max(0.5, dur)));
+const orbY = cy + Math.cos(t * omega) * amp;
+HLP.drawEarthGlobe(ctx, cx, cy, R, -45 + t * 28, { tiltLat: 16 });
+ctx.save();
+ctx.strokeStyle = "rgba(186, 230, 253, 0.58)"; ctx.lineWidth = 4; ctx.setLineDash([12, 12]);
+ctx.beginPath(); ctx.moveTo(cx, cy - 385); ctx.lineTo(cx, cy + 385); ctx.stroke();
+ctx.setLineDash([]);
+for (let k = 1; k <= 14; k++) {
+  const tk = Math.max(0, t - k * 0.022);
+  const yk = cy + Math.cos(tk * omega) * amp;
+  ctx.fillStyle = `rgba(56, 189, 248, ${(1 - k / 15) * 0.58})`;
+  ctx.beginPath(); ctx.arc(cx, yk, 22 * (1 - k / 18), 0, Math.PI * 2); ctx.fill();
+}
+HLP.drawGlowCircle(ctx, cx, orbY, 24, "#ffffff", "#38bdf8", 1);
+ctx.restore();
+const dirSign = orbY > cy ? -1 : 1, arrowY = orbY + dirSign * 64;
+svg.appendChild(HLP.svgEl("line", { x1: cx + 78, y1: orbY, x2: cx + 78, y2: arrowY + dirSign * 30, stroke: "#38bdf8", "stroke-width": 7, "stroke-linecap": "round" }));
+svg.appendChild(HLP.svgEl("polygon", { points: `${cx+78},${arrowY+dirSign*46} ${cx+62},${arrowY+dirSign*16} ${cx+94},${arrowY+dirSign*16}`, fill: "#38bdf8" }));
+svg.appendChild(HLP.svgEl("text", { x: cx + 112, y: (orbY + arrowY) / 2 + 8, fill: "#7dd3fc", "font-size": 24, "font-weight": 800 }, "GRAVITY"));
 """
     else:  # pulsar_beam_radar
         body = r"""
 HLP.drawStarfield(ctx, t, P.idx + 17, 115);
-const cx = 540, cy = 860, tilt = -0.35 + t * 2.4;
+const cx = 540, cy = 835, tilt = -0.58 + t * 14.0;
 ctx.save(); ctx.translate(cx, cy); ctx.rotate(tilt);
-const b1 = ctx.createLinearGradient(0, -540, 0, 540);
-b1.addColorStop(0, "rgba(56,189,248,0)"); b1.addColorStop(0.5, "rgba(186,230,253,0.98)"); b1.addColorStop(1, "rgba(56,189,248,0)");
-ctx.fillStyle = b1;
-ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(-140, -540); ctx.lineTo(140, -540); ctx.lineTo(16, 0); ctx.closePath(); ctx.fill();
-ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(-140, 540); ctx.lineTo(140, 540); ctx.lineTo(16, 0); ctx.closePath(); ctx.fill();
-ctx.restore();
-for (let k = 0; k < 3; k++) {
-  const rp = (t * 0.78 + k * 0.33) % 1;
-  ctx.strokeStyle = `rgba(56,189,248,${(1 - rp) * 0.85})`; ctx.lineWidth = 4.5;
-  ctx.beginPath(); ctx.arc(cx, cy, 60 + rp * 350, 0, Math.PI * 2); ctx.stroke();
+for (const side of [-1, 1]) {
+  for (let ring = 1; ring <= 3; ring++) {
+    ctx.strokeStyle = `rgba(129, 140, 248, ${0.46 - ring * 0.10})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(side * (92 * ring), 0, 92 * ring, 155 * ring * 0.65, 0, 0, Math.PI * 2); ctx.stroke();
+  }
 }
-HLP.drawGlowCircle(ctx, cx, cy, 62, "#fff", "#38bdf8", 1);
-svg.appendChild(HLP.svgEl("text", { x: 540, y: 1295, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 46, "font-weight": 900 }, P.metric_big));
+ctx.globalCompositeOperation = "lighter";
+for (const dir of [-1, 1]) {
+  const grad = ctx.createLinearGradient(0, 0, 0, dir * 680);
+  grad.addColorStop(0.0, "rgba(255,255,255,0.96)"); grad.addColorStop(0.18, "rgba(56,189,248,0.85)");
+  grad.addColorStop(0.55, "rgba(139,92,246,0.42)"); grad.addColorStop(1.0, "rgba(56,189,248,0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-148, dir * 680); ctx.lineTo(148, dir * 680); ctx.lineTo(18, 0); ctx.closePath(); ctx.fill();
+}
+ctx.globalCompositeOperation = "source-over";
+ctx.restore();
+HLP.drawGlowCircle(ctx, cx, cy, 46, "#ffffff", "#38bdf8", 1);
+const frac = HLP.easeOutCubic(HLP.clamp(t / Math.max(0.4, dur * 0.6), 0, 1));
+svg.appendChild(HLP.svgEl("circle", { cx, cy: 1270, r: 82, fill: "rgba(3,7,18,0.62)", stroke: "rgba(148,163,184,0.28)", "stroke-width": 8 }));
+svg.appendChild(HLP.svgEl("circle", { cx, cy: 1270, r: 82, fill: "none", stroke: "#38bdf8", "stroke-width": 8, "stroke-dasharray": `${515 * frac} 515`, "stroke-linecap": "round", transform: `rotate(-90 ${cx} 1270)` }));
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1285, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 36, "font-weight": 900 }, P.metric_big));
 """
     return f"const P = {_clean_json_for_js(json.loads(p))};\n{_ORBX_AMBIENT_JS}\n{body}"
 
@@ -651,17 +845,15 @@ def _js_for_matchmystery(beat: dict[str, Any], idx: int) -> str:
     if st == "tactical_pitch_play":
         body = r"""
 const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
-const cam = makeCam([13 - p * 10, 22 - p * 4, -12 + p * 18], [13, 0, 34 + p * 10], 48);
+const cam = makeCam([14 - p * 6, 17 - p * 2.5, -2 + p * 10], [11, 0.5, 30 + p * 6], 48);
 ctx.fillStyle = "#06150e"; ctx.fillRect(0, 0, W, H);
 drawTacticalPitch3D(ctx, cam, t);
-drawPitchLine3D(ctx, cam, [[4, 18], [9, 28], [16, 40], [18, 56]], "#facc15", 10, p * 1.25);
-drawPitchLine3D(ctx, cam, [[22, 22], [17, 34], [12, 48]], "#38bdf8", 8, p * 1.15);
-drawTargetRing3D(ctx, cam, 18, 56, 4.5, t, "#facc15");
-const px1 = proj(cam, 4 + p * 14, 0.5, 18 + p * 32);
-const px2 = proj(cam, 22 - p * 8, 0.5, 22 + p * 24);
-if (px1) { ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(px1.x, px1.y, 24, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "#111"; ctx.lineWidth = 4; ctx.stroke(); }
-if (px2) { ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.arc(px2.x, px2.y, 24, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.stroke(); }
-svg.appendChild(HLP.svgEl("text", { x: 540, y: 1295, "text-anchor": "middle", fill: "#facc15", "font-size": 46, "font-weight": 900 }, P.metric_big));
+drawPitchLine3D(ctx, cam, [[4, 18], [9, 28], [16, 40], [18, 52]], "#facc15", 10, p * 1.25);
+drawPitchLine3D(ctx, cam, [[20, 22], [15, 32], [12, 44]], "#38bdf8", 8, p * 1.15);
+drawTargetRing3D(ctx, cam, 18, 52, 4.4, t, "#facc15");
+drawTacticalPlayer(ctx, cam, { x: 5.5 + p * 8, z: 20 + p * 18, t, phase: 0.4, speed: 0.9, jersey: "10", label: P.left_label.slice(0, 10), kit: "#f8fafc", shorts: "#0f172a", boot: "#0f172a" });
+drawTacticalPlayer(ctx, cam, { x: 16.5 - p * 4, z: 26 + p * 14, t, phase: 1.1, speed: 0.75, jersey: "6", label: P.right_label.slice(0, 10), kit: "#ef4444", shorts: "#0f172a", boot: "#0f172a" });
+drawScoreBug(svg, P.metric_big.slice(0, 8), P.headline.slice(0, 14));
 """
     elif st == "referee_rule_morph":
         body = r"""
@@ -914,9 +1106,57 @@ ctx.restore();
     elif st == "headline_flash_stack":
         body = r"""
 drawNewsroomBg(ctx, t);
+const bgUri = HLP.assets[P.portrait_key] || HLP.assets[P.portrait_fallback] || "";
+if (bgUri) {
+  ctx.save(); ctx.globalAlpha = 0.28;
+  drawPortraitCutout(ctx, bgUri, 540, 780, 480, 540, "", 1, "?", t);
+  ctx.restore();
+}
 drawHeadlineCard(ctx, 520, 620, 820, P.outlet, P.headline, Math.min(1, t / 0.4), -0.04, Math.min(1, t / 0.7));
 drawHeadlineCard(ctx, 560, 860, 820, "RECEIPT #2", P.metric_label || P.headline, Math.min(1, Math.max(0, (t - 0.35) / 0.4)), 0.03, Math.min(1, Math.max(0, (t - 0.6) / 0.5)));
 drawHeadlineCard(ctx, 535, 1100, 820, "VERDICT", P.stamp_text, Math.min(1, Math.max(0, (t - 0.7) / 0.4)), -0.02, 1);
+"""
+    elif st == "crossed_vs_comparison":
+        body = r"""
+drawNewsroomBg(ctx, t);
+const p = HLP.clamp(t / Math.max(0.25, dur), 0, 1);
+ctx.save();
+const beamX = HLP.lerp(-180, W + 180, (t * 0.56) % 1);
+const bg = ctx.createLinearGradient(beamX - 200, 0, beamX + 200, 0);
+bg.addColorStop(0, "rgba(255,46,67,0)"); bg.addColorStop(0.5, "rgba(255,46,67,0.34)"); bg.addColorStop(1, "rgba(255,46,67,0)");
+ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+ctx.restore();
+const cx = W * 0.5, shakeX = Math.sin(t * 24) * (p < 0.65 ? 12 : 4);
+const bobY = Math.sin(t * 2.4) * 14;
+ctx.save();
+ctx.fillStyle = "#111827"; ctx.strokeStyle = "#ff2e43"; ctx.lineWidth = 5;
+ctx.beginPath(); ctx.roundRect(140 + shakeX, 515 + bobY, 800, 245, 24); ctx.fill(); ctx.stroke();
+ctx.fillStyle = "#94a3b8"; ctx.font = '800 22px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+ctx.fillText("WHAT INVESTORS SAW", cx + shakeX, 580 + bobY);
+ctx.fillStyle = "#ffffff"; ctx.font = '900 50px "Segoe UI", sans-serif';
+ctx.fillText(P.left_label.slice(0, 18).toUpperCase(), cx + shakeX, 665 + bobY);
+const xP = HLP.easeOutCubic(HLP.clamp((p - 0.14) / 0.30, 0, 1));
+ctx.strokeStyle = "#ff2e43"; ctx.lineWidth = 18; ctx.lineCap = "round";
+ctx.beginPath(); ctx.moveTo(270, 550 + bobY); ctx.lineTo(HLP.lerp(270, 810, xP), HLP.lerp(550, 725, xP) + bobY); ctx.stroke();
+ctx.beginPath(); ctx.moveTo(810, 550 + bobY); ctx.lineTo(HLP.lerp(810, 270, xP), HLP.lerp(550, 725, xP) + bobY); ctx.stroke();
+// Bottom amber truth box with spinning rotor icon
+ctx.globalAlpha = HLP.clamp((p - 0.12) * 3, 0, 1);
+ctx.fillStyle = "#0f172a"; ctx.strokeStyle = "#facc15"; ctx.lineWidth = 5;
+ctx.beginPath(); ctx.roundRect(140, 845 - bobY, 800, 290, 24); ctx.fill(); ctx.stroke();
+ctx.save(); ctx.translate(275, 990 - bobY); ctx.rotate(t * 7.5);
+ctx.strokeStyle = "#facc15"; ctx.lineWidth = 4;
+ctx.beginPath(); ctx.arc(0, 0, 76, 0, Math.PI * 2); ctx.stroke();
+for (let k = 0; k < 6; k++) {
+  const a = (k / 6) * Math.PI * 2;
+  ctx.fillStyle = k % 2 === 0 ? "#ff2e43" : "#38bdf8";
+  ctx.beginPath(); ctx.arc(Math.cos(a) * 50, Math.sin(a) * 50, 14, 0, Math.PI * 2); ctx.fill();
+}
+ctx.restore();
+ctx.fillStyle = "#facc15"; ctx.font = '800 22px "Segoe UI", sans-serif'; ctx.textAlign = "left";
+ctx.fillText("WHAT ACTUALLY HAPPENED", 405, 935 - bobY);
+ctx.fillStyle = "#ffffff"; ctx.font = '900 46px "Segoe UI", sans-serif';
+ctx.fillText((P.metric_label || P.headline).slice(0, 16).toUpperCase(), 405, 1015 - bobY);
+ctx.restore();
 """
     elif st == "crimson_crash_chart":
         body = r"""
@@ -988,10 +1228,14 @@ ctx.restore();
     else:  # portrait_cutout_reveal / receipt_document_slide
         body = r"""
 drawNewsroomBg(ctx, t);
+const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
 const uri = HLP.assets[P.portrait_key] || HLP.assets[P.portrait_fallback] || "";
 const init = (P.left_label || "?").trim().slice(0, 2).toUpperCase() || "?";
-drawPortraitCutout(ctx, uri, 540, 790, 540, 640, P.left_label, Math.min(1, t / 0.5), init, t);
-drawHeadlineCard(ctx, 540, 1185, 860, P.outlet, P.headline, Math.min(1, Math.max(0, (t - 0.25) / 0.45)), -0.02, 1);
+drawPortraitCutout(ctx, uri, 265, 800, 325, 430, P.left_label, Math.min(1, p * 2.5), init, t);
+drawReceiptCard(ctx, 735, 650, 520, P.outlet, P.headline.slice(0, 26), Math.min(1, p * 2.8), "#ff2e43");
+drawReceiptCard(ctx, 735, 815, 520, "KEY METRIC", (P.metric_big + " " + P.metric_label).trim().slice(0, 26), Math.max(0, (p - 0.2) * 2.8), "#facc15");
+drawReceiptCard(ctx, 735, 980, 520, "VERDICT", P.stamp_text.slice(0, 20), Math.max(0, (p - 0.4) * 2.8), "#38bdf8");
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1255, "text-anchor": "middle", fill: "#facc15", "font-size": 40, "font-weight": 900, "letter-spacing": "0.10em" }, P.metric_big.slice(0, 18)));
 """
     return f"{CLIPD_PREAMBLE}\nconst P = {_clean_json_for_js(p_obj)};\n{body}"
 
@@ -1017,14 +1261,16 @@ def _js_for_yami(beat: dict[str, Any], idx: int, series_name: str, part_num: int
 drawAnimeBackdrop(ctx, HLP.assets.banner || HLP.assets.cover, t, dur, "pull", "rgba(18, 6, 36, 0.56)");
 drawEmbersAndRain(ctx, t, 55, "embers");
 drawSeriesPill(svg, P.series_name, P.part_num, P.total_parts);
-const sc = HLP.lerp(0.86, 1.06, HLP.clamp(t / Math.max(0.2, dur), 0, 1));
-ctx.save(); ctx.translate(540, 820 + Math.sin(t * 2.2) * 14); ctx.scale(sc, sc);
-ctx.fillStyle = "rgba(10,6,20,0.92)"; ctx.beginPath(); ctx.roundRect(-375, -160, 750, 320, 26); ctx.fill();
-ctx.strokeStyle = "#a855f7"; ctx.lineWidth = 7; ctx.stroke();
-ctx.fillStyle = "#e9d5ff"; ctx.font = '900 58px "Segoe UI", sans-serif'; ctx.textAlign = "center";
-ctx.fillText(P.stamp_text.slice(0, 18), 0, -20);
-ctx.fillStyle = "#38bdf8"; ctx.font = '900 32px "Segoe UI", sans-serif';
-ctx.fillText(P.sub_label.slice(0, 24), 0, 68);
+const c1 = HLP.assets[P.char_key] || HLP.assets.cover;
+const c2 = HLP.assets[P.char_key_2] || HLP.assets.banner || HLP.assets.cover;
+drawAnimeCharacterPanel(ctx, c1, 315, 735 + Math.sin(t * 2) * 10, 355, 445, P.left_label, Math.min(1, t / 0.45), "#a855f7", t);
+drawAnimeCharacterPanel(ctx, c2, 765, 735 - Math.sin(t * 2) * 10, 355, 445, P.right_label, Math.min(1, Math.max(0, (t - 0.12) / 0.45)), "#38bdf8", t + 1);
+const sc = HLP.lerp(0.88, 1.04, HLP.clamp(t / Math.max(0.2, dur), 0, 1));
+ctx.save(); ctx.translate(540, 1110); ctx.scale(sc, sc);
+ctx.fillStyle = "rgba(168,85,247,0.92)"; ctx.beginPath(); ctx.roundRect(-360, -68, 720, 136, 22); ctx.fill();
+ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 5; ctx.stroke();
+ctx.fillStyle = "#ffffff"; ctx.font = '900 42px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+ctx.fillText(P.stamp_text.slice(0, 18) + " → FOLLOW", 0, 14);
 ctx.restore();
 """
     elif st == "character_intro_panel":
@@ -1107,10 +1353,30 @@ def _js_for_snark(beat: dict[str, Any], idx: int) -> str:
     if st == "two_char_argument":
         body = f"""
 drawComicBg(ctx, t, {json.dumps(bg_col)});
-drawCartoonChar(ctx, 300, 960, 1.05, {{ outfit: "#ffffff", tie: "#f43f5e", mood: "angry", wave: 1.2, flip: 1 }}, t);
-drawCartoonChar(ctx, 780, 960, 1.05, {{ outfit: "#38bdf8", tie: "#facc15", mood: "smug", wave: -1.1, flip: -1 }}, t + 0.5);
-drawSpeechBubble(ctx, 300, 620, P.bubble_text.slice(0, 16), Math.min(1, t / 0.35), 390);
-drawSpeechBubble(ctx, 780, 560, P.stamp_text.slice(0, 14), Math.min(1, Math.max(0, (t - 0.35) / 0.35)), 360);
+ctx.fillStyle = "#111111"; ctx.fillRect(W * 0.5 - 8, 420, 16, 860);
+drawCartoonChar(ctx, 290, 960, 1.08, {{ outfit: "#ffffff", tie: "#f43f5e", mood: "angry", wave: 1.4, flip: 1 }}, t);
+drawCartoonChar(ctx, 790, 960, 1.08, {{ outfit: "#38bdf8", tie: "#facc15", mood: "smug", wave: -1.3, flip: -1 }}, t + 0.5);
+drawSpeechBubble(ctx, 290, 620, P.bubble_text.slice(0, 16), Math.min(1, t / 0.35), 370);
+drawSpeechBubble(ctx, 790, 560, P.stamp_text.slice(0, 14), Math.min(1, Math.max(0, (t - 0.35) / 0.35)), 350);
+"""
+    elif st == "planet_arc_voyage":
+        body = r"""
+const p = HLP.clamp(t / Math.max(0.25, dur), 0, 1);
+drawComicBg(ctx, t, "#14b8a6", "rgba(255,253,245,0.20)");
+ctx.save(); ctx.strokeStyle = "#111111"; ctx.lineWidth = 7;
+ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.arc(210, 920, 110, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.fillStyle = "#22c55e"; ctx.beginPath(); ctx.ellipse(190, 895, 48, 34, -0.3, 0, Math.PI * 2); ctx.fill();
+ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.arc(870, 720, 128, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(835, 705, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.beginPath(); ctx.arc(895, 705, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.fillStyle = "#111111"; ctx.beginPath(); ctx.arc(828, 705, 7, 0, Math.PI * 2); ctx.fill();
+ctx.beginPath(); ctx.arc(888, 705, 7, 0, Math.PI * 2); ctx.fill();
+ctx.setLineDash([18, 16]); ctx.strokeStyle = "#fffdf5"; ctx.lineWidth = 8;
+ctx.beginPath(); ctx.moveTo(295, 860); ctx.quadraticCurveTo(540, 560, 770, 720); ctx.stroke(); ctx.setLineDash([]);
+ctx.restore();
+const rx = HLP.lerp(295, 740, p), ry = HLP.lerp(860, 690, p) - Math.sin(p * Math.PI) * 140;
+drawRocket(ctx, rx, ry, 1.2, 0.9, t);
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1235, "text-anchor": "middle", fill: "#111111", "font-size": 52, "font-weight": 900 }, P.metric_big.slice(0, 18)));
 """
     elif st == "boardroom_panic_chart":
         body = f"""
@@ -1152,9 +1418,16 @@ drawComicBurst(ctx, 540, 910, 180, P.stamp_text.slice(0, 9), "#f43f5e", t);
 """
     elif st == "kaboom_punchline_outro":
         body = f"""
-drawComicBg(ctx, t, "#f43f5e");
-drawCartoonChar(ctx, 540, 1010, 1.12, {{ outfit: "#facc15", tie: "#111111", mood: "smug", wave: 1.4 }}, t);
-drawComicBurst(ctx, 540, 600, 205, P.stamp_text.slice(0, 9), "#facc15", t);
+drawComicBg(ctx, t, "#facc15", "rgba(244,63,94,0.34)");
+drawComicBurst(ctx, W * 0.5, 810, 315, P.stamp_text.slice(0, 9), "#f43f5e", t);
+for (let i = 0; i < 18; i++) {{
+  const ang = (i / 18) * Math.PI * 2 + t * 0.8;
+  const dist = 150 + ((t * 360 + i * 31) % 360);
+  ctx.save(); ctx.translate(W * 0.5 + Math.cos(ang) * dist, 810 + Math.sin(ang) * dist); ctx.rotate(t * 5 + i);
+  ctx.fillStyle = i % 2 === 0 ? "#22c55e" : "#fffdf5"; ctx.strokeStyle = "#111111"; ctx.lineWidth = 4;
+  ctx.fillRect(-20, -10, 40, 20); ctx.strokeRect(-20, -10, 40, 20);
+  ctx.restore();
+}}
 """
     else:  # shock_hook_burst
         body = f"""
