@@ -25,6 +25,7 @@ Standalone 6-channel Shorts automation project. **Completely separated from `Fer
 - **`c5c63d9`**: Guarded `json.loads` for empty/invalid `file_paths` in `app/cli.py` `finally:` block.
 - **`3b22f26`**: WAL-safe `app/cloud_sync.py` (`_SYNC_LOCK`, stale `-wal`/`-shm` cleanup before DB replace, `sqlite3.Connection.backup()` snapshot upload, `_LAST_REMOTE_TS` update) + `auto_schedule_lock` in `app/web.py`.
 - **Vault DB Repaired:** Corrupted row `#402` (from pre-`3b22f26` WAL replay bug) excised, indexes rebuilt, `VACUUM` + **`PRAGMA integrity_check == ['ok']`**.
+- **`044196d`+**: Added interactive **Posting Calendar** (`/calendar`, month grid + Canada `EST/EDT` ↔ `PST` switch + `+ RETRY FB`) and **Posted-Only Analytics** (`/analytics`, YT/FB + 6-channel switches, live FB Reel stats & public YT stats fallback).
 - **Latest Workflow Run:** `51523948734` — **`6/6` + `merge-db` 100% success** with updated `GEMINI_API_KEY`.
 - **Latest Checked Vault Counts:** `approved: 3`, `pending_review: 13`, `queued: 63`, `scheduled: 21`, `DUPLICATES: 0`.
 

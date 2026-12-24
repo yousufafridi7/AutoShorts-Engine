@@ -489,14 +489,16 @@ def sync_past_post_ids(conn: sqlite3.Connection, niche: str | None = None) -> di
                             conn.execute("UPDATE videos SET yt_video_id = ? WHERE id = ?", (yt_map[nt], r["id"]))
                             matched_yt += 1
             except Exception as exc:
-                errors.append(f"YT sync ({n_key}): {_format_http_error(exc)}")
+                msg = _format_http_error(exc)
+                if "403" not in msg and "INSUFFICIENT" not in msg.upper():
+                    errors.append(f"YT sync ({n_key}): {msg}")
 
         missing_fb = [r for r in n_rows if r["scheduled_facebook"] and not (r["fb_video_id"] or "").strip()]
         if missing_fb and oauth["facebook"]:
             try:
                 page_id = os.environ[f"FB_PAGE_ID_{pref}"]
                 token = os.environ[f"FB_PAGE_TOKEN_{pref}"]
-                fb_url = f"{META_GRAPH_BASE}/{page_id}/video_reels?fields=id,description,title&limit=50&access_token={token}"
+                fb_url = f"{META_GRAPH_BASE}/{page_id}/video_reels?fields=id,description,title&limit=100&access_token={token}"
                 with urlopen(Request(fb_url), timeout=30) as resp:
                     fb_data = json.loads(resp.read().decode("utf-8"))
                 fb_items = fb_data.get("data") or []
@@ -505,7 +507,8 @@ def sync_past_post_ids(conn: sqlite3.Connection, niche: str | None = None) -> di
                     if not nt:
                         continue
                     for item in fb_items:
-                        cand = _norm_title((item.get("title") or "") + " " + (item.get("description") or "").splitlines()[0] if (item.get("description") or "").strip() else (item.get("title") or ""))
+                        desc_first = (item.get("description") or "").splitlines()[0] if (item.get("description") or "").strip() else ""
+                        cand = _norm_title((item.get("title") or "") + " " + desc_first)
                         if nt in cand or _norm_title(item.get("title") or "") == nt:
                             conn.execute("UPDATE videos SET fb_video_id = ? WHERE id = ?", (str(item["id"]), r["id"]))
                             matched_fb += 1
@@ -515,6 +518,26 @@ def sync_past_post_ids(conn: sqlite3.Connection, niche: str | None = None) -> di
 
     conn.commit()
     return {"matched_yt": matched_yt, "matched_fb": matched_fb, "errors": errors}
+
+
+def _fetch_public_yt_stats(yt_video_id: str) -> tuple[int, int] | None:
+    """Fetch public YouTube viewCount & likeCount from watch HTML (works with upload-only OAuth)."""
+    req = Request(
+        f"https://www.youtube.com/watch?v={yt_video_id}",
+        headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en-US,en;q=0.9"},
+    )
+    with urlopen(req, timeout=15) as resp:
+        html = resp.read().decode("utf-8", errors="ignore")
+    m_views = re.search(r'"viewCount"\s*:\s*"(\d+)"', html)
+    if not m_views:
+        return None
+    views = int(m_views.group(1))
+    m_likes = (
+        re.search(r'"likeCount"\s*:\s*(\d+)', html)
+        or re.search(r'"accessibilityText"\s*:\s*"like this video along with ([\d,]+) other people"', html)
+    )
+    likes = int(m_likes.group(1).replace(",", "")) if m_likes else 0
+    return views, likes
 
 
 def refresh_live_analytics(conn: sqlite3.Connection, niche: str | None = None) -> dict[str, Any]:
@@ -545,31 +568,47 @@ def refresh_live_analytics(conn: sqlite3.Connection, niche: str | None = None) -
         pref = _prefix(n_key)
 
         yt_rows = [r for r in n_rows if (r["yt_video_id"] or "").strip()]
-        if yt_rows and oauth["youtube"]:
-            try:
-                token = _refresh_yt_token(pref)
-                for i in range(0, len(yt_rows), 50):
-                    chunk = yt_rows[i:i + 50]
-                    ids_param = ",".join(r["yt_video_id"] for r in chunk)
-                    req = Request(
-                        f"https://www.googleapis.com/youtube/v3/videos?part=statistics&id={ids_param}",
-                        headers={"Authorization": f"Bearer {token}"},
-                    )
-                    with urlopen(req, timeout=30) as resp:
-                        data = json.loads(resp.read().decode("utf-8"))
-                    stats_by_id = {it["id"]: (it.get("statistics") or {}) for it in (data.get("items") or [])}
-                    for r in chunk:
-                        st = stats_by_id.get(r["yt_video_id"])
-                        if st is not None:
-                            views = int(st.get("viewCount") or 0)
-                            likes = int(st.get("likeCount") or 0)
+        if yt_rows:
+            yt_api_ok = False
+            if oauth["youtube"]:
+                try:
+                    token = _refresh_yt_token(pref)
+                    for i in range(0, len(yt_rows), 50):
+                        chunk = yt_rows[i:i + 50]
+                        ids_param = ",".join(r["yt_video_id"] for r in chunk)
+                        req = Request(
+                            f"https://www.googleapis.com/youtube/v3/videos?part=statistics&id={ids_param}",
+                            headers={"Authorization": f"Bearer {token}"},
+                        )
+                        with urlopen(req, timeout=30) as resp:
+                            data = json.loads(resp.read().decode("utf-8"))
+                        stats_by_id = {it["id"]: (it.get("statistics") or {}) for it in (data.get("items") or [])}
+                        for r in chunk:
+                            st = stats_by_id.get(r["yt_video_id"])
+                            if st is not None:
+                                views = int(st.get("viewCount") or 0)
+                                likes = int(st.get("likeCount") or 0)
+                                conn.execute(
+                                    "UPDATE videos SET yt_views = ?, yt_likes = ?, analytics_updated_at = ? WHERE id = ?",
+                                    (views, likes, now_iso, r["id"]),
+                                )
+                                updated_yt += 1
+                    yt_api_ok = True
+                except Exception:
+                    yt_api_ok = False
+            if not yt_api_ok:
+                for r in yt_rows:
+                    try:
+                        parsed = _fetch_public_yt_stats(r["yt_video_id"])
+                        if parsed is not None:
+                            views, likes = parsed
                             conn.execute(
                                 "UPDATE videos SET yt_views = ?, yt_likes = ?, analytics_updated_at = ? WHERE id = ?",
                                 (views, likes, now_iso, r["id"]),
                             )
                             updated_yt += 1
-            except Exception as exc:
-                errors.append(f"YT stats ({n_key}): {_format_http_error(exc)}")
+                    except Exception as exc:
+                        errors.append(f"YT stats ({n_key}/{r['yt_video_id']}): {_format_http_error(exc)}")
 
         fb_rows = [r for r in n_rows if (r["fb_video_id"] or "").strip()]
         if fb_rows and oauth["facebook"]:
