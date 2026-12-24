@@ -101,6 +101,14 @@ def test_calendar_and_analytics_routes(tmp_path):
     r_retry = client.post("/calendar/retry-fb/2", data={"csrf_token": "tok123"}, follow_redirects=True)
     assert r_retry.status_code == 200
 
+    # Verify crash-proof JSON /api/videos/<id>/auto-schedule endpoint & dashboard buttons
+    r_api_sched = client.post("/api/videos/1/auto-schedule", headers={"X-CSRFToken": "tok123"})
+    assert r_api_sched.status_code == 200
+    assert r_api_sched.get_json()["already_scheduled"] is True
+
+    r_dash = client.get("/?status=pending_review")
+    assert r_dash.status_code == 200
+
 
 def test_refresh_live_analytics_and_sync_past_ids(tmp_path, monkeypatch):
     db_path = tmp_path / "sync.db"

@@ -176,6 +176,13 @@
 
   {% else %}
   {% set show_batch_approve = (current_role == 'owner' and status_filter == 'pending_review' and videos) %}
+  {% set show_batch_schedule_approved = (current_role == 'owner' and status_filter == 'approved' and videos) %}
+  <div id="bulk-sched-progress" class="flash info" style="display:none; font-family:var(--font-mono); font-size:12px;"></div>
+  {% if show_batch_schedule_approved %}
+  <div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px;">
+    <button type="button" class="btn btn-gold" onclick="scheduleVideoList([{% for v in videos %}{{ v.id }}{% if not loop.last %},{% endif %}{% endfor %}])">AUTO-SCHEDULE ALL ({{ videos|length }})</button>
+  </div>
+  {% endif %}
   {% if show_batch_approve %}
   <form id="batch-approve-form" method="post" action="{{ url_for('batch_approve_route') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -183,9 +190,11 @@
       <label style="font-family:var(--font-mono); font-size:12px; display:flex; align-items:center; gap:6px; cursor:pointer;">
         <input type="checkbox" id="select-all-videos" onclick="toggleSelectAll(this)"> SELECT ALL ({{ videos|length }})
       </label>
-      <div style="display:flex; gap:8px;">
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button type="submit" class="btn btn-green">APPROVE SELECTED</button>
         <button type="button" class="btn" onclick="approveAllVisible()">APPROVE ALL ({{ videos|length }})</button>
+        <button type="button" class="btn btn-gold" onclick="scheduleSelectedVideos()">SCHEDULE SELECTED</button>
+        <button type="button" class="btn btn-gold" onclick="scheduleAllVisible()">SCHEDULE ALL ({{ videos|length }})</button>
       </div>
     </div>
   {% endif %}
@@ -295,6 +304,49 @@ function approveAllVisible() {
   document.querySelectorAll(".video-check").forEach(cb => { cb.checked = true; });
   const form = document.getElementById("batch-approve-form");
   if (form) form.submit();
+}
+function scheduleSelectedVideos() {
+  const ids = Array.from(document.querySelectorAll(".video-check:checked")).map(cb => parseInt(cb.value, 10));
+  if (!ids.length) { alert("Select at least one video first."); return; }
+  scheduleVideoList(ids);
+}
+function scheduleAllVisible() {
+  const ids = Array.from(document.querySelectorAll(".video-check")).map(cb => parseInt(cb.value, 10));
+  if (!ids.length) return;
+  scheduleVideoList(ids);
+}
+async function scheduleVideoList(ids) {
+  const box = document.getElementById("bulk-sched-progress");
+  if (!ids.length || !box) return;
+  if (!confirm(`Auto-schedule ${ids.length} video(s) one by one?`)) return;
+  box.style.display = "block";
+  let okCount = 0;
+  let failCount = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const vid = ids[i];
+    box.textContent = `SCHEDULING ${i + 1} / ${ids.length} — Video #${vid}...`;
+    try {
+      const res = await fetch(`/api/videos/${vid}/auto-schedule`, {
+        method: "POST",
+        headers: { "X-CSRFToken": CSRF_TOKEN, "X-Requested-With": "fetch" }
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        okCount++;
+        const row = document.getElementById(`video-row-${vid}`);
+        if (row) row.style.opacity = "0.45";
+        box.textContent = `[${i + 1}/${ids.length}] #${vid} OK -> ${data.publish_at || data.summary}`;
+      } else {
+        failCount++;
+        box.textContent = `[${i + 1}/${ids.length}] #${vid} FAILED: ${data.error || data.summary || res.status}`;
+      }
+    } catch (e) {
+      failCount++;
+      box.textContent = `[${i + 1}/${ids.length}] #${vid} ERROR: ${e}`;
+    }
+  }
+  box.textContent = `DONE: ${okCount} scheduled, ${failCount} failed. Reloading...`;
+  setTimeout(() => { window.location.reload(); }, 1500);
 }
 function quickApprove(videoId) {
   const form = document.createElement("form");

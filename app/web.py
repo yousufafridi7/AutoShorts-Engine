@@ -682,6 +682,67 @@ def create_app(settings: Settings | None = None) -> Flask:
             flash(f"Video #{video_id} approved, but auto-schedule reported errors: {summary or plat_res}", "error")
         return redirect(url_for("review_video", video_id=video_id))
 
+    @flask_app.post("/api/videos/<int:video_id>/auto-schedule")
+    @owner_required
+    def api_auto_schedule_video_route(video_id: int):
+        import gc
+
+        downloaded_temp = False
+        target_mp4: Path | None = None
+        try:
+            with auto_schedule_lock:
+                if is_cloud_sync_enabled():
+                    sync_db_if_stale(cfg.db_path, ttl_sec=0)
+                with get_connection(cfg.db_path) as conn:
+                    row = conn.execute(
+                        "SELECT id, niche, status, file_paths FROM videos WHERE id = ?",
+                        (video_id,),
+                    ).fetchone()
+                    if row is None:
+                        return jsonify({"ok": False, "video_id": video_id, "error": "Video not found"}), 404
+                    if row["status"] == "scheduled":
+                        return jsonify({"ok": True, "video_id": video_id, "already_scheduled": True, "summary": "Already scheduled"})
+                    if row["status"] == "pending_review":
+                        approve_video(conn, video_id)
+                        conn.commit()
+                    niche = row["niche"]
+                    oauth = get_oauth_status(niche)
+                    if not oauth["oauth_ready"]:
+                        _sync_up()
+                        pref = CHANNELS[niche]["oauth_env_prefix"]
+                        return jsonify({
+                            "ok": False,
+                            "video_id": video_id,
+                            "error": f"Missing OAuth tokens for {pref}",
+                        }), 400
+                    file_paths = json.loads(row["file_paths"] or "{}")
+                    target_mp4 = _resolve_mp4_path(file_paths, video_id)
+                    if not target_mp4.exists() and is_cloud_sync_enabled():
+                        target_mp4.parent.mkdir(parents=True, exist_ok=True)
+                        downloaded_temp = ensure_video_local(target_mp4, video_id)
+                    res = auto_schedule_video(conn, video_id, mp4_override=target_mp4)
+                _sync_up()
+            plat_res = res.get("results") or {}
+            summary = " | ".join(
+                f"{k.upper()}: {'OK' if v.get('ok') else v.get('error', 'ERR')}"
+                for k, v in plat_res.items()
+            )
+            return jsonify({
+                "ok": bool(res.get("ok")),
+                "video_id": video_id,
+                "publish_at": format_slot_display(res["publish_at"]) if res.get("publish_at") else "",
+                "summary": summary,
+            }), (200 if res.get("ok") else 400)
+        except Exception as exc:
+            return jsonify({"ok": False, "video_id": video_id, "error": str(exc)}), 500
+        finally:
+            if downloaded_temp and target_mp4 and target_mp4.exists():
+                try:
+                    target_mp4.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            gc.collect()
+
     @flask_app.post("/videos/batch-approve")
     @owner_required
     def batch_approve_route():
