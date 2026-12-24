@@ -26,7 +26,7 @@ from flask import (
     url_for,
 )
 
-from app.auto_publish import auto_schedule_video, get_oauth_status
+from app.auto_publish import auto_schedule_video, format_slot_display, get_oauth_status
 from app.channels import CHANNELS
 from app.cloud_sync import (
     ensure_video_local,
@@ -494,6 +494,8 @@ def create_app(settings: Settings | None = None) -> Flask:
     @flask_app.post("/videos/<int:video_id>/auto-schedule")
     @login_required
     def auto_schedule_video_route(video_id: int):
+        if is_cloud_sync_enabled():
+            sync_db_if_stale(cfg.db_path, ttl_sec=0)
         with get_connection(cfg.db_path) as conn:
             row = conn.execute("SELECT id, niche, status, file_paths FROM videos WHERE id = ?", (video_id,)).fetchone()
             if row is None:
@@ -533,7 +535,10 @@ def create_app(settings: Settings | None = None) -> Flask:
             for k, v in plat_res.items()
         )
         if res.get("ok"):
-            flash(f"Video #{video_id} auto-scheduled for {res['publish_at']} ({summary})", "success")
+            flash(
+                f"Video #{video_id} auto-scheduled for {format_slot_display(res['publish_at'])} ({summary})",
+                "success",
+            )
         else:
             flash(f"Video #{video_id} approved, but auto-schedule reported errors: {summary or plat_res}", "error")
         return redirect(url_for("review_video", video_id=video_id))

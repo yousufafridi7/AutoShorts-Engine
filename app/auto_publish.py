@@ -6,12 +6,13 @@ import json
 import os
 import re
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.channels import get_channel
 
@@ -40,7 +41,10 @@ def get_oauth_status(niche: str, *, env: dict[str, str] | None = None) -> dict[s
     return {"youtube": yt, "facebook": fb, "oauth_ready": yt or fb}
 
 
-# 2:00 PM & 8:00 PM Canadian Eastern Time (EST / Toronto) -> 19:00 UTC & 01:00 UTC
+# 2:00 PM & 8:00 PM Canadian local time (DST-safe via IANA ZoneInfo; override with SCHEDULE_TZ env var)
+DEFAULT_SCHEDULE_TZ = "America/Toronto"
+DAILY_SLOTS_LOCAL: tuple[int, int] = (14, 20)
+# Legacy UTC reference (EST winter equivalent of 2:00 PM & 8:00 PM America/Toronto)
 DAILY_SLOTS_UTC: tuple[int, int] = (1, 19)
 NICHE_MINUTE_OFFSET: dict[str, int] = {
     "space": 0,
@@ -51,6 +55,26 @@ NICHE_MINUTE_OFFSET: dict[str, int] = {
     "sarcastic_cartoon": 25,
 }
 MIN_FUTURE_BUFFER_MIN = 30
+
+
+def get_schedule_tz(tz_name: str | None = None) -> tzinfo:
+    """Return the configured scheduling timezone (defaults to America/Toronto, EST/EDT DST-safe)."""
+    name = (tz_name or os.getenv("SCHEDULE_TZ") or DEFAULT_SCHEDULE_TZ).strip() or DEFAULT_SCHEDULE_TZ
+    try:
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError:
+        return timezone(timedelta(hours=-5), name="EST")
+
+
+def format_slot_display(slot_iso: str, *, tz_name: str | None = None) -> str:
+    """Format an ISO UTC slot as e.g. '2026-12-24 2:00 PM EST (2026-12-24T19:00:00Z)'."""
+    try:
+        dt_utc = datetime.fromisoformat(slot_iso.replace("Z", "+00:00")).astimezone(timezone.utc)
+        dt_local = dt_utc.astimezone(get_schedule_tz(tz_name))
+        local_label = dt_local.strftime("%Y-%m-%d %I:%M %p %Z").replace(" 0", " ")
+        return f"{local_label} ({dt_utc.strftime('%Y-%m-%dT%H:%M:%SZ')})"
+    except Exception:
+        return slot_iso
 
 _URL_RE = re.compile(
     r"(?:https?://\S+|www\.\S+|\b(?:[a-zA-Z0-9-]+\.)+(?:com|org|net|gov|edu|io|co|tv|uk|ca|jp|info|news)(?:/\S*)?\b)",
@@ -68,13 +92,21 @@ def strip_description_links(text: str) -> str:
     return "\n".join(ln for ln in lines if ln).strip()
 
 
-def compute_next_slot_iso(niche: str, slot_index: int = 0) -> str:
-    """Compute a deterministic UTC publish slot (2 reels/day: 2 PM & 8 PM EST = 19:00 & 01:00 UTC)."""
-    base_day = datetime.now(timezone.utc).date() + timedelta(days=1 + (slot_index // len(DAILY_SLOTS_UTC)))
-    hour = DAILY_SLOTS_UTC[slot_index % len(DAILY_SLOTS_UTC)]
+def compute_next_slot_iso(
+    niche: str,
+    slot_index: int = 0,
+    *,
+    now_utc: datetime | None = None,
+    tz_name: str | None = None,
+) -> str:
+    """Compute a deterministic UTC publish slot for 2:00 PM & 8:00 PM local Canadian time (DST-safe)."""
+    tz = get_schedule_tz(tz_name)
+    local_now = (now_utc or datetime.now(timezone.utc)).astimezone(tz)
+    base_day = local_now.date() + timedelta(days=1 + (slot_index // len(DAILY_SLOTS_LOCAL)))
+    hour = DAILY_SLOTS_LOCAL[slot_index % len(DAILY_SLOTS_LOCAL)]
     offset_min = NICHE_MINUTE_OFFSET.get(niche, 0)
-    dt = datetime(base_day.year, base_day.month, base_day.day, hour, offset_min, tzinfo=timezone.utc)
-    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    dt_local = datetime(base_day.year, base_day.month, base_day.day, hour, offset_min, tzinfo=tz)
+    return dt_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def find_next_available_slot_iso(
@@ -82,19 +114,25 @@ def find_next_available_slot_iso(
     niche: str,
     *,
     now_utc: datetime | None = None,
+    tz_name: str | None = None,
 ) -> str:
     """
-    Pick the earliest open slot out of this channel's 2 daily Canadian Eastern Time slots
-    (19:00 & 01:00 UTC = 2:00 PM & 8:00 PM EST / 12:00 AM & 6:00 AM PKT).
-    Automatically skips passed slots (with 30-min safety buffer) and rolls to the next day
-    when today's 2 slots are already booked.
+    Pick the earliest open slot out of this channel's 2 daily local Canadian slots
+    (2:00 PM & 8:00 PM in SCHEDULE_TZ, default America/Toronto EST/EDT, DST-safe).
+
+    Enforces ALL 3 strict invariants per channel:
+    1. Candidate slot is at least MIN_FUTURE_BUFFER_MIN (30 min) in the future.
+    2. Never double-books an occupied (local_date, local_hour) slot.
+    3. Never exceeds len(DAILY_SLOTS_LOCAL) == 2 videos on any single local calendar day.
     """
+    tz = get_schedule_tz(tz_name)
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    earliest = now + timedelta(minutes=MIN_FUTURE_BUFFER_MIN)
+    local_now = now.astimezone(tz)
+    earliest_utc = now + timedelta(minutes=MIN_FUTURE_BUFFER_MIN)
     offset_min = NICHE_MINUTE_OFFSET.get(niche, 0)
 
-    occupied: set[tuple[Any, int]] = set()
-    legacy_untracked = 0
+    occupied_slots: set[tuple[Any, int]] = set()
+    day_counts: dict[Any, int] = {}
     rows = conn.execute(
         """
         SELECT scheduled_publish_at, updated_at
@@ -103,39 +141,40 @@ def find_next_available_slot_iso(
         """,
         (niche,),
     ).fetchall()
-    cutoff = now - timedelta(days=14)
     for r in rows:
         raw_ts = (r["scheduled_publish_at"] or "").strip() if "scheduled_publish_at" in r.keys() else ""
         if raw_ts:
             try:
-                dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(timezone.utc)
-                occupied.add((dt.date(), dt.hour))
+                dt_local = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(tz)
+                ldate = dt_local.date()
+                occupied_slots.add((ldate, dt_local.hour))
+                day_counts[ldate] = day_counts.get(ldate, 0) + 1
                 continue
             except ValueError:
                 pass
         raw_upd = (r["updated_at"] or "").strip()
         if raw_upd:
             try:
-                udt = datetime.fromisoformat(raw_upd.replace("Z", "+00:00")).astimezone(timezone.utc)
-                if udt >= cutoff:
-                    legacy_untracked += 1
+                udt_local = datetime.fromisoformat(raw_upd.replace("Z", "+00:00")).astimezone(tz)
+                ldate = udt_local.date()
+                day_counts[ldate] = day_counts.get(ldate, 0) + 1
             except ValueError:
                 pass
 
-    skipped_legacy = 0
+    max_per_day = len(DAILY_SLOTS_LOCAL)
     for day_offset in range(0, 366):
-        day = now.date() + timedelta(days=day_offset)
-        for hour in DAILY_SLOTS_UTC:
-            cand = datetime(day.year, day.month, day.day, hour, offset_min, tzinfo=timezone.utc)
-            if cand < earliest:
+        day = local_now.date() + timedelta(days=day_offset)
+        if day_counts.get(day, 0) >= max_per_day:
+            continue
+        for local_hour in DAILY_SLOTS_LOCAL:
+            cand_local = datetime(day.year, day.month, day.day, local_hour, offset_min, tzinfo=tz)
+            cand_utc = cand_local.astimezone(timezone.utc)
+            if cand_utc < earliest_utc:
                 continue
-            if (day, hour) in occupied:
+            if (day, local_hour) in occupied_slots:
                 continue
-            if skipped_legacy < legacy_untracked:
-                skipped_legacy += 1
-                continue
-            return cand.strftime("%Y-%m-%dT%H:%M:%SZ")
-    return compute_next_slot_iso(niche, slot_index=0)
+            return cand_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return compute_next_slot_iso(niche, slot_index=0, now_utc=now, tz_name=tz_name)
 
 
 def _refresh_yt_token(prefix: str) -> str:

@@ -498,7 +498,8 @@ def test_find_next_available_slot_rolls_over_and_moves_to_scheduled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from datetime import datetime, timezone
-    from app.auto_publish import find_next_available_slot_iso
+    from zoneinfo import ZoneInfo
+    from app.auto_publish import find_next_available_slot_iso, format_slot_display
     import app.auto_publish as ap_mod
 
     db_path = tmp_path / "slots.db"
@@ -508,7 +509,9 @@ def test_find_next_available_slot_rolls_over_and_moves_to_scheduled(
     monkeypatch.setenv("YT_REFRESH_TOKEN_SPACE", "rtok")
     monkeypatch.setenv("FB_PAGE_ID_SPACE", "pid")
     monkeypatch.setenv("FB_PAGE_TOKEN_SPACE", "ptok")
+    monkeypatch.delenv("SCHEDULE_TZ", raising=False)
 
+    # 2026-12-23 06:00 UTC = 2026-12-23 01:00 AM EST
     fixed_now = datetime(2026, 12, 23, 6, 0, tzinfo=timezone.utc)
     mp4 = tmp_path / "v.mp4"
     mp4.write_bytes(b"mp4")
@@ -518,7 +521,7 @@ def test_find_next_available_slot_rolls_over_and_moves_to_scheduled(
 
     with get_connection(db_path) as conn:
         ids = []
-        for i in range(4):
+        for i in range(6):
             fid = insert_fact(
                 conn, niche="space", title=f"Space {i}", claim_text="c",
                 key_numbers=[], named_entities=[], source_name="NASA",
@@ -527,22 +530,80 @@ def test_find_next_available_slot_rolls_over_and_moves_to_scheduled(
             ids.append(create_video_job(conn, fid, "space"))
         conn.commit()
 
-        # 2 PM & 8 PM EST = 19:00 UTC & 01:00 UTC; from 06:00 UTC -> today 19:00, tomorrow 01:00, tomorrow 19:00, day+2 01:00
+        # 6 consecutive videos -> strictly 2/day across 3 local EST days (2 PM & 8 PM EST = 19:00Z & 01:00Z next UTC day)
         expected = [
-            "2026-12-23T19:00:00Z",
-            "2026-12-24T01:00:00Z",
-            "2026-12-24T19:00:00Z",
-            "2026-12-25T01:00:00Z",
+            "2026-12-23T19:00:00Z",  # Dec 23 2:00 PM EST
+            "2026-12-24T01:00:00Z",  # Dec 23 8:00 PM EST
+            "2026-12-24T19:00:00Z",  # Dec 24 2:00 PM EST
+            "2026-12-25T01:00:00Z",  # Dec 24 8:00 PM EST
+            "2026-12-25T19:00:00Z",  # Dec 25 2:00 PM EST
+            "2026-12-26T01:00:00Z",  # Dec 25 8:00 PM EST
         ]
+        tor = ZoneInfo("America/Toronto")
+        per_day: dict[object, int] = {}
+        seen_slots: set[str] = set()
         for vid, exp in zip(ids, expected):
             slot = find_next_available_slot_iso(conn, "space", now_utc=fixed_now)
             assert slot == exp
+            assert slot not in seen_slots
+            seen_slots.add(slot)
+            ld = datetime.fromisoformat(slot.replace("Z", "+00:00")).astimezone(tor).date()
+            per_day[ld] = per_day.get(ld, 0) + 1
+            assert per_day[ld] <= 2
+
             res = auto_schedule_video(conn, vid, publish_at=slot, mp4_override=mp4)
             assert res["ok"] is True
             row = conn.execute("SELECT status, scheduled_publish_at, scheduled_tiktok FROM videos WHERE id = ?", (vid,)).fetchone()
             assert row["status"] == "scheduled"
             assert row["scheduled_publish_at"] == exp
             assert row["scheduled_tiktok"] == 0
+
+        assert all(cnt == 2 for cnt in per_day.values())
+        assert "2:00 PM EST" in format_slot_display("2026-12-23T19:00:00Z")
+
+
+def test_scheduler_dst_summer_past_buffer_legacy_and_vancouver(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+    from app.auto_publish import find_next_available_slot_iso
+
+    db_path = tmp_path / "dst_slots.db"
+    init_db(db_path)
+
+    with get_connection(db_path) as conn:
+        # 1) Summer DST (EDT = UTC-4): 2 PM EDT = 18:00Z, 8 PM EDT = 00:00Z next UTC day
+        summer_now = datetime(2026, 7, 15, 10, 0, tzinfo=timezone.utc)  # 6:00 AM EDT
+        assert find_next_available_slot_iso(conn, "space", now_utc=summer_now, tz_name="America/Toronto") == "2026-07-15T18:00:00Z"
+
+        # 2) Past-slot & 30-min buffer skip in winter EST
+        # 2026-12-23 19:05Z = 2:05 PM EST -> skips 2 PM, picks 8 PM EST (2026-12-24T01:00:00Z)
+        after_2pm = datetime(2026, 12, 23, 19, 5, tzinfo=timezone.utc)
+        assert find_next_available_slot_iso(conn, "space", now_utc=after_2pm, tz_name="America/Toronto") == "2026-12-24T01:00:00Z"
+        # 2026-12-24 00:45Z = 7:45 PM EST -> within 30-min buffer of 8 PM, rolls to Dec 24 2 PM EST (2026-12-24T19:00:00Z)
+        near_8pm = datetime(2026, 12, 24, 0, 45, tzinfo=timezone.utc)
+        assert find_next_available_slot_iso(conn, "space", now_utc=near_8pm, tz_name="America/Toronto") == "2026-12-24T19:00:00Z"
+
+        # 3) SCHEDULE_TZ=America/Vancouver resolves dynamically via IANA ZoneInfo (DST-safe)
+        from zoneinfo import ZoneInfo
+        van_now = datetime(2026, 12, 23, 18, 0, tzinfo=timezone.utc)
+        expected_van_2pm = datetime(2026, 12, 23, 14, 0, tzinfo=ZoneInfo("America/Vancouver")).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        assert find_next_available_slot_iso(conn, "space", now_utc=van_now, tz_name="America/Vancouver") == expected_van_2pm
+
+        # 4) Legacy rows (scheduled_publish_at IS NULL) count against their local day cap (max 2/day)
+        for i in range(2):
+            fid = insert_fact(
+                conn, niche="football", title=f"Leg {i}", claim_text="c",
+                key_numbers=[], named_entities=[], source_name="FIFA",
+                source_url="https://fifa.com", status="verified",
+            )
+            vid = create_video_job(conn, fid, "football")
+            conn.execute(
+                "UPDATE videos SET scheduled_youtube = 1, scheduled_facebook = 1, scheduled_publish_at = NULL, status = 'scheduled', updated_at = ? WHERE id = ?",
+                ("2026-12-23T15:00:00Z", vid),  # Dec 23 10:00 AM EST
+            )
+        conn.commit()
+        # Because Dec 23 already has 2 legacy posts in EST, next slot MUST roll to Dec 24 2:05 PM EST (football offset +5 min)
+        winter_morning = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)  # Dec 23 7:00 AM EST
+        assert find_next_available_slot_iso(conn, "football", now_utc=winter_morning, tz_name="America/Toronto") == "2026-12-24T19:05:00Z"
 
 
 def test_strip_description_links_removes_all_urls_and_domains(
