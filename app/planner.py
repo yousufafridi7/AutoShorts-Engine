@@ -611,8 +611,10 @@ def _build_writer_prompt(
         )
     else:
         ending_rule = (
-            "   - 03 CONTRARIAN SNAPBACK + SEAMLESS LOOP (Final Scene): Pay off the open loop with the most shocking reveal, set `parameters.light_flip = true`, "
-            "and end with a tight punchline that flows naturally back into the opening hook (NO generic 'Follow for more' or 'Subscribe' filler)."
+            "   - 03 CONTRARIAN SNAPBACK + TRUE SEAMLESS LOOP (Final Scene): Pay off the reveal, set `parameters.light_flip = true`, "
+            "and end the VERY LAST sentence as an incomplete grammatical bridge ending with `...` (e.g. '...and that is exactly why...', '...which still leaves scientists asking...') "
+            "so that `Final Scene + Opening Hook` reads as ONE continuous spoken sentence when the Short loops! "
+            "(NO closed period at the end, NO generic 'Follow for more' or 'Subscribe' filler.)"
         )
 
     return f"""You are a scriptwriter for short vertical fact videos (YouTube Shorts / Reels).
@@ -807,6 +809,13 @@ def validate_script_retention(script: ScriptJSON, niche: str, fact: dict[str, An
     else:
         if "follow for more" in last_nar:
             issues.append("Standalone Short should end with a seamless loop/payoff, not 'Follow for more'.")
+        raw_last = (script.scenes[-1].narration if script.scenes else "").strip()
+        loop_tail_words = ("why", "when", "because", "how", "that", "which", "where", "until", "into", "about", "of", "for", "with")
+        last_word = re.sub(r"[^a-z]", "", raw_last.split()[-1].lower()) if raw_last.split() else ""
+        if raw_last and not raw_last.endswith("...") and last_word not in loop_tail_words:
+            issues.append(
+                f"Standalone Short MUST end with an open-loop bridge (`...`) that flows grammatically into the opening hook: '{script.hook}'"
+            )
     return issues
 
 
