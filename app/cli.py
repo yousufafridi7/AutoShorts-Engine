@@ -283,11 +283,15 @@ def main() -> None:
                     )
                     merged_facts += 1
                 for vrow in data.get("videos", []):
+                    # Match by fact_id + niche regardless of status so queued -> pending_review updates in place (zero duplicates!)
                     exists = conn.execute(
-                        "SELECT id FROM videos WHERE fact_id = ? AND niche = ? AND status = ?",
-                        (vrow["fact_id"], vrow["niche"], vrow["status"]),
+                        "SELECT id, status, scheduled_youtube, scheduled_facebook FROM videos WHERE fact_id = ? AND niche = ? ORDER BY id DESC LIMIT 1",
+                        (vrow["fact_id"], vrow["niche"]),
                     ).fetchone()
                     if exists:
+                        # Never overwrite approved/downloaded/scheduled states set on Render dashboard!
+                        if exists["status"] in ("approved", "downloaded", "scheduled") or exists["scheduled_youtube"] or exists["scheduled_facebook"]:
+                            continue
                         conn.execute(
                             """
                             UPDATE videos

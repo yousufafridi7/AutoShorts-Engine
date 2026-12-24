@@ -55,6 +55,90 @@ def test_split_vault_storage_and_public_engine_workflow(monkeypatch):
     assert _workflow_cfg()[0] == "custom/Other-Engine"
 
 
+def test_merge_results_updates_queued_in_place_and_preserves_scheduled(tmp_path: Path, monkeypatch):
+    import json
+    import sys
+    from app import cli
+    from app.db import get_connection, init_db, insert_fact
+
+    db_path = tmp_path / "merge.db"
+    init_db(db_path)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.delenv("GH_STORAGE_REPO", raising=False)
+    monkeypatch.delenv("GH_STORAGE_TOKEN", raising=False)
+
+    with get_connection(db_path) as conn:
+        fid1 = insert_fact(
+            conn, niche="space", title="Queued Fact", claim_text="c1",
+            key_numbers=[], named_entities=[], source_name="NASA", source_url="https://nasa.gov",
+            status="verified",
+        )
+        fid2 = insert_fact(
+            conn, niche="space", title="Scheduled Fact", claim_text="c2",
+            key_numbers=[], named_entities=[], source_name="NASA", source_url="https://nasa.gov",
+            status="verified",
+        )
+        conn.execute(
+            """
+            INSERT INTO videos (fact_id, niche, status, current_stage, title, created_at, updated_at)
+            VALUES (?, 'space', 'queued', 'queued', 'Old Title', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """,
+            (fid1,),
+        )
+        conn.execute(
+            """
+            INSERT INTO videos (fact_id, niche, status, current_stage, title, scheduled_youtube, created_at, updated_at)
+            VALUES (?, 'space', 'scheduled', 'rendered', 'Posted Title', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """,
+            (fid2,),
+        )
+        conn.commit()
+
+    res_dir = tmp_path / "results"
+    res_dir.mkdir()
+    (res_dir / "result_space.json").write_text(
+        json.dumps({
+            "facts": [],
+            "videos": [
+                {
+                    "fact_id": fid1,
+                    "niche": "space",
+                    "status": "pending_review",
+                    "current_stage": "rendered",
+                    "title": "New Rendered Title",
+                    "created_at": "2026-01-02T00:00:00Z",
+                    "updated_at": "2026-01-02T00:00:00Z",
+                },
+                {
+                    "fact_id": fid2,
+                    "niche": "space",
+                    "status": "pending_review",
+                    "current_stage": "rendered",
+                    "title": "SHOULD NOT OVERWRITE",
+                    "created_at": "2026-01-02T00:00:00Z",
+                    "updated_at": "2026-01-02T00:00:00Z",
+                },
+            ],
+        }),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(sys, "argv", ["cli", "merge-results", "--dir", str(res_dir)])
+    cli.main()
+
+    with get_connection(db_path) as conn:
+        rows1 = conn.execute("SELECT status, title FROM videos WHERE fact_id = ?", (fid1,)).fetchall()
+        assert len(rows1) == 1
+        assert rows1[0]["status"] == "pending_review"
+        assert rows1[0]["title"] == "New Rendered Title"
+
+        rows2 = conn.execute("SELECT status, title FROM videos WHERE fact_id = ?", (fid2,)).fetchall()
+        assert len(rows2) == 1
+        assert rows2[0]["status"] == "scheduled"
+        assert rows2[0]["title"] == "Posted Title"
+
+
 
 
 

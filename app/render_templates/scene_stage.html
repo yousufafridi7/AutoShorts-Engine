@@ -746,6 +746,242 @@
       c.beginPath(); c.arc(0, -h / 2 + 2, 11, 0, Math.PI * 2); c.fill();
       c.strokeStyle = "#fff7ed"; c.lineWidth = 3; c.stroke();
       c.restore();
+    },
+    drawKeywordStrip(c, x, y, text, enterP = 1, bg = "#ffdb26", ink = "#111111", fontSize = 30) {
+      if (!text) return;
+      const p = HLP.easeOutCubic(HLP.clamp(enterP, 0, 1));
+      const txtP = HLP.easeOutCubic(HLP.clamp((enterP - 0.14) / 0.86, 0, 1));
+      c.save();
+      c.font = `900 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
+      const tw = c.measureText(text).width;
+      const padX = 24, boxH = fontSize + 24, boxW = tw + padX * 2;
+      c.fillStyle = "rgba(0,0,0,0.45)";
+      c.fillRect(x - boxW / 2 + 6, y - boxH / 2 + 8, boxW * p, boxH);
+      c.fillStyle = bg;
+      c.fillRect(x - boxW / 2, y - boxH / 2, boxW * p, boxH);
+      if (txtP > 0.02) {
+        c.globalAlpha = txtP;
+        c.fillStyle = ink;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(text, x, y + 1);
+      }
+      c.restore();
+    },
+    drawMagnifierCallout(c, uri, srcX, srcY, dstX, dstY, r = 135, label = "", enterP = 1, ringColor = "#ffdb26", t = 0) {
+      const p = HLP.easeOutBack(HLP.clamp(enterP, 0, 1));
+      const pulse = 1 + 0.03 * Math.sin(t * 5.2);
+      c.save();
+      // White leader line connecting target anchor to magnified lens
+      c.strokeStyle = "rgba(255,253,247,0.92)";
+      c.lineWidth = 4.5;
+      c.setLineDash([10, 8]);
+      c.beginPath();
+      c.moveTo(srcX, srcY);
+      c.lineTo(HLP.lerp(srcX, dstX, Math.min(1, enterP * 1.2)), HLP.lerp(srcY, dstY, Math.min(1, enterP * 1.2)));
+      c.stroke();
+      c.setLineDash([]);
+      HLP.drawGlowCircle(c, srcX, srcY, 13 + Math.sin(t * 7) * 3, "#fff", ringColor, 1);
+
+      // Circular magnified lens
+      c.translate(dstX, dstY);
+      c.scale(p * pulse, p * pulse);
+      c.shadowColor = "rgba(0,0,0,0.62)";
+      c.shadowBlur = 32;
+      c.fillStyle = "#111827";
+      c.beginPath(); c.arc(0, 0, r + 9, 0, Math.PI * 2); c.fill();
+      c.shadowBlur = 0;
+
+      const im = uri && HLP._imgCache ? HLP._imgCache[uri] : null;
+      c.save();
+      c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
+      if (im && im.complete && im.naturalWidth) {
+        const zoom = 1.38 + Math.sin(t * 1.1) * 0.10;
+        const arImg = im.naturalWidth / im.naturalHeight;
+        let dw = r * 2 * zoom, dh = r * 2 * zoom;
+        if (arImg > 1) dw = dh * arImg; else dh = dw / arImg;
+        const panX = Math.sin(t * 0.9) * 18;
+        c.drawImage(im, -dw / 2 + panX, -dh / 2, dw, dh);
+      } else {
+        const g = c.createRadialGradient(-r * 0.25, -r * 0.25, 10, 0, 0, r);
+        g.addColorStop(0, "#1e3a5f"); g.addColorStop(1, "#09111f");
+        c.fillStyle = g; c.fillRect(-r, -r, r * 2, r * 2);
+        c.strokeStyle = "rgba(255,255,255,0.16)"; c.lineWidth = 2;
+        for (let d = -r; d <= r; d += 26) {
+          c.beginPath(); c.moveTo(d, -r); c.lineTo(d, r); c.stroke();
+          c.beginPath(); c.moveTo(-r, d); c.lineTo(r, d); c.stroke();
+        }
+        c.strokeStyle = ringColor; c.lineWidth = 3.5;
+        c.beginPath(); c.arc(0, 0, r * 0.42, t * 1.4, t * 1.4 + 2.1); c.stroke();
+      }
+      // Subtle curved glass sheen
+      const sheen = c.createLinearGradient(-r, -r, r * 0.5, r * 0.5);
+      sheen.addColorStop(0, "rgba(255,255,255,0.22)");
+      sheen.addColorStop(0.45, "rgba(255,255,255,0)");
+      c.fillStyle = sheen; c.fillRect(-r, -r, r * 2, r * 2);
+      c.restore();
+
+      c.strokeStyle = ringColor; c.lineWidth = 8;
+      c.beginPath(); c.arc(0, 0, r + 4, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = "#fffdf7"; c.lineWidth = 3;
+      c.beginPath(); c.arc(0, 0, r + 10, 0, Math.PI * 2); c.stroke();
+      c.restore();
+
+      if (label) {
+        HLP.drawKeywordStrip(c, dstX, dstY + r + 42, label.toUpperCase(), enterP, ringColor, "#111111", 24);
+      }
+    },
+    drawWealthCubes(c, cx, baseY, floors = 10, t = 0, dur = 4, opts = {}) {
+      const p = HLP.clamp(t / Math.max(0.4, dur * 0.85), 0, 1);
+      const visibleFloors = Math.max(1, Math.round(HLP.easeOutCubic(p) * floors));
+      const cw = opts.cubeW || 62, ch = cw * 0.46, stepY = cw * 0.50;
+      const cols = opts.cols || 3, rows = opts.rows || 2;
+      const drawCube = (ox, oy, s) => {
+        const hw = s * 0.5, hh = s * 0.25, h = s * 0.46;
+        // Top face
+        c.fillStyle = "#fde047";
+        c.beginPath(); c.moveTo(ox, oy - hh - h); c.lineTo(ox + hw, oy - h); c.lineTo(ox, oy + hh - h); c.lineTo(ox - hw, oy - h); c.closePath(); c.fill();
+        // Left face
+        c.fillStyle = "#ca8a04";
+        c.beginPath(); c.moveTo(ox - hw, oy - h); c.lineTo(ox, oy + hh - h); c.lineTo(ox, oy + hh); c.lineTo(ox - hw, oy); c.closePath(); c.fill();
+        // Right face
+        c.fillStyle = "#eab308";
+        c.beginPath(); c.moveTo(ox + hw, oy - h); c.lineTo(ox, oy + hh - h); c.lineTo(ox, oy + hh); c.lineTo(ox + hw, oy); c.closePath(); c.fill();
+        c.strokeStyle = "#713f12"; c.lineWidth = 1.4;
+        c.beginPath(); c.moveTo(ox, oy - hh - h); c.lineTo(ox + hw, oy - h); c.lineTo(ox + hw, oy); c.lineTo(ox, oy + hh); c.lineTo(ox - hw, oy); c.lineTo(ox - hw, oy - h); c.closePath(); c.stroke();
+      };
+      c.save();
+      // Ground maquette slab
+      c.fillStyle = "#1e293b";
+      c.beginPath(); c.ellipse(cx, baseY + 26, 360, 74, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = "rgba(253,224,71,0.35)"; c.lineWidth = 3; c.stroke();
+
+      // Tower rising floor-by-floor (bottom -> top)
+      for (let f = 0; f < visibleFloors; f++) {
+        for (let r = 0; r < rows; r++) {
+          for (let col = 0; col < cols; col++) {
+            const ox = cx + (col - r) * (cw * 0.52);
+            const oy = baseY + (col + r) * (ch * 0.52) - f * stepY - 12;
+            drawCube(ox, oy, cw);
+          }
+        }
+      }
+      // Glowing height ruler on right
+      const topY = baseY - visibleFloors * stepY - 24;
+      c.strokeStyle = "#ff2e43"; c.lineWidth = 5;
+      c.beginPath(); c.moveTo(cx + 215, baseY + 12); c.lineTo(cx + 215, topY); c.stroke();
+      c.fillStyle = "#ff2e43";
+      c.beginPath(); c.moveTo(cx + 215, topY - 12); c.lineTo(cx + 202, topY + 12); c.lineTo(cx + 228, topY + 12); c.closePath(); c.fill();
+      for (let k = 0; k <= 5; k++) {
+        const ty = HLP.lerp(baseY + 12, topY, k / 5);
+        c.beginPath(); c.moveTo(cx + 200, ty); c.lineTo(cx + 230, ty); c.stroke();
+      }
+      // Orange scale human silhouette on left for MetaBallStudios sense of scale
+      const hx = cx - 220, hy = baseY + 12;
+      c.fillStyle = "#f97316";
+      c.beginPath(); c.arc(hx, hy - 58, 12, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.roundRect(hx - 12, hy - 44, 24, 34, 8); c.fill();
+      c.fillRect(hx - 10, hy - 12, 8, 22);
+      c.fillRect(hx + 2, hy - 12, 8, 22);
+      c.fillStyle = "#fed7aa"; c.font = '800 18px "Segoe UI", sans-serif'; c.textAlign = "center";
+      c.fillText("1.8M", hx, hy + 32);
+      c.restore();
+      return { topY, visibleFloors };
+    },
+    drawGhostedCutaway(c, cx, cy, R, t = 0, opts = {}) {
+      const shellAlpha = opts.shellAlpha ?? 0.24;
+      const coreColor = opts.coreColor || "#38bdf8";
+      const hotColor = opts.hotColor || "#f97316";
+      const rot = t * 1.45;
+      c.save();
+      c.translate(cx, cy);
+      // Outer ghosted translucent shell (Jared Owen cutaway look)
+      const sg = c.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.15, 0, 0, R);
+      sg.addColorStop(0, `rgba(226, 232, 240, ${shellAlpha * 1.4})`);
+      sg.addColorStop(0.75, `rgba(148, 163, 184, ${shellAlpha * 0.6})`);
+      sg.addColorStop(1, `rgba(56, 189, 248, ${shellAlpha * 1.6})`);
+      c.fillStyle = sg;
+      c.beginPath(); c.arc(0, 0, R, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = "rgba(236, 242, 246, 0.72)"; c.lineWidth = 4; c.stroke();
+
+      // Cut-section arc bevel
+      c.strokeStyle = coreColor; c.lineWidth = 7;
+      c.beginPath(); c.arc(0, 0, R * 0.94, -Math.PI * 0.35, Math.PI * 0.45); c.stroke();
+      c.setLineDash([12, 10]); c.lineWidth = 3; c.strokeStyle = "rgba(255,255,255,0.45)";
+      c.beginPath(); c.arc(0, 0, R * 0.72, -rot, -rot + Math.PI * 1.45); c.stroke();
+      c.setLineDash([]);
+
+      // Exploded internal rings rotating independently
+      c.save(); c.rotate(rot);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        c.fillStyle = i % 2 === 0 ? coreColor : hotColor;
+        c.beginPath(); c.arc(Math.cos(a) * R * 0.50, Math.sin(a) * R * 0.50, 16, 0, Math.PI * 2); c.fill();
+      }
+      c.restore();
+
+      // Opaque glowing cutaway inner core
+      HLP.drawGlowCircle(c, 0, 0, R * (0.28 + 0.04 * Math.sin(t * 7)), "#ffffff", coreColor, 1);
+      // Red/blue energy flow arrows
+      const ap = (t * 0.9) % 1;
+      c.strokeStyle = hotColor; c.lineWidth = 6; c.lineCap = "round";
+      c.beginPath(); c.moveTo(-R - 95, -R * 0.25); c.lineTo(HLP.lerp(-R - 75, -R * 0.35, ap), -R * 0.25); c.stroke();
+      c.strokeStyle = coreColor;
+      c.beginPath(); c.moveTo(R * 0.35, R * 0.25); c.lineTo(HLP.lerp(R * 0.5, R + 90, ap), R * 0.25); c.stroke();
+      c.restore();
+    },
+    drawGlobeSignalArcs(c, cx, cy, R, rotDeg = -25, t = 0, opts = {}) {
+      HLP.drawEarthGlobe(c, cx, cy, R, rotDeg, { clouds: true, atmosphere: true });
+      const arcs = opts.arcs || [
+        { a: [-R * 0.55, -R * 0.28], ctrl: [0, -R * 1.48], b: [R * 0.58, -R * 0.22], color: "#38bdf8" },
+        { a: [-R * 0.42, R * 0.18], ctrl: [R * 0.15, -R * 1.15], b: [R * 0.62, R * 0.10], color: "#ffdb26" },
+      ];
+      c.save();
+      c.translate(cx, cy);
+      arcs.forEach((arc, idx) => {
+        const [ax, ay] = arc.a, [qx, qy] = arc.ctrl, [bx, by] = arc.b;
+        c.strokeStyle = arc.color; c.globalAlpha = 0.72; c.lineWidth = 4.5; c.setLineDash([12, 8]);
+        c.beginPath(); c.moveTo(ax, ay); c.quadraticCurveTo(qx, qy, bx, by); c.stroke();
+        c.setLineDash([]);
+        // Animated signal pulse travelling along the Bézier curve
+        const u = (t * (0.65 + idx * 0.15) + idx * 0.4) % 1;
+        const px = (1 - u) * (1 - u) * ax + 2 * (1 - u) * u * qx + u * u * bx;
+        const py = (1 - u) * (1 - u) * ay + 2 * (1 - u) * u * qy + u * u * by;
+        HLP.drawGlowCircle(c, px, py, 16, "#ffffff", arc.color, 1);
+        HLP.drawGlowCircle(c, ax, ay, 9, "#fff", arc.color, 0.9);
+        HLP.drawGlowCircle(c, bx, by, 9, "#fff", arc.color, 0.9);
+      });
+      c.restore();
+    },
+    drawOrthoEnclaveMap(c, lon, lat, pxPerDeg, t = 0, opts = {}) {
+      // Warm parchment relief mapboard + orthographic enclave border zoom
+      c.save();
+      c.fillStyle = "#e9dbbe";
+      c.fillRect(0, 0, W, H);
+      // Subtle paper hatching & elevation rings
+      c.strokeStyle = "rgba(24, 57, 83, 0.08)"; c.lineWidth = 1.8;
+      for (let gx = 0; gx < W; gx += 64) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, H); c.stroke(); }
+      for (let gy = 0; gy < H; gy += 64) { c.beginPath(); c.moveTo(0, gy); c.lineTo(W, gy); c.stroke(); }
+      const zR = 230 + Math.sin(t * 1.4) * 18;
+      for (let k = 0; k < 4; k++) {
+        c.strokeStyle = `rgba(24, 57, 83, ${0.14 - k * 0.025})`; c.lineWidth = 2.5;
+        c.beginPath(); c.ellipse(540, 840, zR + k * 65, (zR + k * 65) * 0.72, 0.18, 0, Math.PI * 2); c.stroke();
+      }
+      // Draw real country borders cleanly on top
+      HLP.drawGeoBorderMap(c, lon, lat, pxPerDeg, {
+        highlightIds: opts.highlightIds || [],
+        highlightColor: "rgba(249, 115, 22, 0.34)",
+        routes: opts.routes || [],
+      });
+      // Soft parchment frame overlay for editorial micro-map look
+      c.strokeStyle = "#183953"; c.lineWidth = 12;
+      c.strokeRect(42, 160, W - 84, 1280);
+      // Sweeping yellow highlight locator ring
+      const rp = (t * 0.75) % 1;
+      c.strokeStyle = `rgba(255, 219, 38, ${(1 - rp) * 0.92})`; c.lineWidth = 6;
+      c.beginPath(); c.arc(540, 840, 42 + rp * 200, 0, Math.PI * 2); c.stroke();
+      HLP.drawGlowCircle(c, 540, 840, 18, "#fff", "#f97316", 1);
+      c.restore();
     }
   };
 

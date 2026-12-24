@@ -49,6 +49,8 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "cosmic_scale_compare",
         "earth_horizon_impact",
         "pulsar_beam_radar",
+        "ghosted_cutaway_core",
+        "orbital_signal_arcs",
     ),
     "football": (
         "archival_stadium_card",
@@ -57,6 +59,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "referee_rule_morph",
         "timeline_match_clock",
         "trophy_verdict_reveal",
+        "magnifier_proof_card",
     ),
     "geopolitics_jh": (
         "border_line_draw",
@@ -64,6 +67,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "two_country_paradox",
         "route_corridor_zoom",
         "satellite_verdict_callout",
+        "enclave_micro_map",
     ),
     "internet_drama": (
         "hook_money_slam",
@@ -72,6 +76,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "headline_flash_stack",
         "crimson_crash_chart",
         "guilty_verdict_bars",
+        "wealth_cube_scale",
     ),
     "dark_anime": (
         "series_hook_reveal",
@@ -205,13 +210,15 @@ def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
             "Channel: ORBX (Space & Astrophysics). Hook with an impossible scale or cosmic shock. "
             "Every beat MUST have `asset_query` = a crisp 2-4 word NASA image archive query "
             "(e.g. 'carina nebula webb', 'black hole', 'neutron star', 'solar flare', 'hubble deep field'). "
-            "Use `metric_big` for numbers like '6B TONS', '14.3M KM'. NEVER write textbook intros."
+            "Use `metric_big` for numbers like '6B TONS', '14.3M KM'. Use `ghosted_cutaway_core` for interior "
+            "structure/core mechanics and `orbital_signal_arcs` for trajectories/gravitational pull/signals. NEVER write textbook intros."
         )
     if niche == "football":
         return (
             "Channel: MatchMystery (Hybrid Football Explainer). Mix archival photos, broadcast graphics, "
             "and 3/4 tactical pitch diagrams. ONLY use `tactical_pitch_play` when the line actually describes "
             "on-pitch positioning/tactics/passes/goals (NOT for boardroom/rule/referee history!). "
+            "Use `magnifier_proof_card` to zoom into an iconic player, match photo, or historical proof. "
             "Every beat MUST have `asset_query` = a real Wikipedia football photo query "
             "(e.g. 'Wembley Stadium', 'World Cup trophy', 'football referee red card', 'Camp Nou')."
         )
@@ -220,12 +227,14 @@ def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
             "Channel: MAPIT (Geopolitics & Borders — Johnny Harris style). "
             "Provide accurate `lon` and `lat` floats (e.g. Bir Tawil: lon=33.74, lat=21.87; Strait of Hormuz: lon=56.25, lat=26.56) "
             "and valid ISO_A3 country codes in `highlight_iso` (e.g. ['EGY','SDN']). "
+            "Use `enclave_micro_map` for tiny enclaves, exclaves, or bizarre border towns. "
             "Provide ground-level `asset_query` for Wikimedia photo popups (e.g. 'Red Sea Egypt beach', 'Sahara desert dunes')."
         )
     if niche == "internet_drama":
         return (
             "Channel: CLIPD (Internet Drama & Receipts — SunnyV2 kinetic style). "
-            "Open with `hook_money_slam` or `portrait_cutout_reveal`. "
+            "Open with `hook_money_slam` or `portrait_cutout_reveal`. Use `wealth_cube_scale` when visualizing "
+            "massive dollar losses, payouts, or valuations next to a human scale figure. "
             "Put exact real person names in `asset_query` (e.g. 'Elizabeth Holmes', 'Sam Bankman-Fried', 'John Carreyrou') "
             "for Wikimedia portrait cutouts! Include real `outlet`, `headline`, `start_val`, `end_val`, `drop_badge`, `stamp_text`."
         )
@@ -607,6 +616,46 @@ ctx.restore();
 HLP.drawGlowCircle(ctx, bx, by, 58, "#fff", "#f97316", 1);
 svg.appendChild(HLP.svgEl("text", { x: 540, y: 520, "text-anchor": "middle", fill: "#fde047", "font-size": 56, "font-weight": 900 }, P.metric_big));
 """
+    elif st == "ghosted_cutaway_core":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 19, 105);
+const p = HLP.clamp(t / Math.max(0.25, dur), 0, 1);
+const floatY = Math.sin(t * 1.9) * 20;
+const r = 245 + Math.sin(t * 1.3) * 14;
+HLP.drawGhostedCutaway(ctx, 540, 825 + floatY, r, t, {
+  shellAlpha: 0.28,
+  coreColor: "#38bdf8",
+  hotColor: "#f97316",
+});
+const ringP = (t * 0.7) % 1;
+ctx.save();
+ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - ringP) * 0.78})`;
+ctx.lineWidth = 4;
+ctx.beginPath(); ctx.ellipse(540, 825 + floatY, r + 40 + ringP * 140, (r + 40 + ringP * 140) * 0.34, -0.18, 0, Math.PI * 2); ctx.stroke();
+ctx.restore();
+HLP.drawKeywordStrip(ctx, 540, 1215, (P.metric_label || "INTERNAL CORE").slice(0, 22).toUpperCase(), Math.min(1, p * 2.2), "#38bdf8", "#020617", 28);
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1305, "text-anchor": "middle", fill: "#e0f2fe", "font-size": 52, "font-weight": 900 }, P.metric_big));
+"""
+    elif st == "orbital_signal_arcs":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 23, 110);
+const p = HLP.clamp(t / Math.max(0.25, dur), 0, 1);
+const rot = -28 + t * 44;
+const gy = 875 + Math.sin(t * 1.4) * 16;
+HLP.drawGlobeSignalArcs(ctx, 540, gy, 270, rot, t, {
+  arcs: [
+    { a: [-165, -75], ctrl: [-20, -405], b: [160, -55], color: "#38bdf8" },
+    { a: [-120, 50], ctrl: [35, -315], b: [175, 25], color: "#ffdb26" },
+    { a: [-45, -140], ctrl: [215, -285], b: [130, 110], color: "#f97316" },
+  ]
+});
+ctx.save();
+ctx.strokeStyle = "rgba(186, 230, 253, 0.55)"; ctx.lineWidth = 3.5; ctx.setLineDash([14, 10]);
+ctx.beginPath(); ctx.ellipse(540, gy, 395, 130, 0.14 + Math.sin(t * 0.6) * 0.08, 0, Math.PI * 2); ctx.stroke();
+ctx.restore();
+HLP.drawKeywordStrip(ctx, 540, 1235, (P.left_label + " → " + P.right_label).slice(0, 24).toUpperCase(), Math.min(1, p * 2.2), "#ffdb26", "#020617", 26);
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1320, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 48, "font-weight": 900 }, P.metric_big));
+"""
     else:  # pulsar_beam_radar
         body = r"""
 HLP.drawStarfield(ctx, t, P.idx + 17, 115);
@@ -638,6 +687,7 @@ def _js_for_matchmystery(beat: dict[str, Any], idx: int) -> str:
         "left_label": _safe_str(beat.get("left_label"), "SIDE A"),
         "right_label": _safe_str(beat.get("right_label"), "SIDE B"),
         "headline": _safe_str(beat.get("headline"), beat.get("anchor", "")),
+        "photo_key": f"wiki_{idx}",
         "idx": idx,
     }
     st = p_obj["scene_type"]
@@ -711,6 +761,38 @@ ctx.restore();
 svg.appendChild(HLP.svgEl("text", { x: 540, y: cardY + 135, "text-anchor": "middle", fill: "#f8fafc", "font-size": 96, "font-weight": 900 }, P.metric_big));
 svg.appendChild(HLP.svgEl("text", { x: 540, y: cardY + 205, "text-anchor": "middle", fill: "#4ade80", "font-size": 30, "font-weight": 800 }, P.headline.slice(0, 28)));
 """
+    elif st == "magnifier_proof_card":
+        body = r"""
+const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
+const scanY = HLP.lerp(420, 1240, (t * 0.45) % 1);
+ctx.save();
+ctx.fillStyle = "rgba(10, 28, 19, 0.86)";
+ctx.beginPath(); ctx.roundRect(75, 505, 930, 740, 30); ctx.fill();
+ctx.strokeStyle = "rgba(34, 197, 94, 0.65)"; ctx.lineWidth = 5; ctx.stroke();
+// Subtle tactical grid inside proof dossier
+ctx.strokeStyle = "rgba(134, 239, 172, 0.14)"; ctx.lineWidth = 2;
+for (let gx = 135; gx < 980; gx += 75) { ctx.beginPath(); ctx.moveTo(gx, 525); ctx.lineTo(gx, 1225); ctx.stroke(); }
+for (let gy = 565; gy < 1220; gy += 75) { ctx.beginPath(); ctx.moveTo(95, gy); ctx.lineTo(985, gy); ctx.stroke(); }
+ctx.strokeStyle = "rgba(250, 204, 21, 0.36)"; ctx.lineWidth = 4;
+ctx.beginPath(); ctx.moveTo(95, scanY); ctx.lineTo(985, scanY); ctx.stroke();
+ctx.restore();
+// Left headline dossier card + circular magnifier pop-off on right
+ctx.save();
+ctx.translate(275, 765 + Math.sin(t * 2.1) * 12);
+ctx.fillStyle = "#052e16";
+ctx.beginPath(); ctx.roundRect(-165, -145, 330, 290, 22); ctx.fill();
+ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 5; ctx.stroke();
+ctx.fillStyle = "#facc15"; ctx.font = '900 58px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+ctx.fillText(P.metric_big.slice(0, 10), 0, -24);
+ctx.fillStyle = "#dcfce7"; ctx.font = '800 24px "Segoe UI", sans-serif';
+ctx.fillText(P.left_label.slice(0, 14).toUpperCase(), 0, 52);
+ctx.fillStyle = "#4ade80"; ctx.font = '700 22px "Segoe UI", sans-serif';
+ctx.fillText(P.metric_label.slice(0, 18).toUpperCase(), 0, 96);
+ctx.restore();
+const pUri = HLP.assets[P.photo_key] || "";
+HLP.drawMagnifierCallout(ctx, pUri, 440, 745, 705, 815, 195, P.headline.slice(0, 20), Math.min(1, p * 1.9), "#facc15", t);
+HLP.drawKeywordStrip(ctx, 540, 1290, (P.sub_label || P.metric_label || P.headline).slice(0, 26).toUpperCase(), Math.min(1, p * 2.2), "#22c55e", "#052e16", 26);
+"""
     else:  # archival_stadium_card / trophy_verdict_reveal
         body = r"""
 const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
@@ -749,7 +831,35 @@ def _js_for_mapit(beat: dict[str, Any], idx: int) -> str:
         "right_label": _safe_str(beat.get("right_label"), "CLAIM B"),
     }
     st = p_obj["scene_type"]
-    if st in ("satellite_flyin_popup", "satellite_verdict_callout"):
+    if st == "enclave_micro_map":
+        body = r"""
+const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
+HLP.drawOrthoEnclaveMap(ctx, P.lon, P.lat, HLP.lerp(42, 68, p), t, {
+  highlightIds: P.highlight_iso,
+  routes: [{ pts: [[P.lon - 2.2, P.lat - 1.0], [P.lon, P.lat], [P.lon + 2.2, P.lat + 0.8]], color: "#f97316", width: 8, progress: Math.min(1, p * 1.35) }]
+});
+const pUri = HLP.assets[P.photo_key] || "";
+HLP.drawMagnifierCallout(ctx, pUri, 540, 840, 755, 625, 158, P.left_label.slice(0, 16), Math.min(1, p * 1.8), "#ffdb26", t);
+HLP.drawKeywordStrip(ctx, 540, 1245, (P.metric_big || P.headline).slice(0, 26).toUpperCase(), Math.min(1, p * 2.1), "#ffdb26", "#111111", 30);
+"""
+    elif st == "satellite_flyin_popup":
+        body = r"""
+const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
+const sat = HLP.assets[P.sat_key];
+if (sat && sat.tiles && sat.tiles.length) {
+  HLP.drawSatMap(ctx, sat, W * 0.5, H * 0.46, HLP.lerp(1.32, 1.72, p), -p * 30, p * 18, { t, showPin: true });
+} else {
+  HLP.drawGeoBorderMap(ctx, P.lon, P.lat, HLP.lerp(28, 42, p), { highlightIds: P.highlight_iso, highlightColor: "rgba(249, 115, 22, 0.30)" });
+}
+const pUri = HLP.assets[P.photo_key] || "";
+if (pUri) {
+  HLP.drawMagnifierCallout(ctx, pUri, 540, 880, 725, 665, 165, P.headline.slice(0, 18), p * 1.8, "#ffdb26", t);
+}
+if (P.metric_big) {
+  HLP.drawKeywordStrip(ctx, 540, 1280, P.metric_big.slice(0, 26).toUpperCase(), Math.min(1, p * 2.0), "#ffdb26", "#111111", 30);
+}
+"""
+    elif st == "satellite_verdict_callout":
         body = r"""
 const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
 const sat = HLP.assets[P.sat_key];
@@ -763,7 +873,7 @@ if (pUri) {
   HLP.drawPhotoPopup(ctx, pUri, 690, 680, 350, 245, P.headline.slice(0, 18), p * 1.6, 0.04);
 }
 if (P.metric_big) {
-  svg.appendChild(HLP.svgEl("text", { x: 540, y: 1285, "text-anchor": "middle", fill: "#f97316", "font-size": 46, "font-weight": 900 }, P.metric_big));
+  HLP.drawKeywordStrip(ctx, 540, 1285, P.metric_big.slice(0, 26).toUpperCase(), Math.min(1, p * 2.0), "#f97316", "#111111", 30);
 }
 """
     elif st == "two_country_paradox":
@@ -883,6 +993,20 @@ ctx.restore();
 svg.appendChild(HLP.svgEl("text", { x: 220, y: cardY + 75, "text-anchor": "middle", fill: "#4ade80", "font-size": 42, "font-weight": 900 }, P.start_val));
 svg.appendChild(HLP.svgEl("text", { x: 860, y: cardY + 465, "text-anchor": "middle", fill: "#ff2e43", "font-size": 48, "font-weight": 900 }, P.end_val));
 svg.appendChild(HLP.svgEl("text", { x: 540, y: cardY + 695, "text-anchor": "middle", fill: "#facc15", "font-size": 62, "font-weight": 900 }, P.drop_badge));
+"""
+    elif st == "wealth_cube_scale":
+        body = r"""
+drawNewsroomBg(ctx, t);
+const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
+ctx.save();
+const beamX = HLP.lerp(-180, W + 180, (t * 0.52) % 1);
+const bg = ctx.createLinearGradient(beamX - 210, 0, beamX + 210, 0);
+bg.addColorStop(0, "rgba(250,204,21,0)"); bg.addColorStop(0.5, "rgba(250,204,21,0.28)"); bg.addColorStop(1, "rgba(250,204,21,0)");
+ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+ctx.restore();
+const res = HLP.drawWealthCubes(ctx, 515, 1110, 12, t, dur, { cubeW: 66, cols: 3, rows: 2 });
+HLP.drawKeywordStrip(ctx, 540, Math.max(545, res.topY - 72), P.metric_big.slice(0, 18).toUpperCase(), Math.min(1, p * 2.1), "#ff2e43", "#ffffff", 42);
+HLP.drawKeywordStrip(ctx, 540, 1245, (P.metric_label || P.headline).slice(0, 26).toUpperCase(), Math.min(1, p * 1.9), "#facc15", "#111111", 28);
 """
     elif st == "guilty_verdict_bars":
         body = r"""
@@ -1157,12 +1281,16 @@ def compile_v3_payload(
             code = _js_for_orbx(b, i)
         elif niche == "football":
             q = _safe_str(b.get("asset_query"), "")
-            if q and b.get("scene_type") != "tactical_pitch_play":
+            st_type = b.get("scene_type", "archival_stadium_card")
+            if q and st_type != "tactical_pitch_play":
                 bg_uri = fetch_wikimedia_photo_uri(
                     q, verify_purity=True, niche="football", shot_type="ground_photo", exclude_uris=used_uris
                 )
                 if bg_uri:
                     used_uris.add(bg_uri)
+                    if st_type == "magnifier_proof_card":
+                        assets[f"wiki_{i}"] = bg_uri
+                        preload_uris.append(bg_uri)
             code = _js_for_matchmystery(b, i)
         elif niche == "geopolitics_jh":
             st_type = b.get("scene_type", "border_line_draw")
@@ -1174,6 +1302,16 @@ def compile_v3_payload(
                 for tile in sat.get("tiles", []):
                     if tile.get("img_uri"):
                         preload_uris.append(tile["img_uri"])
+                q = _safe_str(b.get("asset_query"))
+                if q:
+                    wu = fetch_wikimedia_photo_uri(
+                        q, verify_purity=True, niche="geopolitics_jh", shot_type="ground_photo", exclude_uris=used_uris
+                    )
+                    if wu:
+                        assets[f"wiki_{i}"] = wu
+                        preload_uris.append(wu)
+                        used_uris.add(wu)
+            elif st_type == "enclave_micro_map":
                 q = _safe_str(b.get("asset_query"))
                 if q:
                     wu = fetch_wikimedia_photo_uri(
