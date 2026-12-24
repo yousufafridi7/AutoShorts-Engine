@@ -49,8 +49,6 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "cosmic_scale_compare",
         "earth_horizon_impact",
         "pulsar_beam_radar",
-        "ghosted_cutaway_core",
-        "orbital_signal_arcs",
     ),
     "football": (
         "archival_stadium_card",
@@ -210,8 +208,7 @@ def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
             "Channel: ORBX (Space & Astrophysics). Hook with an impossible scale or cosmic shock. "
             "Every beat MUST have `asset_query` = a crisp 2-4 word NASA image archive query "
             "(e.g. 'carina nebula webb', 'black hole', 'neutron star', 'solar flare', 'hubble deep field'). "
-            "Use `metric_big` for numbers like '6B TONS', '14.3M KM'. Use `ghosted_cutaway_core` for interior "
-            "structure/core mechanics and `orbital_signal_arcs` for trajectories/gravitational pull/signals. NEVER write textbook intros."
+            "Use `metric_big` for numbers like '6B TONS', '14.3M KM'. NEVER write textbook intros."
         )
     if niche == "football":
         return (
@@ -615,46 +612,6 @@ for (let k = 0; k < 3; k++) {
 ctx.restore();
 HLP.drawGlowCircle(ctx, bx, by, 58, "#fff", "#f97316", 1);
 svg.appendChild(HLP.svgEl("text", { x: 540, y: 520, "text-anchor": "middle", fill: "#fde047", "font-size": 56, "font-weight": 900 }, P.metric_big));
-"""
-    elif st == "ghosted_cutaway_core":
-        body = r"""
-HLP.drawStarfield(ctx, t, P.idx + 19, 105);
-const p = HLP.clamp(t / Math.max(0.25, dur), 0, 1);
-const floatY = Math.sin(t * 1.9) * 20;
-const r = 245 + Math.sin(t * 1.3) * 14;
-HLP.drawGhostedCutaway(ctx, 540, 825 + floatY, r, t, {
-  shellAlpha: 0.28,
-  coreColor: "#38bdf8",
-  hotColor: "#f97316",
-});
-const ringP = (t * 0.7) % 1;
-ctx.save();
-ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - ringP) * 0.78})`;
-ctx.lineWidth = 4;
-ctx.beginPath(); ctx.ellipse(540, 825 + floatY, r + 40 + ringP * 140, (r + 40 + ringP * 140) * 0.34, -0.18, 0, Math.PI * 2); ctx.stroke();
-ctx.restore();
-HLP.drawKeywordStrip(ctx, 540, 1215, (P.metric_label || "INTERNAL CORE").slice(0, 22).toUpperCase(), Math.min(1, p * 2.2), "#38bdf8", "#020617", 28);
-svg.appendChild(HLP.svgEl("text", { x: 540, y: 1305, "text-anchor": "middle", fill: "#e0f2fe", "font-size": 52, "font-weight": 900 }, P.metric_big));
-"""
-    elif st == "orbital_signal_arcs":
-        body = r"""
-HLP.drawStarfield(ctx, t, P.idx + 23, 110);
-const p = HLP.clamp(t / Math.max(0.25, dur), 0, 1);
-const rot = -28 + t * 44;
-const gy = 875 + Math.sin(t * 1.4) * 16;
-HLP.drawGlobeSignalArcs(ctx, 540, gy, 270, rot, t, {
-  arcs: [
-    { a: [-165, -75], ctrl: [-20, -405], b: [160, -55], color: "#38bdf8" },
-    { a: [-120, 50], ctrl: [35, -315], b: [175, 25], color: "#ffdb26" },
-    { a: [-45, -140], ctrl: [215, -285], b: [130, 110], color: "#f97316" },
-  ]
-});
-ctx.save();
-ctx.strokeStyle = "rgba(186, 230, 253, 0.55)"; ctx.lineWidth = 3.5; ctx.setLineDash([14, 10]);
-ctx.beginPath(); ctx.ellipse(540, gy, 395, 130, 0.14 + Math.sin(t * 0.6) * 0.08, 0, Math.PI * 2); ctx.stroke();
-ctx.restore();
-HLP.drawKeywordStrip(ctx, 540, 1235, (P.left_label + " → " + P.right_label).slice(0, 24).toUpperCase(), Math.min(1, p * 2.2), "#ffdb26", "#020617", 26);
-svg.appendChild(HLP.svgEl("text", { x: 540, y: 1320, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 48, "font-weight": 900 }, P.metric_big));
 """
     else:  # pulsar_beam_radar
         body = r"""

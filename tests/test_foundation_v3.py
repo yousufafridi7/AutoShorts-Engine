@@ -437,11 +437,11 @@ def test_v3_compiler_all_6_niches(monkeypatch: pytest.MonkeyPatch) -> None:
         assert payload["duration"] > 6.0
 
 
-def test_all_40_v3_scene_modules_pass_deterministic_qa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_all_38_v3_scene_modules_pass_deterministic_qa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.engines import v3_compiler
 
     total_modules = sum(len(v) for v in v3_compiler.CHANNEL_SCENE_TYPES.values())
-    assert total_modules == 40
+    assert total_modules == 38
 
     monkeypatch.setattr(v3_compiler, "fetch_nasa_space_photo_uri", lambda *a, **k: "")
     monkeypatch.setattr(v3_compiler, "fetch_wikimedia_photo_uri", lambda *a, **k: "")
