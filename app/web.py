@@ -27,7 +27,14 @@ from flask import (
     url_for,
 )
 
-from app.auto_publish import auto_schedule_video, format_slot_display, get_oauth_status
+from app.auto_publish import (
+    auto_schedule_video,
+    format_slot_display,
+    get_oauth_status,
+    get_schedule_tz,
+    refresh_live_analytics,
+    sync_past_post_ids,
+)
 from app.channels import CHANNELS
 from app.cloud_sync import (
     ensure_video_local,
@@ -72,6 +79,132 @@ DAILY_POST_RATE = sum(int(c.get("daily_quota", 2)) for c in CHANNELS.values())  
 LOW_FACT_THRESHOLD = 14
 LOGIN_WINDOW_SEC = 300
 LOGIN_MAX_ATTEMPTS = 8
+
+
+def _build_schedule_view_data(
+    conn,
+    *,
+    niche_filter: str = "all",
+    state_filter: str = "all",
+) -> dict[str, Any]:
+    """Build calendar-grouped slots and analytics totals for scheduled/posted videos."""
+    sql = """
+        SELECT id, niche, title, status, scheduled_youtube, scheduled_facebook,
+               scheduled_publish_at, yt_video_id, fb_video_id,
+               yt_views, yt_likes, fb_views, fb_likes, analytics_updated_at, updated_at
+        FROM videos
+        WHERE scheduled_youtube = 1 OR scheduled_facebook = 1 OR status = 'scheduled'
+    """
+    params: list[Any] = []
+    if niche_filter and niche_filter != "all":
+        sql += " AND niche = ?"
+        params.append(niche_filter)
+    sql += " ORDER BY COALESCE(scheduled_publish_at, updated_at) DESC, id DESC"
+    rows = conn.execute(sql, params).fetchall()
+
+    tz = get_schedule_tz()
+    tz_label = datetime.now(tz).tzname() or "LOCAL"
+    now_utc = datetime.now(timezone.utc)
+
+    items: list[dict[str, Any]] = []
+    calendar_days: dict[str, dict[str, Any]] = {}
+    total_posted = 0
+    total_scheduled = 0
+    total_yt_views = 0
+    total_fb_views = 0
+    total_yt_likes = 0
+    total_fb_likes = 0
+
+    for r in rows:
+        raw_ts = (r["scheduled_publish_at"] or "").strip() or (r["updated_at"] or "").strip()
+        is_posted = True
+        date_key = "UNSCHEDULED"
+        date_label = "UNSCHEDULED"
+        time_label = "—"
+        slot_hour = -1
+        if raw_ts:
+            try:
+                dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                is_posted = dt <= now_utc
+                local_dt = dt.astimezone(tz)
+                date_key = local_dt.date().isoformat()
+                date_label = local_dt.strftime("%a, %b %d, %Y")
+                time_label = local_dt.strftime("%I:%M %p").lstrip("0") + f" {tz_label}"
+                slot_hour = local_dt.hour
+            except ValueError:
+                pass
+
+        if is_posted:
+            total_posted += 1
+        else:
+            total_scheduled += 1
+
+        if state_filter == "posted" and not is_posted:
+            continue
+        if state_filter == "scheduled" and is_posted:
+            continue
+
+        yt_v = int(r["yt_views"] or 0) if r["yt_views"] is not None else None
+        fb_v = int(r["fb_views"] or 0) if r["fb_views"] is not None else None
+        yt_l = int(r["yt_likes"] or 0) if r["yt_likes"] is not None else None
+        fb_l = int(r["fb_likes"] or 0) if r["fb_likes"] is not None else None
+        total_yt_views += yt_v or 0
+        total_fb_views += fb_v or 0
+        total_yt_likes += yt_l or 0
+        total_fb_likes += fb_l or 0
+
+        ch = CHANNELS.get(r["niche"], {})
+        yt_id = (r["yt_video_id"] or "").strip()
+        fb_id = (r["fb_video_id"] or "").strip()
+        entry = {
+            "id": r["id"],
+            "niche": r["niche"],
+            "brand": ch.get("brand", r["niche"].upper()),
+            "title": (r["title"] or f"Video #{r['id']}").strip(),
+            "is_posted": is_posted,
+            "state_label": "POSTED / LIVE" if is_posted else "SCHEDULED",
+            "date_key": date_key,
+            "date_label": date_label,
+            "time_label": time_label,
+            "slot_hour": slot_hour,
+            "scheduled_youtube": bool(r["scheduled_youtube"]),
+            "scheduled_facebook": bool(r["scheduled_facebook"]),
+            "yt_video_id": yt_id,
+            "fb_video_id": fb_id,
+            "yt_url": f"https://www.youtube.com/shorts/{yt_id}" if yt_id else "",
+            "fb_url": f"https://www.facebook.com/reel/{fb_id}" if fb_id else "",
+            "yt_views": yt_v,
+            "yt_likes": yt_l,
+            "fb_views": fb_v,
+            "fb_likes": fb_l,
+            "analytics_updated_at": r["analytics_updated_at"],
+        }
+        items.append(entry)
+        day_bucket = calendar_days.setdefault(
+            date_key,
+            {"date_key": date_key, "date_label": date_label, "entries": []},
+        )
+        day_bucket["entries"].append(entry)
+
+    sorted_days = sorted(calendar_days.values(), key=lambda d: d["date_key"], reverse=True)
+    for d in sorted_days:
+        d["entries"].sort(key=lambda e: (e["slot_hour"], e["brand"]))
+
+    return {
+        "items": items,
+        "calendar_days": sorted_days,
+        "tz_label": tz_label,
+        "summary": {
+            "total_posted": total_posted,
+            "total_scheduled": total_scheduled,
+            "total_yt_views": total_yt_views,
+            "total_fb_views": total_fb_views,
+            "total_yt_likes": total_yt_likes,
+            "total_fb_likes": total_fb_likes,
+        },
+    }
 
 
 def _safe_title_filename(title: str | None, video_id: int, used_names: set[str] | None = None) -> str:
@@ -1015,12 +1148,69 @@ def create_app(settings: Settings | None = None) -> Flask:
     # Analytics (Phase 8)
     # -----------------------------------------------------------------------
 
+    @flask_app.get("/calendar")
+    @login_required
+    def calendar_page():
+        sync_db_if_stale(cfg.db_path)
+        niche_filter = request.args.get("niche", "all").strip().lower()
+        state_filter = request.args.get("state", "all").strip().lower()
+        with get_connection(cfg.db_path) as conn:
+            data = _build_schedule_view_data(conn, niche_filter=niche_filter, state_filter=state_filter)
+        return render_template(
+            "calendar.html",
+            channels=CHANNELS,
+            niche_filter=niche_filter,
+            state_filter=state_filter,
+            **data,
+        )
+
     @flask_app.get("/analytics")
     @login_required
     def analytics_page():
+        sync_db_if_stale(cfg.db_path)
+        niche_filter = request.args.get("niche", "all").strip().lower()
         with get_connection(cfg.db_path) as conn:
             comparison = get_analytics_comparison(conn)
-        return render_template("analytics.html", comparison=comparison)
+            data = _build_schedule_view_data(conn, niche_filter=niche_filter, state_filter="all")
+        return render_template(
+            "analytics.html",
+            comparison=comparison,
+            channels=CHANNELS,
+            niche_filter=niche_filter,
+            **data,
+        )
+
+    @flask_app.post("/analytics/refresh")
+    @owner_required
+    def refresh_live_analytics_route():
+        niche_filter = (request.form.get("niche") or "all").strip().lower()
+        target_niche = None if niche_filter in ("", "all") else niche_filter
+        with get_connection(cfg.db_path) as conn:
+            res = refresh_live_analytics(conn, niche=target_niche)
+        _sync_up()
+        msg = f"Synced live stats: {res['updated_yt']} YT, {res['updated_fb']} FB."
+        if res["errors"]:
+            msg += f" Errors: {'; '.join(res['errors'][:2])}"
+            flash(msg, "error")
+        else:
+            flash(msg, "success")
+        return redirect(url_for("analytics_page", niche=niche_filter))
+
+    @flask_app.post("/analytics/sync-past")
+    @owner_required
+    def sync_past_posts_route():
+        niche_filter = (request.form.get("niche") or "all").strip().lower()
+        target_niche = None if niche_filter in ("", "all") else niche_filter
+        with get_connection(cfg.db_path) as conn:
+            res = sync_past_post_ids(conn, niche=target_niche)
+        _sync_up()
+        msg = f"Matched past uploads: {res['matched_yt']} YT, {res['matched_fb']} FB."
+        if res["errors"]:
+            msg += f" Errors: {'; '.join(res['errors'][:2])}"
+            flash(msg, "error")
+        else:
+            flash(msg, "success")
+        return redirect(url_for("analytics_page", niche=niche_filter))
 
     @flask_app.post("/analytics/add")
     @owner_required

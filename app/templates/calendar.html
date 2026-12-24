@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}POSTING CALENDAR // AUTOSHORT ENGINE{% endblock %}
+{% block content %}
+
+<div class="hazard-tape">
+  <span>// POSTING CALENDAR &amp; TIME SLOTS ({{ tz_label }})</span>
+  <span>POSTED: {{ summary.total_posted }} &bull; SCHEDULED: {{ summary.total_scheduled }}</span>
+</div>
+
+<div class="card" style="margin-bottom:20px;">
+  <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;">
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+      <a href="{{ url_for('calendar_page', niche='all', state=state_filter) }}"
+         class="btn {{ 'btn-gold' if niche_filter == 'all' else 'btn-muted' }}"
+         style="padding:6px 12px;">ALL CHANNELS</a>
+      {% for key, ch in channels.items() %}
+      <a href="{{ url_for('calendar_page', niche=key, state=state_filter) }}"
+         class="btn {{ 'btn-gold' if niche_filter == key else 'btn-muted' }}"
+         style="padding:6px 12px;">{{ ch.brand }}</a>
+      {% endfor %}
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <a href="{{ url_for('calendar_page', niche=niche_filter, state='all') }}"
+         class="btn {{ '' if state_filter == 'all' else 'btn-muted' }}"
+         style="padding:6px 12px;">ALL</a>
+      <a href="{{ url_for('calendar_page', niche=niche_filter, state='posted') }}"
+         class="btn {{ 'btn-green' if state_filter == 'posted' else 'btn-muted' }}"
+         style="padding:6px 12px;">POSTED / LIVE</a>
+      <a href="{{ url_for('calendar_page', niche=niche_filter, state='scheduled') }}"
+         class="btn {{ 'btn-gold' if state_filter == 'scheduled' else 'btn-muted' }}"
+         style="padding:6px 12px;">SCHEDULED</a>
+    </div>
+  </div>
+</div>
+
+{% for day in calendar_days %}
+<div class="card" style="margin-bottom:18px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--border); padding-bottom:10px; margin-bottom:12px;">
+    <h3 style="font-size:22px; margin:0;">{{ day.date_label }}</h3>
+    <span class="badge">{{ day.entries | length }} SLOTS</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:140px;">Time Slot</th>
+        <th style="width:120px;">Channel</th>
+        <th>Video Title</th>
+        <th style="width:170px;">Platforms</th>
+        <th style="width:130px;">Status</th>
+        <th style="width:150px;">Views</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in day.entries %}
+      <tr>
+        <td style="font-family:var(--font-mono); font-weight:700;">{{ e.time_label }}</td>
+        <td><span class="badge">{{ e.brand }}</span></td>
+        <td style="font-weight:700;">
+          <a href="{{ url_for('review_video', video_id=e.id) }}" style="color:var(--charcoal);">{{ e.title }}</a>
+        </td>
+        <td style="font-family:var(--font-mono); font-size:12px;">
+          {% if e.scheduled_youtube %}
+            {% if e.yt_url %}
+              <a href="{{ e.yt_url }}" target="_blank" rel="noopener" class="badge" style="background:var(--primary); color:#fff;">YT &#8599;</a>
+            {% else %}
+              <span class="badge" style="background:var(--primary); color:#fff;">YT</span>
+            {% endif %}
+          {% endif %}
+          {% if e.scheduled_facebook %}
+            {% if e.fb_url %}
+              <a href="{{ e.fb_url }}" target="_blank" rel="noopener" class="badge" style="background:#1877F2; color:#fff;">FB &#8599;</a>
+            {% else %}
+              <span class="badge" style="background:#1877F2; color:#fff;">FB</span>
+            {% endif %}
+          {% endif %}
+        </td>
+        <td>
+          {% if e.is_posted %}
+            <span class="badge" style="background:var(--green); color:#fff;">POSTED / LIVE</span>
+          {% else %}
+            <span class="badge" style="background:var(--gold); color:#171717;">SCHEDULED</span>
+          {% endif %}
+        </td>
+        <td style="font-family:var(--font-mono); font-size:12px;">
+          {% if e.yt_views is not none or e.fb_views is not none %}
+            YT {{ e.yt_views if e.yt_views is not none else '—' }} &bull; FB {{ e.fb_views if e.fb_views is not none else '—' }}
+          {% else %}
+            <span style="color:var(--muted);">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card">
+  <p style="font-family:var(--font-mono); color:var(--muted);">NO SCHEDULED OR POSTED VIDEOS FOUND FOR THIS FILTER.</p>
+</div>
+{% endfor %}
+
+{% endblock %}

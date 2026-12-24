@@ -72,6 +72,13 @@ CREATE TABLE IF NOT EXISTS videos (
     scheduled_facebook INTEGER NOT NULL DEFAULT 0,
     scheduled_tiktok INTEGER NOT NULL DEFAULT 0,
     scheduled_publish_at TEXT,
+    yt_video_id TEXT,
+    fb_video_id TEXT,
+    yt_views INTEGER,
+    yt_likes INTEGER,
+    fb_views INTEGER,
+    fb_likes INTEGER,
+    analytics_updated_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -184,6 +191,13 @@ def _migrate_niche_check_constraints(conn: sqlite3.Connection) -> None:
                     scheduled_facebook INTEGER NOT NULL DEFAULT 0,
                     scheduled_tiktok INTEGER NOT NULL DEFAULT 0,
                     scheduled_publish_at TEXT,
+                    yt_video_id TEXT,
+                    fb_video_id TEXT,
+                    yt_views INTEGER,
+                    yt_likes INTEGER,
+                    fb_views INTEGER,
+                    fb_likes INTEGER,
+                    analytics_updated_at TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
@@ -218,6 +232,17 @@ def init_db(db_path: Path) -> None:
             conn.execute("ALTER TABLE videos ADD COLUMN scheduled_tiktok INTEGER NOT NULL DEFAULT 0")
         if "scheduled_publish_at" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN scheduled_publish_at TEXT")
+        for col_name, col_def in (
+            ("yt_video_id", "TEXT"),
+            ("fb_video_id", "TEXT"),
+            ("yt_views", "INTEGER"),
+            ("yt_likes", "INTEGER"),
+            ("fb_views", "INTEGER"),
+            ("fb_likes", "INTEGER"),
+            ("analytics_updated_at", "TEXT"),
+        ):
+            if col_name not in cols:
+                conn.execute(f"ALTER TABLE videos ADD COLUMN {col_name} {col_def}")
         if "feedback_note" not in cols:
             conn.execute("ALTER TABLE videos ADD COLUMN feedback_note TEXT")
         fcols = {r["name"] for r in conn.execute("PRAGMA table_info(facts)").fetchall()}

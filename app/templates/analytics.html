@@ -3,8 +3,97 @@
 {% block content %}
 
 <div class="hazard-tape">
-  <span>// PERFORMANCE TELEMETRY &bull; FORMAT VS LAYOUT COMPARISON</span>
-  <span>MANUAL ENTRY + CSV IMPORT</span>
+  <span>// POSTED VIDEOS &amp; LIVE YT / FB ANALYTICS ({{ tz_label }})</span>
+  <span>POSTED: {{ summary.total_posted }} &bull; SCHEDULED: {{ summary.total_scheduled }}</span>
+</div>
+
+<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-bottom:20px;">
+  <div class="card">
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">POSTED / LIVE</div>
+    <div style="font-family:var(--font-poster); font-size:34px; color:var(--green);">{{ summary.total_posted }}</div>
+  </div>
+  <div class="card">
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">SCHEDULED QUEUE</div>
+    <div style="font-family:var(--font-poster); font-size:34px; color:var(--gold);">{{ summary.total_scheduled }}</div>
+  </div>
+  <div class="card">
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">YOUTUBE VIEWS</div>
+    <div style="font-family:var(--font-poster); font-size:34px; color:var(--primary);">{{ summary.total_yt_views }}</div>
+  </div>
+  <div class="card">
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">FACEBOOK VIEWS</div>
+    <div style="font-family:var(--font-poster); font-size:34px;">{{ summary.total_fb_views }}</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:20px;">
+  <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:14px;">
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+      <a href="{{ url_for('analytics_page', niche='all') }}"
+         class="btn {{ 'btn-gold' if niche_filter == 'all' else 'btn-muted' }}"
+         style="padding:6px 12px;">ALL CHANNELS</a>
+      {% for key, ch in channels.items() %}
+      <a href="{{ url_for('analytics_page', niche=key) }}"
+         class="btn {{ 'btn-gold' if niche_filter == key else 'btn-muted' }}"
+         style="padding:6px 12px;">{{ ch.brand }}</a>
+      {% endfor %}
+    </div>
+    {% if current_role == 'owner' %}
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+      <form method="post" action="{{ url_for('sync_past_posts_route') }}" style="display:inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="niche" value="{{ niche_filter }}">
+        <button type="submit" class="btn btn-muted" style="padding:7px 12px;">SYNC PAST POSTS</button>
+      </form>
+      <form method="post" action="{{ url_for('refresh_live_analytics_route') }}" style="display:inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="niche" value="{{ niche_filter }}">
+        <button type="submit" class="btn btn-gold" style="padding:7px 14px;">REFRESH LIVE VIEWS</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Channel</th>
+        <th>Video Title</th>
+        <th>Publish Slot</th>
+        <th>Status</th>
+        <th>YT Views / Likes</th>
+        <th>FB Views / Likes</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in items %}
+      <tr>
+        <td><span class="badge">{{ e.brand }}</span></td>
+        <td style="font-weight:700;">
+          <a href="{{ url_for('review_video', video_id=e.id) }}" style="color:var(--charcoal);">{{ e.title }}</a>
+        </td>
+        <td style="font-family:var(--font-mono); font-size:12px;">{{ e.date_label }} &bull; {{ e.time_label }}</td>
+        <td>
+          {% if e.is_posted %}
+            <span class="badge" style="background:var(--green); color:#fff;">POSTED / LIVE</span>
+          {% else %}
+            <span class="badge" style="background:var(--gold); color:#171717;">SCHEDULED</span>
+          {% endif %}
+        </td>
+        <td style="font-family:var(--font-mono); font-size:12px;">
+          {% if e.yt_url %}<a href="{{ e.yt_url }}" target="_blank" rel="noopener">YT &#8599;</a> {% endif %}
+          {{ e.yt_views if e.yt_views is not none else '—' }} / {{ e.yt_likes if e.yt_likes is not none else '—' }}
+        </td>
+        <td style="font-family:var(--font-mono); font-size:12px;">
+          {% if e.fb_url %}<a href="{{ e.fb_url }}" target="_blank" rel="noopener">FB &#8599;</a> {% endif %}
+          {{ e.fb_views if e.fb_views is not none else '—' }} / {{ e.fb_likes if e.fb_likes is not none else '—' }}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" style="font-family:var(--font-mono); color:var(--muted);">NO POSTED OR SCHEDULED VIDEOS YET.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 
 <div class="grid">
@@ -81,5 +170,3 @@
   </div>
 </div>
 {% endblock %}
-
-

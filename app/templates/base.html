@@ -327,6 +327,7 @@
       </div>
       <div class="nav-links">
         <a href="{{ url_for('dashboard') }}">DASHBOARD</a>
+        <a href="{{ url_for('calendar_page') }}">CALENDAR</a>
         <a href="{{ url_for('analytics_page') }}">ANALYTICS</a>
         <span style="color:var(--muted);">OP: {{ current_user }} [{{ current_role }}]</span>
         <button type="button" id="theme-toggle" class="theme-switch" role="switch" aria-checked="false" aria-label="Toggle dark mode" onclick="toggleTheme()">
