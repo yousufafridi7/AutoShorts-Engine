@@ -180,7 +180,7 @@
   <div id="bulk-sched-progress" class="flash info" style="display:none; font-family:var(--font-mono); font-size:12px;"></div>
   {% if show_batch_schedule_approved %}
   <div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px;">
-    <button type="button" class="btn btn-gold" onclick="scheduleVideoList([{% for v in videos %}{{ v.id }}{% if not loop.last %},{% endif %}{% endfor %}])">AUTO-SCHEDULE ALL ({{ videos|length }})</button>
+    <button type="button" class="btn btn-gold" onclick="scheduleVideoList([{% for v in videos|sort(attribute='id') %}{{ v.id }}{% if not loop.last %},{% endif %}{% endfor %}])">AUTO-SCHEDULE ALL ({{ videos|length }})</button>
   </div>
   {% endif %}
   {% if show_batch_approve %}
@@ -204,7 +204,7 @@
     {% set caption_text = ((v.title or v.fact_title or '') ~ '\n\n' ~ (v.description or '') ~ '\n\n' ~ (v.hashtags or '')) | trim %}
     <tr id="video-row-{{ v.id }}">
       {% if show_batch_approve %}
-      <td><input type="checkbox" class="video-check" name="video_ids" value="{{ v.id }}"></td>
+      <td><input type="checkbox" class="video-check" name="video_ids" value="{{ v.id }}" data-series="{{ v.series_key or '' }}" data-part="{{ v.part_num or 0 }}"></td>
       {% endif %}
       <td style="font-family:var(--font-mono);">#{{ v.id }}</td>
       <td><span class="badge">{{ v.niche }}</span></td>
@@ -305,15 +305,36 @@ function approveAllVisible() {
   const form = document.getElementById("batch-approve-form");
   if (form) form.submit();
 }
+function _sortIdsChronological(cbs) {
+  const items = cbs.map(cb => ({
+    id: parseInt(cb.value, 10),
+    series: cb.getAttribute("data-series") || "",
+    part: parseInt(cb.getAttribute("data-part") || "0", 10)
+  }));
+  const seriesMinId = {};
+  items.forEach(it => {
+    if (it.series) {
+      seriesMinId[it.series] = Math.min(seriesMinId[it.series] || it.id, it.id);
+    }
+  });
+  items.sort((a, b) => {
+    const ka = a.series ? seriesMinId[a.series] : a.id;
+    const kb = b.series ? seriesMinId[b.series] : b.id;
+    if (ka !== kb) return ka - kb;
+    if (a.series && a.series === b.series && a.part !== b.part) return a.part - b.part;
+    return a.id - b.id;
+  });
+  return items.map(it => it.id);
+}
 function scheduleSelectedVideos() {
-  const ids = Array.from(document.querySelectorAll(".video-check:checked")).map(cb => parseInt(cb.value, 10));
-  if (!ids.length) { alert("Select at least one video first."); return; }
-  scheduleVideoList(ids);
+  const cbs = Array.from(document.querySelectorAll(".video-check:checked"));
+  if (!cbs.length) { alert("Select at least one video first."); return; }
+  scheduleVideoList(_sortIdsChronological(cbs));
 }
 function scheduleAllVisible() {
-  const ids = Array.from(document.querySelectorAll(".video-check")).map(cb => parseInt(cb.value, 10));
-  if (!ids.length) return;
-  scheduleVideoList(ids);
+  const cbs = Array.from(document.querySelectorAll(".video-check"));
+  if (!cbs.length) return;
+  scheduleVideoList(_sortIdsChronological(cbs));
 }
 async function scheduleVideoList(ids) {
   const box = document.getElementById("bulk-sched-progress");

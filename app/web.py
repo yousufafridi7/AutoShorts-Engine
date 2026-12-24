@@ -418,7 +418,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             # Revision queue (videos sent back with owner feedback)
             revision_videos = conn.execute(
                 """
-                SELECT v.*, f.title AS fact_title
+                SELECT v.*, f.title AS fact_title, f.series_key, f.part_num
                 FROM videos v JOIN facts f ON f.id = v.fact_id
                 WHERE v.feedback_note IS NOT NULL AND TRIM(v.feedback_note) != ''
                   AND v.status IN ('queued', 'scripted', 'voiced', 'rendered', 'pending_review')
@@ -459,7 +459,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
             videos = conn.execute(
                 f"""
-                SELECT v.*, f.title AS fact_title
+                SELECT v.*, f.title AS fact_title, f.series_key, f.part_num
                 FROM videos v JOIN facts f ON f.id = v.fact_id
                 {where_sql}
                 ORDER BY v.id DESC LIMIT 100
