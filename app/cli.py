@@ -292,6 +292,9 @@ def main() -> None:
                         # Never overwrite approved/downloaded/scheduled states set on Render dashboard!
                         if exists["status"] in ("approved", "downloaded", "scheduled") or exists["scheduled_youtube"] or exists["scheduled_facebook"]:
                             continue
+                        # Never let a rate-limited/deferred queued/scripted/voiced result downgrade an already-rendered pending_review video!
+                        if exists["status"] == "pending_review" and vrow.get("status") in ("queued", "scripted", "voiced"):
+                            continue
                         conn.execute(
                             """
                             UPDATE videos
