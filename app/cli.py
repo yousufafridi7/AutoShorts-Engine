@@ -222,7 +222,12 @@ def main() -> None:
                     for r in rows:
                         if r["id"] in synced_ids:
                             continue
-                        fp = json.loads(r["file_paths"] or "{}")
+                        try:
+                            fp = json.loads((r["file_paths"] or "").strip() or "{}")
+                        except (TypeError, ValueError):
+                            fp = {}
+                        if not isinstance(fp, dict):
+                            fp = {}
                         if fp.get("mp4"):
                             mp4_path = Path(fp["mp4"])
                             if mp4_path.exists():
