@@ -85,7 +85,15 @@ def test_calendar_and_analytics_routes(tmp_path):
     a_html = r_ana.get_data(as_text=True)
     assert "REFRESH LIVE VIEWS" in a_html
     assert "SYNC PAST POSTS" in a_html
+    assert "ALL PLATFORMS" in a_html
+    assert "YOUTUBE" in a_html
+    assert "FACEBOOK" in a_html
+    assert "ORBX" in a_html
+    assert "SNARK." in a_html
     assert "Black Hole Time Warp" in a_html
+    assert "Neutron Star Density" not in a_html
+    assert "ENTER METRICS" not in a_html
+    assert "BY STORY FORMAT" not in a_html
 
 
 def test_refresh_live_analytics_and_sync_past_ids(tmp_path, monkeypatch):

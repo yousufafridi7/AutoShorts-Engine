@@ -163,7 +163,7 @@ def _build_schedule_view_data(
         entry = {
             "id": r["id"],
             "niche": r["niche"],
-            "brand": ch.get("brand", r["niche"].upper()),
+            "brand": ch.get("label", r["niche"].upper()),
             "title": (r["title"] or f"Video #{r['id']}").strip(),
             "is_posted": is_posted,
             "state_label": "POSTED / LIVE" if is_posted else "SCHEDULED",

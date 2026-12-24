@@ -2,171 +2,226 @@
 {% block title %}ANALYTICS // AUTOSHORT ENGINE{% endblock %}
 {% block content %}
 
+<style>
+  .ana-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .seg-group {
+    display: inline-flex;
+    border: 2px solid var(--charcoal);
+    background: var(--paper);
+    overflow: hidden;
+  }
+  html[data-theme="dark"] .seg-group { border-color: var(--border); }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--charcoal);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 7px 12px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+  .seg-btn + .seg-btn { border-left: 2px solid var(--charcoal); }
+  html[data-theme="dark"] .seg-btn + .seg-btn { border-left-color: var(--border); }
+  .seg-btn.active-gold { background: var(--gold); color: #171717; }
+  .seg-btn.active-red { background: var(--primary); color: #fff; }
+  .seg-btn.active-fb { background: #1877F2; color: #fff; }
+</style>
+
 <div class="hazard-tape">
-  <span>// POSTED VIDEOS &amp; LIVE YT / FB ANALYTICS ({{ tz_label }})</span>
-  <span>POSTED: {{ summary.total_posted }} &bull; SCHEDULED: {{ summary.total_scheduled }}</span>
+  <span>// POSTED CONTENT ANALYTICS (<span id="ana-tz-banner">CANADA EST/EDT</span>)</span>
+  <span>POSTED ONLY &bull; LIVE YT &amp; FB TELEMETRY</span>
 </div>
 
 <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-bottom:20px;">
   <div class="card">
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">POSTED / LIVE</div>
-    <div style="font-family:var(--font-poster); font-size:34px; color:var(--green);">{{ summary.total_posted }}</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">POSTED VIDEOS</div>
+    <div id="kpi-posted" style="font-family:var(--font-poster); font-size:34px; color:var(--green);">{{ summary.total_posted }}</div>
   </div>
   <div class="card">
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">SCHEDULED QUEUE</div>
-    <div style="font-family:var(--font-poster); font-size:34px; color:var(--gold);">{{ summary.total_scheduled }}</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);" id="kpi-views-label">TOTAL VIEWS</div>
+    <div id="kpi-views" style="font-family:var(--font-poster); font-size:34px; color:var(--primary);">{{ summary.total_yt_views + summary.total_fb_views }}</div>
   </div>
   <div class="card">
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">YOUTUBE VIEWS</div>
-    <div style="font-family:var(--font-poster); font-size:34px; color:var(--primary);">{{ summary.total_yt_views }}</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);" id="kpi-likes-label">TOTAL LIKES</div>
+    <div id="kpi-likes" style="font-family:var(--font-poster); font-size:34px; color:var(--gold);">{{ summary.total_yt_likes + summary.total_fb_likes }}</div>
   </div>
   <div class="card">
-    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">FACEBOOK VIEWS</div>
-    <div style="font-family:var(--font-poster); font-size:34px;">{{ summary.total_fb_views }}</div>
+    <div style="font-family:var(--font-mono); font-size:11px; color:var(--muted);">AVG VIEWS / POST</div>
+    <div id="kpi-avg" style="font-family:var(--font-poster); font-size:34px;">0</div>
   </div>
 </div>
 
 <div class="card" style="margin-bottom:20px;">
-  <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:14px;">
-    <div style="display:flex; flex-wrap:wrap; gap:8px;">
-      <a href="{{ url_for('analytics_page', niche='all') }}"
-         class="btn {{ 'btn-gold' if niche_filter == 'all' else 'btn-muted' }}"
-         style="padding:6px 12px;">ALL CHANNELS</a>
-      {% for key, ch in channels.items() %}
-      <a href="{{ url_for('analytics_page', niche=key) }}"
-         class="btn {{ 'btn-gold' if niche_filter == key else 'btn-muted' }}"
-         style="padding:6px 12px;">{{ ch.brand }}</a>
-      {% endfor %}
+  <div class="ana-controls" style="margin-bottom:12px;">
+    <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+      <div class="seg-group" role="group" aria-label="Platform switch">
+        <button type="button" class="seg-btn active-gold" id="plat-all" onclick="setPlat('all')">ALL PLATFORMS</button>
+        <button type="button" class="seg-btn" id="plat-youtube" onclick="setPlat('youtube')">YOUTUBE</button>
+        <button type="button" class="seg-btn" id="plat-facebook" onclick="setPlat('facebook')">FACEBOOK</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Timezone switch">
+        <button type="button" class="seg-btn active-gold" id="ana-tz-est" onclick="setAnaTz('America/Toronto')">CANADA (EST/EDT)</button>
+        <button type="button" class="seg-btn" id="ana-tz-pst" onclick="setAnaTz('America/Los_Angeles')">PST (LA)</button>
+      </div>
     </div>
     {% if current_role == 'owner' %}
     <div style="display:flex; flex-wrap:wrap; gap:8px;">
       <form method="post" action="{{ url_for('sync_past_posts_route') }}" style="display:inline;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="niche" value="{{ niche_filter }}">
+        <input type="hidden" name="niche" id="sync-niche-input" value="{{ niche_filter }}">
         <button type="submit" class="btn btn-muted" style="padding:7px 12px;">SYNC PAST POSTS</button>
       </form>
       <form method="post" action="{{ url_for('refresh_live_analytics_route') }}" style="display:inline;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="niche" value="{{ niche_filter }}">
+        <input type="hidden" name="niche" id="refresh-niche-input" value="{{ niche_filter }}">
         <button type="submit" class="btn btn-gold" style="padding:7px 14px;">REFRESH LIVE VIEWS</button>
       </form>
     </div>
     {% endif %}
   </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Channel</th>
-        <th>Video Title</th>
-        <th>Publish Slot</th>
-        <th>Status</th>
-        <th>YT Views / Likes</th>
-        <th>FB Views / Likes</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for e in items %}
-      <tr>
-        <td><span class="badge">{{ e.brand }}</span></td>
-        <td style="font-weight:700;">
-          <a href="{{ url_for('review_video', video_id=e.id) }}" style="color:var(--charcoal);">{{ e.title }}</a>
-        </td>
-        <td style="font-family:var(--font-mono); font-size:12px;">{{ e.date_label }} &bull; {{ e.time_label }}</td>
-        <td>
-          {% if e.is_posted %}
-            <span class="badge" style="background:var(--green); color:#fff;">POSTED / LIVE</span>
-          {% else %}
-            <span class="badge" style="background:var(--gold); color:#171717;">SCHEDULED</span>
-          {% endif %}
-        </td>
-        <td style="font-family:var(--font-mono); font-size:12px;">
-          {% if e.yt_url %}<a href="{{ e.yt_url }}" target="_blank" rel="noopener">YT &#8599;</a> {% endif %}
-          {{ e.yt_views if e.yt_views is not none else '—' }} / {{ e.yt_likes if e.yt_likes is not none else '—' }}
-        </td>
-        <td style="font-family:var(--font-mono); font-size:12px;">
-          {% if e.fb_url %}<a href="{{ e.fb_url }}" target="_blank" rel="noopener">FB &#8599;</a> {% endif %}
-          {{ e.fb_views if e.fb_views is not none else '—' }} / {{ e.fb_likes if e.fb_likes is not none else '—' }}
-        </td>
-      </tr>
-      {% else %}
-      <tr><td colspan="6" style="font-family:var(--font-mono); color:var(--muted);">NO POSTED OR SCHEDULED VIDEOS YET.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px;">
+    <button type="button" class="btn btn-gold ana-ch-btn" data-niche="all" onclick="setAnaNiche('all')" style="padding:6px 12px;">ALL CHANNELS</button>
+    {% for key, ch in channels.items() %}
+    <button type="button" class="btn btn-muted ana-ch-btn" data-niche="{{ key }}" onclick="setAnaNiche('{{ key }}')" style="padding:6px 12px;">{{ ch.label }}</button>
+    {% endfor %}
+  </div>
+
+  <div id="ana-table-wrap"></div>
 </div>
 
-<div class="grid">
-  <div class="card">
-    <h3 style="font-size:20px; margin-bottom:12px;">ENTER METRICS</h3>
-    <form method="post" action="{{ url_for('add_analytics_route') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="grid">
-        <label>Video ID
-          <input type="number" name="video_id" min="1" required>
-        </label>
-        <label>Platform
-          <select name="platform">
-            <option value="youtube">youtube</option>
-            <option value="facebook">facebook</option>
-          </select>
-        </label>
-      </div>
-      <div class="grid">
-        <label>Views
-          <input type="number" name="views" min="0" required>
-        </label>
-        <label>Avg % Viewed
-          <input type="number" step="0.1" min="0" max="200" name="avg_pct_viewed" required>
-        </label>
-      </div>
-      <button type="submit" class="btn btn-gold">SAVE METRIC</button>
-    </form>
-  </div>
+<script id="analytics-seed-json" type="application/json">{{ items | selectattr("is_posted") | list | tojson }}</script>
+<script>
+(function () {
+  var POSTED_ITEMS = JSON.parse(document.getElementById('analytics-seed-json').textContent || '[]');
+  var state = {
+    plat: 'all',
+    niche: '{{ niche_filter or "all" }}',
+    tz: (function () {
+      try { return localStorage.getItem('autoshorts_cal_tz') || 'America/Toronto'; } catch (e) { return 'America/Toronto'; }
+    })()
+  };
 
-  <div class="card">
-    <h3 style="font-size:20px; margin-bottom:12px;">CSV IMPORT (video_id,platform,views,avg_pct_viewed)</h3>
-    <form method="post" action="{{ url_for('import_analytics_csv_route') }}" enctype="multipart/form-data">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="file" name="csv_file" accept=".csv" required style="margin-bottom:12px;">
-      <button type="submit" class="btn">IMPORT ANALYTICS CSV</button>
-    </form>
-  </div>
-</div>
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
 
-<div class="grid">
-  <div class="card">
-    <h3 style="font-size:22px; margin-bottom:12px;">BY STORY FORMAT</h3>
-    <table>
-      <tr><th>Format</th><th>Entries</th><th>Avg Views</th><th>Avg % Viewed</th></tr>
-      {% for row in comparison.by_format %}
-      <tr>
-        <td><span class="badge">{{ row.key }}</span></td>
-        <td style="font-family:var(--font-mono);">{{ row.entries }}</td>
-        <td style="font-family:var(--font-mono); font-weight:700;">{{ row.avg_views }}</td>
-        <td style="font-family:var(--font-mono); color:var(--primary); font-weight:700;">{{ row.avg_pct_viewed }}%</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="4" style="font-family:var(--font-mono); color:var(--muted);">NO DATA YET.</td></tr>
-      {% endfor %}
-    </table>
-  </div>
+  function fmtPosted(isoStr, tz) {
+    if (!isoStr) return '—';
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return '—';
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short'
+    }).format(d);
+  }
 
-  <div class="card">
-    <h3 style="font-size:22px; margin-bottom:12px;">BY LEAD LAYOUT</h3>
-    <table>
-      <tr><th>Layout</th><th>Entries</th><th>Avg Views</th><th>Avg % Viewed</th></tr>
-      {% for row in comparison.by_layout %}
-      <tr>
-        <td><span class="badge">{{ row.key }}</span></td>
-        <td style="font-family:var(--font-mono);">{{ row.entries }}</td>
-        <td style="font-family:var(--font-mono); font-weight:700;">{{ row.avg_views }}</td>
-        <td style="font-family:var(--font-mono); color:var(--primary); font-weight:700;">{{ row.avg_pct_viewed }}%</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="4" style="font-family:var(--font-mono); color:var(--muted);">NO DATA YET.</td></tr>
-      {% endfor %}
-    </table>
-  </div>
-</div>
+  function render() {
+    document.getElementById('ana-tz-banner').textContent = state.tz === 'America/Toronto' ? 'CANADA EST/EDT' : 'PST / PDT (LA)';
+    document.getElementById('ana-tz-est').className = 'seg-btn' + (state.tz === 'America/Toronto' ? ' active-gold' : '');
+    document.getElementById('ana-tz-pst').className = 'seg-btn' + (state.tz === 'America/Los_Angeles' ? ' active-gold' : '');
+
+    document.getElementById('plat-all').className = 'seg-btn' + (state.plat === 'all' ? ' active-gold' : '');
+    document.getElementById('plat-youtube').className = 'seg-btn' + (state.plat === 'youtube' ? ' active-red' : '');
+    document.getElementById('plat-facebook').className = 'seg-btn' + (state.plat === 'facebook' ? ' active-fb' : '');
+
+    document.querySelectorAll('.ana-ch-btn').forEach(function (b) {
+      b.className = 'btn ' + (b.getAttribute('data-niche') === state.niche ? 'btn-gold' : 'btn-muted') + ' ana-ch-btn';
+    });
+    var sn = document.getElementById('sync-niche-input');
+    var rn = document.getElementById('refresh-niche-input');
+    if (sn) sn.value = state.niche;
+    if (rn) rn.value = state.niche;
+
+    var filtered = POSTED_ITEMS.filter(function (e) {
+      if (state.niche !== 'all' && e.niche !== state.niche) return false;
+      if (state.plat === 'youtube' && !e.scheduled_youtube) return false;
+      if (state.plat === 'facebook' && !e.scheduled_facebook) return false;
+      return true;
+    });
+
+    var totViews = 0;
+    var totLikes = 0;
+    filtered.forEach(function (e) {
+      if (state.plat === 'youtube') {
+        totViews += (e.yt_views || 0);
+        totLikes += (e.yt_likes || 0);
+      } else if (state.plat === 'facebook') {
+        totViews += (e.fb_views || 0);
+        totLikes += (e.fb_likes || 0);
+      } else {
+        totViews += (e.yt_views || 0) + (e.fb_views || 0);
+        totLikes += (e.yt_likes || 0) + (e.fb_likes || 0);
+      }
+    });
+
+    document.getElementById('kpi-posted').textContent = filtered.length;
+    document.getElementById('kpi-views-label').textContent = state.plat === 'youtube' ? 'YOUTUBE VIEWS' : (state.plat === 'facebook' ? 'FACEBOOK VIEWS' : 'TOTAL VIEWS');
+    document.getElementById('kpi-likes-label').textContent = state.plat === 'youtube' ? 'YOUTUBE LIKES' : (state.plat === 'facebook' ? 'FACEBOOK LIKES' : 'TOTAL LIKES');
+    document.getElementById('kpi-views').textContent = totViews.toLocaleString();
+    document.getElementById('kpi-likes').textContent = totLikes.toLocaleString();
+    document.getElementById('kpi-avg').textContent = filtered.length ? Math.round(totViews / filtered.length).toLocaleString() : '0';
+
+    if (!filtered.length) {
+      document.getElementById('ana-table-wrap').innerHTML =
+        '<p style="font-family:var(--font-mono); color:var(--muted);">NO POSTED CONTENT FOR THIS CHANNEL / PLATFORM YET.</p>';
+      return;
+    }
+
+    var showYt = state.plat === 'all' || state.plat === 'youtube';
+    var showFb = state.plat === 'all' || state.plat === 'facebook';
+
+    var rows = filtered.map(function (e) {
+      var ytCell = '';
+      if (showYt) {
+        var ytLink = e.yt_url ? '<a href="' + esc(e.yt_url) + '" target="_blank" rel="noopener" class="badge" style="background:var(--primary); color:#fff;">YT &#8599;</a> ' : '';
+        var ytStats = (e.yt_views !== null ? e.yt_views.toLocaleString() : '—') + ' / ' + (e.yt_likes !== null ? e.yt_likes.toLocaleString() : '—');
+        ytCell = '<td style="font-family:var(--font-mono); font-size:12px;">' + ytLink + ytStats + '</td>';
+      }
+      var fbCell = '';
+      if (showFb) {
+        var fbLink = e.fb_url ? '<a href="' + esc(e.fb_url) + '" target="_blank" rel="noopener" class="badge" style="background:#1877F2; color:#fff;">FB &#8599;</a> ' : '';
+        var fbStats = (e.fb_views !== null ? e.fb_views.toLocaleString() : '—') + ' / ' + (e.fb_likes !== null ? e.fb_likes.toLocaleString() : '—');
+        fbCell = '<td style="font-family:var(--font-mono); font-size:12px;">' + fbLink + fbStats + '</td>';
+      }
+      return '<tr>' +
+        '<td><span class="badge">' + esc(e.brand) + '</span></td>' +
+        '<td style="font-weight:700;"><a href="/review/' + e.id + '" style="color:var(--charcoal);">' + esc(e.title) + '</a></td>' +
+        '<td style="font-family:var(--font-mono); font-size:12px;">' + esc(fmtPosted(e.publish_iso, state.tz)) + '</td>' +
+        ytCell + fbCell +
+        '</tr>';
+    }).join('');
+
+    document.getElementById('ana-table-wrap').innerHTML =
+      '<table><thead><tr>' +
+      '<th style="width:125px;">Channel</th>' +
+      '<th>Posted Video Title</th>' +
+      '<th style="width:200px;">Posted At</th>' +
+      (showYt ? '<th style="width:170px;">YT Views / Likes</th>' : '') +
+      (showFb ? '<th style="width:170px;">FB Views / Likes</th>' : '') +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  window.setPlat = function (p) { state.plat = p; render(); };
+  window.setAnaNiche = function (n) { state.niche = n; render(); };
+  window.setAnaTz = function (tz) {
+    state.tz = tz;
+    try { localStorage.setItem('autoshorts_cal_tz', tz); } catch (e) {}
+    render();
+  };
+
+  render();
+})();
+</script>
+
 {% endblock %}

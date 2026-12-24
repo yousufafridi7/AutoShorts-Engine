@@ -177,7 +177,7 @@
   <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
     <button type="button" class="btn btn-gold ch-filter-btn" data-niche="all" onclick="setNiche('all')" style="padding:6px 12px;">ALL CHANNELS</button>
     {% for key, ch in channels.items() %}
-    <button type="button" class="btn btn-muted ch-filter-btn" data-niche="{{ key }}" onclick="setNiche('{{ key }}')" style="padding:6px 12px;">{{ ch.brand }}</button>
+    <button type="button" class="btn btn-muted ch-filter-btn" data-niche="{{ key }}" onclick="setNiche('{{ key }}')" style="padding:6px 12px;">{{ ch.label }}</button>
     {% endfor %}
   </div>
 </div>
