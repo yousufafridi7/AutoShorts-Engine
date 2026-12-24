@@ -220,6 +220,8 @@
 <script>
 (function () {
   var RAW_ITEMS = JSON.parse(document.getElementById('calendar-seed-json').textContent || '[]');
+  var IS_OWNER = {{ 'true' if current_role == 'owner' else 'false' }};
+  var CSRF_TOKEN = {{ csrf_token() | tojson }};
   var state = {
     tz: (function () {
       try { return localStorage.getItem('autoshorts_cal_tz') || 'America/Toronto'; } catch (e) { return 'America/Toronto'; }
@@ -296,20 +298,20 @@
         fbBadge = e.fb_url
           ? '<a href="' + esc(e.fb_url) + '" target="_blank" rel="noopener" class="badge" style="background:#1877F2; color:#fff;">FB &#8599;</a>'
           : '<span class="badge" style="background:#1877F2; color:#fff;">FB</span>';
+      } else if (IS_OWNER && e.scheduled_youtube) {
+        fbBadge = '<form method="post" action="/calendar/retry-fb/' + e.id + '" style="display:inline; margin-left:4px;">' +
+          '<input type="hidden" name="csrf_token" value="' + esc(CSRF_TOKEN) + '">' +
+          '<button type="submit" class="badge" style="background:var(--surface); color:var(--charcoal); border:1px solid var(--border); cursor:pointer;">+ RETRY FB</button></form>';
       }
       var statusBadge = e.is_posted
         ? '<span class="badge" style="background:var(--green); color:#fff;">POSTED / LIVE</span>'
         : '<span class="badge" style="background:var(--gold); color:#171717;">SCHEDULED</span>';
-      var viewsTxt = (e.yt_views !== null || e.fb_views !== null)
-        ? ('YT ' + (e.yt_views !== null ? e.yt_views : '—') + ' &bull; FB ' + (e.fb_views !== null ? e.fb_views : '—'))
-        : '<span style="color:var(--muted);">—</span>';
       return '<tr>' +
         '<td style="font-family:var(--font-mono); font-weight:700;">' + esc(e.timeLabel) + '</td>' +
         '<td><span class="badge">' + esc(e.brand) + '</span></td>' +
         '<td style="font-weight:700;"><a href="/review/' + e.id + '" style="color:var(--charcoal);">' + esc(e.title) + '</a></td>' +
         '<td style="font-family:var(--font-mono); font-size:12px;">' + ytBadge + fbBadge + '</td>' +
         '<td>' + statusBadge + '</td>' +
-        '<td style="font-family:var(--font-mono); font-size:12px;">' + viewsTxt + '</td>' +
         '</tr>';
     }).join('');
     return '<table><thead><tr>' +
@@ -318,7 +320,6 @@
       '<th>Video Title</th>' +
       '<th style="width:160px;">Platforms</th>' +
       '<th style="width:130px;">Status</th>' +
-      '<th style="width:140px;">Views</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table>';
   }
 

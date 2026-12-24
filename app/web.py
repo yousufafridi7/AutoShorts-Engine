@@ -1167,6 +1167,42 @@ def create_app(settings: Settings | None = None) -> Flask:
             **data,
         )
 
+    @flask_app.post("/calendar/retry-fb/<int:video_id>")
+    @owner_required
+    def retry_calendar_fb_route(video_id: int):
+        with get_connection(cfg.db_path) as conn:
+            row = conn.execute("SELECT id, niche, file_paths, scheduled_publish_at FROM videos WHERE id = ?", (video_id,)).fetchone()
+            if row is None:
+                flash(f"Video #{video_id} not found.", "error")
+                return redirect(url_for("calendar_page"))
+            fps = json.loads(row["file_paths"] or "{}")
+            mp4_path = ensure_video_local(row["niche"], video_id, fps.get("mp4"), cfg.output_dir)
+            pub_at = None
+            raw_ts = (row["scheduled_publish_at"] or "").strip()
+            if raw_ts:
+                try:
+                    dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    if dt > datetime.now(timezone.utc) + timedelta(minutes=15):
+                        pub_at = dt.isoformat()
+                except ValueError:
+                    pass
+            res = auto_schedule_video(
+                conn,
+                video_id,
+                platforms=("facebook",),
+                publish_at=pub_at,
+                mp4_override=mp4_path,
+            )
+        _sync_up()
+        fb_res = (res.get("results") or {}).get("facebook") or {}
+        if fb_res.get("ok"):
+            flash(f"Facebook Reel scheduled for video #{video_id}!", "success")
+        else:
+            flash(f"Facebook retry failed for #{video_id}: {fb_res.get('error') or 'Unknown error'}", "error")
+        return redirect(url_for("calendar_page"))
+
     @flask_app.get("/analytics")
     @login_required
     def analytics_page():
