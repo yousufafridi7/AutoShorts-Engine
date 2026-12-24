@@ -136,7 +136,7 @@ def enforce_channel_layouts(script: "ScriptJSON", niche: str) -> "ScriptJSON":
     allowed_set = set(allowed)
     prev_layout = ""
     cursor = 0
-    for sc in script.scenes:
+    for idx, sc in enumerate(script.scenes):
         if sc.layout not in allowed_set or sc.layout == prev_layout:
             picked = None
             for offset in range(len(allowed)):
@@ -146,6 +146,9 @@ def enforce_channel_layouts(script: "ScriptJSON", niche: str) -> "ScriptJSON":
                     cursor = (cursor + offset + 1) % len(allowed)
                     break
             sc.layout = picked or allowed[0]
+        if not sc.sound_events:
+            sfx_type = "thud" if idx == 0 else ("reveal" if idx == len(script.scenes) - 1 else "whoosh")
+            sc.sound_events = [SoundEvent(at_sec=0.0, type=sfx_type)]
         prev_layout = sc.layout
     return script
 
@@ -614,16 +617,16 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
 4. Structure the 40-70s story using the Triple Hook + Open-Loop Retention Method:
    - 01 THE CONTEXT (Hook + Scene 1): Punchy 7-12 word intriguing/clickbaity hook that opens a curiosity loop, immediately followed by Scene 1 setting the stakes.
    - 02 THE LEAN + THEORETICAL WHAT-IF (Scenes 2-3): Escalate tension AND include 1 mind-bending, scientifically grounded theoretical consequence ("Theoretically, if this came near Earth / in modern football, it could...") so the viewer stays hooked to find out what it could actually do!
-   - 03 CONTRARIAN SNAPBACK (Final Scene): Pay off the open loop with the most shocking reveal, and set parameters.light_flip = true on that scene.
+   - 03 CONTRARIAN SNAPBACK + SEAMLESS LOOP (Final Scene): Pay off the open loop with the most shocking reveal, set `parameters.light_flip = true`, and end with a tight punchline that flows naturally back into the opening hook (NO generic "Follow for more" or "Subscribe" filler).
    - Set parameters.mood = "scary" on dark/dangerous space or intense moments so the visuals render a dark storm/eclipse mood.
 5. ON-SCREEN TEXT BUDGET: Keep `kinetic_headline.headline` to 3-6 punchy words MAX (never a full sentence or long catalog ID) and `subtext` to <= 6 words so on-screen text stays clean, centered, and never overlaps animations.
 6. The lead/primary layout MUST be "{lead_layout}".
 7. Available layouts for scenes (STRICT — use ONLY these upgraded layouts, NEVER vs_split/ranked_list/image_parallax): {json.dumps(available_layouts)}
 {channel_visual_rule}
-8. Target total narration: 40-80 seconds when spoken at normal pace (~2.3-2.6 words/sec, roughly 95-190 words total across hook + scenes).
+8. Target total narration: 34-54 seconds when spoken at brisk Shorts pace (~2.5-2.7 words/sec, roughly 85-145 words total across hook + scenes) so animations stay fast and retention stays high.
 9. {hook_instruction}
    - NEVER repeat the hook sentence inside Scene 1's narration — Scene 1 must immediately advance the story!
-10. Each scene needs: layout ID, narration text (25-45 words), layout parameters, and optional sound events.
+10. Each scene needs: layout ID, concise punchy narration (15-28 words so each visual animation stays dynamic and never stalls), layout parameters, and at least 1 `sound_events` trigger (`at_sec: 0.0`, type `'whoosh'`, `'thud'`, or `'reveal'`) synced to the visual reveal.
 11. IMPORTANT: Never put framework labels like "THE CONTEXT", "THE LEAN", or "THE SNAPBACK" as on-screen text — use real topic labels!
 12. Layout parameters vary by layout:
    - kinetic_headline: kicker (short label), headline (main text), subtext (optional detail)
