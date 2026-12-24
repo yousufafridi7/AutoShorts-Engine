@@ -497,7 +497,7 @@ def _get_gemini_client(api_key: str | None = None):
         raise ValueError("GEMINI_API_KEY not set in .env")
     return genai.Client(
         api_key=key,
-        http_options=types.HttpOptions(api_version="v1beta"),
+        http_options=types.HttpOptions(api_version="v1beta", timeout=45000),
     )
 
 
@@ -522,7 +522,7 @@ def _call_with_key_rotation(fn, fallback_fn=None, rounds: int = 2, retry_delay: 
             except Exception as exc:
                 msg = str(exc)
                 last_exc = exc
-                if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "504", "UNAVAILABLE", "DEADLINE_EXCEEDED", "timed out", "Timeout")):
                     continue
                 raise
         if round_idx + 1 < rounds and retry_delay > 0:
@@ -535,7 +535,7 @@ def _call_with_key_rotation(fn, fallback_fn=None, rounds: int = 2, retry_delay: 
             except Exception as exc:
                 msg = str(exc)
                 last_exc = exc
-                if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")):
+                if any(tok in msg for tok in ("429", "RESOURCE_EXHAUSTED", "503", "504", "UNAVAILABLE", "DEADLINE_EXCEEDED", "timed out", "Timeout")):
                     continue
                 raise
     raise last_exc
@@ -597,6 +597,23 @@ def _build_writer_prompt(
         if feedback_note and feedback_note.strip()
         else ""
     )
+    part_num = fact.get("part_num")
+    total_parts = fact.get("total_parts")
+    is_multipart_mid = (
+        (niche == "dark_anime" and (not total_parts or not part_num or int(part_num) < int(total_parts)))
+        or (total_parts and part_num and int(part_num) < int(total_parts))
+    )
+    if is_multipart_mid:
+        next_part = (int(part_num) + 1) if part_num else 2
+        ending_rule = (
+            f"   - 03 CLIFFHANGER + NEXT PART CTA (Final Scene): Cut right at the darkest peak of tension, set `parameters.light_flip = true`, "
+            f"and end with a chilling cliffhanger + crisp CTA like 'Follow for Part {next_part}.' (NEVER use generic 'Subscribe for more facts')."
+        )
+    else:
+        ending_rule = (
+            "   - 03 CONTRARIAN SNAPBACK + SEAMLESS LOOP (Final Scene): Pay off the open loop with the most shocking reveal, set `parameters.light_flip = true`, "
+            "and end with a tight punchline that flows naturally back into the opening hook (NO generic 'Follow for more' or 'Subscribe' filler)."
+        )
 
     return f"""You are a scriptwriter for short vertical fact videos (YouTube Shorts / Reels).
 Write a script for a {niche} facts channel in the "{story_format}" format.
@@ -614,10 +631,10 @@ RULES (TRIPLE HOOK RETENTION + THEORETICAL WHAT-IF STRUCTURE):
 1. Use ONLY real facts/numbers/names from the record above. Do NOT invent fake historical stats, dates, or fake quotes.
 2. Every concrete number and named entity MUST exist in the fact record (except clearly-framed theoretical comparisons like "theoretically", "could", "imagine").
 3. NO UGLY CATALOG CODES IN HOOK OR HEADLINE: Never open the hook or `kinetic_headline.headline` with alphanumeric catalog IDs (like `SIMP J01365663+0933473`, `PSR B1257+12`, etc.). Frame it as an intriguing mystery first ("A rogue mystery planet...", "A pitch-black alien world..."), and only mention the short/readable name later if needed.
-4. Structure the 40-70s story using the Triple Hook + Open-Loop Retention Method:
+4. Structure the story using the Triple Hook + Open-Loop Retention Method:
    - 01 THE CONTEXT (Hook + Scene 1): Punchy 7-12 word intriguing/clickbaity hook that opens a curiosity loop, immediately followed by Scene 1 setting the stakes.
    - 02 THE LEAN + THEORETICAL WHAT-IF (Scenes 2-3): Escalate tension AND include 1 mind-bending, scientifically grounded theoretical consequence ("Theoretically, if this came near Earth / in modern football, it could...") so the viewer stays hooked to find out what it could actually do!
-   - 03 CONTRARIAN SNAPBACK + SEAMLESS LOOP (Final Scene): Pay off the open loop with the most shocking reveal, set `parameters.light_flip = true`, and end with a tight punchline that flows naturally back into the opening hook (NO generic "Follow for more" or "Subscribe" filler).
+{ending_rule}
    - Set parameters.mood = "scary" on dark/dangerous space or intense moments so the visuals render a dark storm/eclipse mood.
 5. ON-SCREEN TEXT BUDGET: Keep `kinetic_headline.headline` to 3-6 punchy words MAX (never a full sentence or long catalog ID) and `subtext` to <= 6 words so on-screen text stays clean, centered, and never overlaps animations.
 6. The lead/primary layout MUST be "{lead_layout}".
@@ -755,6 +772,44 @@ SCRIPT JSON: {script.model_dump_json()}"""
     return response.parsed or ScriptJSON.model_validate_json(response.text)
 
 
+def validate_script_retention(script: ScriptJSON, niche: str, fact: dict[str, Any]) -> list[str]:
+    """Deterministic Script Quality Gate: checks pacing, AI clichés, and niche-specific endings."""
+    issues: list[str] = []
+    hook_w = len((script.hook or "").split())
+    if hook_w < 5 or hook_w > 18:
+        issues.append(f"Hook must be 6-16 words (got {hook_w}).")
+
+    total_w = hook_w + sum(len((s.narration or "").split()) for s in script.scenes)
+    if total_w < 65 or total_w > 160:
+        issues.append(f"Total narration must be 75-150 words for 34-54s Shorts pacing (got {total_w}).")
+
+    for i, s in enumerate(script.scenes, 1):
+        sw = len((s.narration or "").split())
+        if sw > 34:
+            issues.append(f"Scene {i} has {sw} words (max 28-30 words so animations stay dynamic).")
+
+    full_txt = " ".join([script.hook or ""] + [s.narration or "" for s in script.scenes]).lower()
+    for cliche in ("did you know", "in a world where", "have you ever wondered", "subscribe for more"):
+        if cliche in full_txt:
+            issues.append(f"Remove AI cliché '{cliche}'.")
+
+    part_num = fact.get("part_num")
+    total_parts = fact.get("total_parts")
+    is_multipart_mid = (
+        (niche == "dark_anime" and (not total_parts or not part_num or int(part_num) < int(total_parts)))
+        or (total_parts and part_num and int(part_num) < int(total_parts))
+    )
+    last_nar = (script.scenes[-1].narration if script.scenes else "").lower()
+    if is_multipart_mid:
+        if not any(tok in last_nar for tok in ("part", "next", "follow")):
+            next_p = (int(part_num) + 1) if part_num else 2
+            issues.append(f"Multi-part episode must end with cliffhanger + 'Follow for Part {next_p}.'")
+    else:
+        if "follow for more" in last_nar:
+            issues.append("Standalone Short should end with a seamless loop/payoff, not 'Follow for more'.")
+    return issues
+
+
 def generate_script(
     fact: dict[str, Any],
     story_format: str,
@@ -763,7 +818,7 @@ def generate_script(
     winning_hook: str | None = None,
     feedback_note: str | None = None,
 ) -> ScriptJSON:
-    """Call Gemini writer model to generate structured script JSON."""
+    """Call Gemini writer model to generate structured script JSON, with retention quality gate."""
     from google.genai import types
     settings = get_settings()
     prompt = _build_writer_prompt(
@@ -783,11 +838,30 @@ def generate_script(
         ),
     )
 
-    if response.parsed:
-        return response.parsed
-
-    # Fallback: parse text manually
-    return ScriptJSON.model_validate_json(response.text)
+    script = response.parsed or ScriptJSON.model_validate_json(response.text)
+    issues = validate_script_retention(script, niche, fact)
+    if issues:
+        polish_prompt = (
+            f"{prompt}\n\n"
+            f"PREVIOUS DRAFT FAILED THESE QUALITY CHECKS — FIX ALL OF THEM NOW:\n"
+            + "\n".join(f"- {iss}" for iss in issues)
+            + f"\n\nPREVIOUS DRAFT JSON:\n{script.model_dump_json()}"
+        )
+        try:
+            r2 = _generate_with_fallback(
+                model=settings.gemini_writer_model,
+                fallback_model="gemini-3.5-flash-lite",
+                contents=polish_prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ScriptJSON,
+                    temperature=0.5,
+                ),
+            )
+            script = r2.parsed or ScriptJSON.model_validate_json(r2.text)
+        except Exception:
+            pass
+    return script
 
 
 # ---------------------------------------------------------------------------
