@@ -95,6 +95,12 @@ def test_calendar_and_analytics_routes(tmp_path):
     assert "ENTER METRICS" not in a_html
     assert "BY STORY FORMAT" not in a_html
 
+    # Verify /calendar/retry-fb/<id> route does not 500 even when MP4/OAuth missing
+    with client.session_transaction() as sess:
+        sess["csrf_token"] = "tok123"
+    r_retry = client.post("/calendar/retry-fb/2", data={"csrf_token": "tok123"}, follow_redirects=True)
+    assert r_retry.status_code == 200
+
 
 def test_refresh_live_analytics_and_sync_past_ids(tmp_path, monkeypatch):
     db_path = tmp_path / "sync.db"
