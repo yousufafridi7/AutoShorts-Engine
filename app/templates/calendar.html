@@ -2,101 +2,450 @@
 {% block title %}POSTING CALENDAR // AUTOSHORT ENGINE{% endblock %}
 {% block content %}
 
+<style>
+  .cal-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .seg-group {
+    display: inline-flex;
+    border: 2px solid var(--charcoal);
+    background: var(--paper);
+    overflow: hidden;
+  }
+  html[data-theme="dark"] .seg-group {
+    border-color: var(--border);
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--charcoal);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 7px 12px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    transition: background-color 0.14s ease, color 0.14s ease;
+  }
+  .seg-btn + .seg-btn {
+    border-left: 2px solid var(--charcoal);
+  }
+  html[data-theme="dark"] .seg-btn + .seg-btn {
+    border-left-color: var(--border);
+  }
+  .seg-btn.active {
+    background: var(--gold);
+    color: #171717;
+  }
+  .seg-btn.active-red {
+    background: var(--primary);
+    color: #fff;
+  }
+  .seg-btn.active-green {
+    background: var(--green);
+    color: #fff;
+  }
+  .cal-month-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--border);
+  }
+  .cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-top: 2px solid var(--border);
+    border-left: 2px solid var(--border);
+  }
+  .cal-dow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    padding: 8px 4px;
+    background: var(--paper);
+    color: var(--muted);
+    border-right: 2px solid var(--border);
+    border-bottom: 2px solid var(--border);
+    text-transform: uppercase;
+  }
+  .cal-cell {
+    min-height: 116px;
+    padding: 7px;
+    background: var(--surface);
+    border-right: 2px solid var(--border);
+    border-bottom: 2px solid var(--border);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: background-color 0.12s ease, box-shadow 0.12s ease;
+  }
+  .cal-cell:hover {
+    background: var(--paper);
+  }
+  .cal-cell.outside {
+    opacity: 0.38;
+  }
+  .cal-cell.selected {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+    background: rgba(226, 39, 41, 0.06);
+  }
+  .cal-cell.today .cal-day-num {
+    background: var(--primary);
+    color: #fff;
+    padding: 1px 6px;
+  }
+  .cal-cell-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 2px;
+  }
+  .cal-day-num {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .cal-count {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .cal-pill {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.25;
+    padding: 3px 5px;
+    border-left: 3px solid var(--gold);
+    background: rgba(250, 204, 21, 0.14);
+    color: var(--charcoal);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cal-pill.posted {
+    border-left-color: var(--green);
+    background: rgba(34, 197, 94, 0.14);
+  }
+  .cal-more {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--primary);
+    font-weight: 700;
+    padding-left: 2px;
+  }
+  @media (max-width: 900px) {
+    .cal-cell { min-height: 76px; padding: 4px; }
+    .cal-pill { display: none; }
+  }
+</style>
+
 <div class="hazard-tape">
-  <span>// POSTING CALENDAR &amp; TIME SLOTS ({{ tz_label }})</span>
+  <span>// POSTING CALENDAR &amp; TIME SLOTS (<span id="active-tz-banner">CANADA EST/EDT</span>)</span>
   <span>POSTED: {{ summary.total_posted }} &bull; SCHEDULED: {{ summary.total_scheduled }}</span>
 </div>
 
-<div class="card" style="margin-bottom:20px;">
-  <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;">
-    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-      <a href="{{ url_for('calendar_page', niche='all', state=state_filter) }}"
-         class="btn {{ 'btn-gold' if niche_filter == 'all' else 'btn-muted' }}"
-         style="padding:6px 12px;">ALL CHANNELS</a>
-      {% for key, ch in channels.items() %}
-      <a href="{{ url_for('calendar_page', niche=key, state=state_filter) }}"
-         class="btn {{ 'btn-gold' if niche_filter == key else 'btn-muted' }}"
-         style="padding:6px 12px;">{{ ch.brand }}</a>
-      {% endfor %}
+<div class="card" style="margin-bottom:18px;">
+  <div class="cal-controls" style="margin-bottom:12px;">
+    <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+      <div class="seg-group" role="group" aria-label="Timezone switch">
+        <button type="button" class="seg-btn active" id="tz-est" onclick="setTz('America/Toronto')">CANADA (EST/EDT)</button>
+        <button type="button" class="seg-btn" id="tz-pst" onclick="setTz('America/Los_Angeles')">PST (LA)</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="View mode switch">
+        <button type="button" class="seg-btn active-red" id="view-grid" onclick="setView('grid')">CALENDAR GRID</button>
+        <button type="button" class="seg-btn" id="view-list" onclick="setView('list')">AGENDA LIST</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Status switch">
+        <button type="button" class="seg-btn active" id="st-all" onclick="setState('all')">ALL</button>
+        <button type="button" class="seg-btn" id="st-posted" onclick="setState('posted')">POSTED / LIVE</button>
+        <button type="button" class="seg-btn" id="st-scheduled" onclick="setState('scheduled')">SCHEDULED</button>
+      </div>
     </div>
-    <div style="display:flex; gap:8px; align-items:center;">
-      <a href="{{ url_for('calendar_page', niche=niche_filter, state='all') }}"
-         class="btn {{ '' if state_filter == 'all' else 'btn-muted' }}"
-         style="padding:6px 12px;">ALL</a>
-      <a href="{{ url_for('calendar_page', niche=niche_filter, state='posted') }}"
-         class="btn {{ 'btn-green' if state_filter == 'posted' else 'btn-muted' }}"
-         style="padding:6px 12px;">POSTED / LIVE</a>
-      <a href="{{ url_for('calendar_page', niche=niche_filter, state='scheduled') }}"
-         class="btn {{ 'btn-gold' if state_filter == 'scheduled' else 'btn-muted' }}"
-         style="padding:6px 12px;">SCHEDULED</a>
-    </div>
+  </div>
+
+  <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+    <button type="button" class="btn btn-gold ch-filter-btn" data-niche="all" onclick="setNiche('all')" style="padding:6px 12px;">ALL CHANNELS</button>
+    {% for key, ch in channels.items() %}
+    <button type="button" class="btn btn-muted ch-filter-btn" data-niche="{{ key }}" onclick="setNiche('{{ key }}')" style="padding:6px 12px;">{{ ch.brand }}</button>
+    {% endfor %}
   </div>
 </div>
 
-{% for day in calendar_days %}
-<div class="card" style="margin-bottom:18px;">
-  <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--border); padding-bottom:10px; margin-bottom:12px;">
-    <h3 style="font-size:22px; margin:0;">{{ day.date_label }}</h3>
-    <span class="badge">{{ day.entries | length }} SLOTS</span>
+<div id="grid-container" class="card" style="margin-bottom:18px;">
+  <div class="cal-month-bar">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <button type="button" class="btn btn-muted" style="padding:5px 10px;" onclick="shiftMonth(-1)">&larr; PREV</button>
+      <h3 id="cal-month-title" style="font-size:26px; margin:0;"></h3>
+      <button type="button" class="btn btn-muted" style="padding:5px 10px;" onclick="shiftMonth(1)">NEXT &rarr;</button>
+    </div>
+    <button type="button" class="btn btn-gold" style="padding:5px 12px;" onclick="jumpToday()">TODAY</button>
   </div>
-  <table>
-    <thead>
-      <tr>
-        <th style="width:140px;">Time Slot</th>
-        <th style="width:120px;">Channel</th>
-        <th>Video Title</th>
-        <th style="width:170px;">Platforms</th>
-        <th style="width:130px;">Status</th>
-        <th style="width:150px;">Views</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for e in day.entries %}
-      <tr>
-        <td style="font-family:var(--font-mono); font-weight:700;">{{ e.time_label }}</td>
-        <td><span class="badge">{{ e.brand }}</span></td>
-        <td style="font-weight:700;">
-          <a href="{{ url_for('review_video', video_id=e.id) }}" style="color:var(--charcoal);">{{ e.title }}</a>
-        </td>
-        <td style="font-family:var(--font-mono); font-size:12px;">
-          {% if e.scheduled_youtube %}
-            {% if e.yt_url %}
-              <a href="{{ e.yt_url }}" target="_blank" rel="noopener" class="badge" style="background:var(--primary); color:#fff;">YT &#8599;</a>
-            {% else %}
-              <span class="badge" style="background:var(--primary); color:#fff;">YT</span>
-            {% endif %}
-          {% endif %}
-          {% if e.scheduled_facebook %}
-            {% if e.fb_url %}
-              <a href="{{ e.fb_url }}" target="_blank" rel="noopener" class="badge" style="background:#1877F2; color:#fff;">FB &#8599;</a>
-            {% else %}
-              <span class="badge" style="background:#1877F2; color:#fff;">FB</span>
-            {% endif %}
-          {% endif %}
-        </td>
-        <td>
-          {% if e.is_posted %}
-            <span class="badge" style="background:var(--green); color:#fff;">POSTED / LIVE</span>
-          {% else %}
-            <span class="badge" style="background:var(--gold); color:#171717;">SCHEDULED</span>
-          {% endif %}
-        </td>
-        <td style="font-family:var(--font-mono); font-size:12px;">
-          {% if e.yt_views is not none or e.fb_views is not none %}
-            YT {{ e.yt_views if e.yt_views is not none else '—' }} &bull; FB {{ e.fb_views if e.fb_views is not none else '—' }}
-          {% else %}
-            <span style="color:var(--muted);">—</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+
+  <div class="cal-grid" id="cal-grid"></div>
 </div>
-{% else %}
-<div class="card">
-  <p style="font-family:var(--font-mono); color:var(--muted);">NO SCHEDULED OR POSTED VIDEOS FOUND FOR THIS FILTER.</p>
+
+<div id="day-detail-card" class="card" style="margin-bottom:18px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--border); padding-bottom:10px; margin-bottom:12px;">
+    <h3 id="day-detail-title" style="font-size:22px; margin:0;">SELECTED DAY</h3>
+    <span class="badge" id="day-detail-count">0 SLOTS</span>
+  </div>
+  <div id="day-detail-body"></div>
 </div>
-{% endfor %}
+
+<div id="list-container" style="display:none;"></div>
+
+<noscript>
+  {% for day in calendar_days %}
+  <div class="card" style="margin-bottom:16px;">
+    <h3>{{ day.date_label }}</h3>
+    {% for e in day.entries %}
+      <div>{{ e.time_label }} - {{ e.brand }} - {{ e.title }} - {{ e.state_label }}</div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</noscript>
+
+<script id="calendar-seed-json" type="application/json">{{ items | tojson }}</script>
+<script>
+(function () {
+  var RAW_ITEMS = JSON.parse(document.getElementById('calendar-seed-json').textContent || '[]');
+  var state = {
+    tz: (function () {
+      try { return localStorage.getItem('autoshorts_cal_tz') || 'America/Toronto'; } catch (e) { return 'America/Toronto'; }
+    })(),
+    view: 'grid',
+    status: 'all',
+    niche: '{{ niche_filter or "all" }}',
+    year: null,
+    month: null,
+    selectedDate: null
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function partsInTz(isoStr, tz) {
+    if (!isoStr) return { dateKey: 'UNSCHEDULED', dateLabel: 'UNSCHEDULED', timeLabel: '—', shortTime: '—', sortKey: 0 };
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return { dateKey: 'UNSCHEDULED', dateLabel: 'UNSCHEDULED', timeLabel: '—', shortTime: '—', sortKey: 0 };
+
+    var ymd = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    var dateLabel = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(d);
+    var timeParts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short' }).format(d);
+    var hm = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
+    var shortTime = hm.replace(':00 ', '').replace(' AM', 'a').replace(' PM', 'p').replace(' ', '');
+    return { dateKey: ymd, dateLabel: dateLabel, timeLabel: timeParts, shortTime: shortTime, sortKey: d.getTime() };
+  }
+
+  function todayKey(tz) {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  }
+
+  function getFiltered() {
+    return RAW_ITEMS.filter(function (it) {
+      if (state.niche !== 'all' && it.niche !== state.niche) return false;
+      if (state.status === 'posted' && !it.is_posted) return false;
+      if (state.status === 'scheduled' && it.is_posted) return false;
+      return true;
+    }).map(function (it) {
+      var p = partsInTz(it.publish_iso, state.tz);
+      return Object.assign({}, it, p);
+    });
+  }
+
+  function initAnchorMonth(items) {
+    if (state.year !== null) return;
+    var tk = todayKey(state.tz);
+    var anchor = tk;
+    var hasToday = items.some(function (x) { return x.dateKey === tk; });
+    if (!hasToday && items.length) {
+      anchor = items[0].dateKey !== 'UNSCHEDULED' ? items[0].dateKey : tk;
+    }
+    var sp = anchor.split('-');
+    state.year = parseInt(sp[0], 10);
+    state.month = parseInt(sp[1], 10) - 1;
+    state.selectedDate = anchor;
+  }
+
+  function renderTableHtml(entries) {
+    if (!entries.length) {
+      return '<p style="font-family:var(--font-mono); color:var(--muted);">NO SLOTS FOR THIS DAY / FILTER.</p>';
+    }
+    var rows = entries.map(function (e) {
+      var ytBadge = '';
+      if (e.scheduled_youtube) {
+        ytBadge = e.yt_url
+          ? '<a href="' + esc(e.yt_url) + '" target="_blank" rel="noopener" class="badge" style="background:var(--primary); color:#fff;">YT &#8599;</a> '
+          : '<span class="badge" style="background:var(--primary); color:#fff;">YT</span> ';
+      }
+      var fbBadge = '';
+      if (e.scheduled_facebook) {
+        fbBadge = e.fb_url
+          ? '<a href="' + esc(e.fb_url) + '" target="_blank" rel="noopener" class="badge" style="background:#1877F2; color:#fff;">FB &#8599;</a>'
+          : '<span class="badge" style="background:#1877F2; color:#fff;">FB</span>';
+      }
+      var statusBadge = e.is_posted
+        ? '<span class="badge" style="background:var(--green); color:#fff;">POSTED / LIVE</span>'
+        : '<span class="badge" style="background:var(--gold); color:#171717;">SCHEDULED</span>';
+      var viewsTxt = (e.yt_views !== null || e.fb_views !== null)
+        ? ('YT ' + (e.yt_views !== null ? e.yt_views : '—') + ' &bull; FB ' + (e.fb_views !== null ? e.fb_views : '—'))
+        : '<span style="color:var(--muted);">—</span>';
+      return '<tr>' +
+        '<td style="font-family:var(--font-mono); font-weight:700;">' + esc(e.timeLabel) + '</td>' +
+        '<td><span class="badge">' + esc(e.brand) + '</span></td>' +
+        '<td style="font-weight:700;"><a href="/review/' + e.id + '" style="color:var(--charcoal);">' + esc(e.title) + '</a></td>' +
+        '<td style="font-family:var(--font-mono); font-size:12px;">' + ytBadge + fbBadge + '</td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td style="font-family:var(--font-mono); font-size:12px;">' + viewsTxt + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<table><thead><tr>' +
+      '<th style="width:150px;">Time Slot</th>' +
+      '<th style="width:125px;">Channel</th>' +
+      '<th>Video Title</th>' +
+      '<th style="width:160px;">Platforms</th>' +
+      '<th style="width:130px;">Status</th>' +
+      '<th style="width:140px;">Views</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function render() {
+    var items = getFiltered();
+    initAnchorMonth(items);
+
+    var banner = document.getElementById('active-tz-banner');
+    banner.textContent = state.tz === 'America/Toronto' ? 'CANADA EST/EDT' : 'PST / PDT (LA)';
+    document.getElementById('tz-est').className = 'seg-btn' + (state.tz === 'America/Toronto' ? ' active' : '');
+    document.getElementById('tz-pst').className = 'seg-btn' + (state.tz === 'America/Los_Angeles' ? ' active' : '');
+    document.getElementById('view-grid').className = 'seg-btn' + (state.view === 'grid' ? ' active-red' : '');
+    document.getElementById('view-list').className = 'seg-btn' + (state.view === 'list' ? ' active-red' : '');
+    document.getElementById('st-all').className = 'seg-btn' + (state.status === 'all' ? ' active' : '');
+    document.getElementById('st-posted').className = 'seg-btn' + (state.status === 'posted' ? ' active-green' : '');
+    document.getElementById('st-scheduled').className = 'seg-btn' + (state.status === 'scheduled' ? ' active' : '');
+
+    document.querySelectorAll('.ch-filter-btn').forEach(function (b) {
+      var active = b.getAttribute('data-niche') === state.niche;
+      b.className = 'btn ' + (active ? 'btn-gold' : 'btn-muted') + ' ch-filter-btn';
+    });
+
+    var byDay = {};
+    items.forEach(function (it) {
+      if (!byDay[it.dateKey]) byDay[it.dateKey] = [];
+      byDay[it.dateKey].push(it);
+    });
+    Object.keys(byDay).forEach(function (k) {
+      byDay[k].sort(function (a, b) { return a.sortKey - b.sortKey || a.brand.localeCompare(b.brand); });
+    });
+
+    if (state.view === 'grid') {
+      document.getElementById('grid-container').style.display = 'block';
+      document.getElementById('day-detail-card').style.display = 'block';
+      document.getElementById('list-container').style.display = 'none';
+
+      var firstOfMonth = new Date(Date.UTC(state.year, state.month, 1));
+      var monthTitle = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(firstOfMonth);
+      document.getElementById('cal-month-title').textContent = monthTitle.toUpperCase();
+
+      var startDow = firstOfMonth.getUTCDay();
+      var startDate = new Date(Date.UTC(state.year, state.month, 1 - startDow));
+      var tk = todayKey(state.tz);
+      var dows = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      var html = dows.map(function (d) { return '<div class="cal-dow">' + d + '</div>'; }).join('');
+
+      for (var i = 0; i < 42; i++) {
+        var cellDate = new Date(startDate.getTime() + i * 86400000);
+        var y = cellDate.getUTCFullYear();
+        var m = cellDate.getUTCMonth();
+        var dayNum = cellDate.getUTCDate();
+        var dk = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(dayNum).padStart(2, '0');
+        var dayItems = byDay[dk] || [];
+        var cls = 'cal-cell';
+        if (m !== state.month) cls += ' outside';
+        if (dk === tk) cls += ' today';
+        if (dk === state.selectedDate) cls += ' selected';
+
+        var pills = dayItems.slice(0, 3).map(function (it) {
+          return '<div class="cal-pill' + (it.is_posted ? ' posted' : '') + '" title="' + esc(it.timeLabel + ' · ' + it.brand + ' · ' + it.title) + '">' +
+            esc(it.shortTime + ' ' + it.brand + ' · ' + it.title) + '</div>';
+        }).join('');
+        var more = dayItems.length > 3 ? '<div class="cal-more">+' + (dayItems.length - 3) + ' MORE</div>' : '';
+        var cnt = dayItems.length ? '<span class="cal-count">' + dayItems.length + '</span>' : '';
+
+        html += '<div class="' + cls + '" onclick="selectDay(\'' + dk + '\')">' +
+          '<div class="cal-cell-head"><span class="cal-day-num">' + dayNum + '</span>' + cnt + '</div>' +
+          pills + more + '</div>';
+      }
+      document.getElementById('cal-grid').innerHTML = html;
+
+      var selEntries = byDay[state.selectedDate] || [];
+      var selLabel = selEntries.length ? selEntries[0].dateLabel.toUpperCase() : state.selectedDate;
+      document.getElementById('day-detail-title').textContent = selLabel;
+      document.getElementById('day-detail-count').textContent = selEntries.length + ' SLOTS';
+      document.getElementById('day-detail-body').innerHTML = renderTableHtml(selEntries);
+    } else {
+      document.getElementById('grid-container').style.display = 'none';
+      document.getElementById('day-detail-card').style.display = 'none';
+      var listEl = document.getElementById('list-container');
+      listEl.style.display = 'block';
+      var keys = Object.keys(byDay).sort().reverse();
+      if (!keys.length) {
+        listEl.innerHTML = '<div class="card"><p style="font-family:var(--font-mono); color:var(--muted);">NO SCHEDULED OR POSTED VIDEOS FOUND.</p></div>';
+      } else {
+        listEl.innerHTML = keys.map(function (k) {
+          var arr = byDay[k];
+          return '<div class="card" style="margin-bottom:18px;">' +
+            '<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--border); padding-bottom:10px; margin-bottom:12px;">' +
+            '<h3 style="font-size:22px; margin:0;">' + esc(arr[0].dateLabel) + '</h3>' +
+            '<span class="badge">' + arr.length + ' SLOTS</span></div>' +
+            renderTableHtml(arr) + '</div>';
+        }).join('');
+      }
+    }
+  }
+
+  window.setTz = function (tz) {
+    state.tz = tz;
+    try { localStorage.setItem('autoshorts_cal_tz', tz); } catch (e) {}
+    render();
+  };
+  window.setView = function (v) { state.view = v; render(); };
+  window.setState = function (s) { state.status = s; render(); };
+  window.setNiche = function (n) { state.niche = n; render(); };
+  window.selectDay = function (dk) {
+    state.selectedDate = dk;
+    render();
+    document.getElementById('day-detail-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  window.shiftMonth = function (delta) {
+    state.month += delta;
+    if (state.month < 0) { state.month = 11; state.year -= 1; }
+    if (state.month > 11) { state.month = 0; state.year += 1; }
+    render();
+  };
+  window.jumpToday = function () {
+    var tk = todayKey(state.tz);
+    var sp = tk.split('-');
+    state.year = parseInt(sp[0], 10);
+    state.month = parseInt(sp[1], 10) - 1;
+    state.selectedDate = tk;
+    render();
+  };
+
+  render();
+})();
+</script>
 
 {% endblock %}

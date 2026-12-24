@@ -75,6 +75,9 @@ def test_calendar_and_analytics_routes(tmp_path):
     assert "Neutron Star Density" in html
     assert "POSTED / LIVE" in html
     assert "SCHEDULED" in html
+    assert "CANADA (EST/EDT)" in html
+    assert "PST (LA)" in html
+    assert "CALENDAR GRID" in html
     assert "https://www.youtube.com/shorts/yt123" in html
 
     r_ana = client.get("/analytics")

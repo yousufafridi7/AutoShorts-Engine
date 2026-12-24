@@ -122,11 +122,13 @@ def _build_schedule_view_data(
         date_label = "UNSCHEDULED"
         time_label = "—"
         slot_hour = -1
+        publish_iso = ""
         if raw_ts:
             try:
                 dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=timezone.utc)
+                publish_iso = dt.isoformat()
                 is_posted = dt <= now_utc
                 local_dt = dt.astimezone(tz)
                 date_key = local_dt.date().isoformat()
@@ -168,6 +170,7 @@ def _build_schedule_view_data(
             "date_key": date_key,
             "date_label": date_label,
             "time_label": time_label,
+            "publish_iso": publish_iso,
             "slot_hour": slot_hour,
             "scheduled_youtube": bool(r["scheduled_youtube"]),
             "scheduled_facebook": bool(r["scheduled_facebook"]),
