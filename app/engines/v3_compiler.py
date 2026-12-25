@@ -276,10 +276,14 @@ def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
     if niche == "geopolitics_jh":
         return (
             "Channel: MAPIT (Geopolitics, Expeditions & Borders — Parchment Map + Johnny Harris + Tailored 3D). "
-            "Provide accurate `lon`, `lat`, AND `start_lon`/`start_lat`/`end_lon`/`end_lat` floats plus valid ISO_A3 codes in `highlight_iso`. "
+            "CRITICAL GEO-PRECISION: NEVER leave `lon`, `lat`, `start_lon`, `start_lat`, `end_lon`, or `end_lat` at 0.0 or default Bir Tawil! "
+            "Always look up real world longitude & latitude matching the EXACT cities/regions in that beat "
+            "(e.g. Kyiv: start_lon=30.52, start_lat=50.45; Dubai: lon=55.27, lat=25.20, end_lon=55.27, end_lat=25.20; London: lon=-0.12, lat=51.50; Tokyo: lon=139.69, lat=35.68) "
+            "and valid ISO_A3 codes in `highlight_iso` (e.g. ['UKR','ARE']). "
             "For `parchment_journey_map`, set `route_vehicle` to `'plane'` (flights/airlifts/extraditions), `'ship'` (sea/river trade/expeditions), or `'pin'` (land borders), "
             "set real `start_date`/`left_label` and `end_date`/`headline` (NEVER use 'CLAIM A' or 'ORIGIN'!). "
-            "Set a concrete visual `asset_query` (person, port, court, palace, mine — NEVER leave empty!) on `satellite_flyin_popup`, `satellite_verdict_callout`, `enclave_micro_map`, and `parchment_journey_map`. "
+            "CRITICAL PHOTO QUERY: `asset_query` MUST be an exact 2-3 word Wikipedia landmark/person/city article title "
+            "(e.g. 'Palm Jumeirah', 'Volodymyr Zelenskyy', 'Burj Khalifa', 'Strait of Hormuz') — NEVER vague phrases like 'Secret Dubai Villas'! "
             "Use `terrain_relief_3d` for 1-2 beats when physical structures/routes/islands matter."
         )
     if niche == "internet_drama":
