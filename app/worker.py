@@ -863,6 +863,7 @@ def run_nightly_batch(
     target_stock: int = TARGET_UNSCHEDULED_STOCK,
     max_process_jobs: int | None = None,
     niche_filter: str | None = None,
+    force_new: bool = False,
     max_pivots_per_channel: int = MAX_PIVOTS_PER_CHANNEL,
     on_job_done: Callable[[int, dict[str, Any]], None] | None = None,
     planner_fn: Callable[[sqlite3.Connection, int], dict[str, Any]] = plan_script,
@@ -882,12 +883,12 @@ def run_nightly_batch(
     if niche_filter and niche_filter in VALID_NICHES:
         active_niches = (niche_filter,)
         stock = count_unscheduled_stock(conn, niche_filter)
-        channel_target = max(1, target_stock // len(VALID_NICHES)) if target_stock >= len(VALID_NICHES) else target_stock
-        needed = max(0, min(max_new_jobs, channel_target - stock))
+        channel_target = max(1, (target_stock + len(VALID_NICHES)) // len(VALID_NICHES)) if target_stock >= len(VALID_NICHES) else target_stock
+        needed = max(0, max_new_jobs) if force_new else max(0, min(max_new_jobs, channel_target - stock))
     else:
         active_niches = VALID_NICHES
         stock = count_unscheduled_stock(conn)
-        needed = max(0, min(max_new_jobs, target_stock - stock))
+        needed = max(0, max_new_jobs) if force_new else max(0, min(max_new_jobs, target_stock - stock))
 
     created_ids: list[int] = []
     per_niche_target = max(1, needed // len(active_niches)) if needed > 0 else 0

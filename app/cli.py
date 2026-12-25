@@ -41,6 +41,7 @@ def main() -> None:
     rb_parser = sub.add_parser("run-batch", help="Run one nightly batch cycle")
     rb_parser.add_argument("--niche", default="all", help="Channel niche or 'all'")
     rb_parser.add_argument("--max-jobs", type=int, default=0, help="Override MAX_BATCH_JOBS (0=env default)")
+    rb_parser.add_argument("--force-new", action="store_true", help="Queue new jobs even when target stock is full")
     rb_parser.add_argument("--export-result", default="", help="Write channel result JSON for parallel merge-db")
 
     mr_parser = sub.add_parser("merge-results", help="Merge parallel channel result JSONs into SQLite DB")
@@ -230,6 +231,7 @@ def main() -> None:
                 max_new_jobs=max_jobs,
                 max_process_jobs=max_jobs,
                 niche_filter=niche_filter,
+                force_new=bool(getattr(args, "force_new", False)),
                 on_job_done=_sync_single_job,
             )
         finally:

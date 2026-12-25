@@ -60,16 +60,20 @@ EVERGREEN_WIKI_SEEDS: dict[str, list[str]] = {
         "Sputnik 1",
     ],
     "football": [
+        "Tottenham Hotspur Stadium",
+        "Stadium 974",
+        "Veltins-Arena",
+        "Sapporo Dome",
+        "Santiago Bernabéu",
+        "Goal-line technology",
         "Back-pass rule",
         "Battle of Santiago (1962 FIFA World Cup)",
         "Barbados 4–2 Grenada",
-        "Just Fontaine",
-        "1958 FIFA World Cup",
         "Penalty card",
         "Golden goal",
         "Disgrace of Gijón",
         "1966 FIFA World Cup final",
-        "Offside (association football)",
+        "Wembley Stadium",
     ],
     "dark_anime": [
         "Electric Soldier Porygon",
@@ -84,13 +88,15 @@ EVERGREEN_WIKI_SEEDS: dict[str, list[str]] = {
         "Texhnolyze",
     ],
     "geopolitics_jh": [
+        "Panama Canal",
+        "Ferdinand Magellan",
         "Baarle-Hertog",
         "Bir Tawil",
         "Strait of Hormuz",
         "Strait of Malacca",
+        "Suez Canal",
         "Diomede Islands",
         "Kaliningrad",
-        "Panama Canal Zone",
         "Sykes–Picot Agreement",
         "Diego Garcia",
         "Svalbard Treaty",
@@ -154,6 +160,65 @@ STOP_WORDS = {
     "was", "were", "are", "is", "his", "her", "its", "their", "about",
     "how", "a", "an", "of", "in", "on", "to", "by", "at",
 }
+
+NICHE_RELEVANCE_TERMS: dict[str, tuple[str, ...]] = {
+    "space": (
+        "space", "planet", "star", "galaxy", "nebula", "cosmos", "cosmic", "black hole",
+        "neutron", "pulsar", "supernova", "exoplanet", "orbit", "gravity", "telescope",
+        "webb", "jwst", "hubble", "nasa", "moon", "mars", "jupiter", "saturn", "sun",
+        "solar", "asteroid", "comet", "universe", "light-year", "light year", "voyager",
+        "apollo", "rocket", "astronaut", "quasar", "void", "magnetar", "earth core",
+    ),
+    "football": (
+        "football", "soccer", "fifa", "world cup", "uefa", "premier league", "stadium",
+        "pitch", "goal", "goalkeeper", "striker", "referee", "red card", "yellow card",
+        "penalty", "offside", "champions league", "match", "tournament", "bernabeu",
+        "wembley", "tottenham", "maracana", "derby", "turf", "var", "back-pass",
+    ),
+    "geopolitics_jh": (
+        "border", "country", "countries", "nation", "treaty", "strait", "canal", "island",
+        "enclave", "exclave", "territory", "sovereignty", "geopolitics", "map", "colony",
+        "shipping", "trade route", "expedition", "maritime", "sea", "ocean", "bridge",
+        "railway", "diplomacy", "sanction", "conflict", "egypt", "sudan", "panama",
+    ),
+    "dark_anime": (
+        "anime", "manga", "studio", "episode", "shonen", "seinen", "ghibli", "evangelion",
+        "berserk", "death note", "attack on titan", "jujutsu", "sukuna", "naruto",
+        "bleach", "chainsaw", "akira", "lain", "miyazaki", "otaku", "arc", "protagonist",
+    ),
+    "internet_drama": (
+        "youtube", "youtuber", "creator", "streamer", "twitch", "tiktok", "twitter", "crypto",
+        "scam", "fraud", "festival", "startup", "ceo", "lawsuit", "exposed", "drama",
+        "internet", "online", "platform", "ftx", "theranos", "ban", "hack", "minecraft",
+    ),
+    "sarcastic_cartoon": (
+        "absurd", "ridiculous", "bizarre", "backfired", "war", "pepsi", "flood", "olympic",
+        "balloon", "lottery", "sued", "stunt", "oops", "disaster", "weird", "hilarious",
+        "mistake", "government", "company", "soda", "jet",
+    ),
+}
+
+TRUSTED_NICHE_SOURCES: dict[str, tuple[str, ...]] = {
+    "space": ("wikipedia vault", "reddit r/space", "nasa", "youtube benchmark"),
+    "football": ("wikipedia vault", "reddit r/soccer", "fifa", "uefa"),
+    "geopolitics_jh": ("wikipedia vault", "reddit r/geopolitics", "bellingcat", "occrp", "youtube benchmark"),
+    "dark_anime": ("wikipedia vault", "reddit r/anime", "anime news network", "kodansha"),
+    "internet_drama": ("wikipedia vault", "reddit r/youtubedrama", "reddit r/internetmysteries", "propublica", "hacker news"),
+    "sarcastic_cartoon": ("wikipedia vault", "reddit r/hobbydrama"),
+}
+
+
+def is_on_niche_signal(niche: str, title: str, summary: str = "", source_name: str = "") -> bool:
+    """Reject cross-topic viral spikes (celebrity actors/deaths/crypto) that don't match the channel."""
+    src_l = (source_name or "").strip().lower()
+    if any(ts in src_l for ts in TRUSTED_NICHE_SOURCES.get(niche, ())):
+        if not (niche == "geopolitics_jh" and "crypto" in f"{title} {summary}".lower() and not any(w in f"{title} {summary}".lower() for w in ("border", "treaty", "sanction", "russia", "china", "iran"))):
+            return True
+    hay = f"{title} {summary}".lower()
+    terms = NICHE_RELEVANCE_TERMS.get(niche, ())
+    if not terms:
+        return True
+    return any(term in hay for term in terms)
 
 
 # ---------------------------------------------------------------------------
@@ -304,12 +369,14 @@ def harvest_high_signal_candidates(niche: str, max_candidates: int = 18) -> list
     if niche in ("internet_drama", "space", "geopolitics_jh"):
         candidates.extend(_fetch_hn_high_bar(limit=4, min_score=200))
 
-    # 6) Wikimedia Top Viewed Yesterday (major global search spikes)
+    # 6) Wikimedia Top Viewed Yesterday — STRICTLY gated by is_on_niche_signal (never random celebs in space!)
     if niche in ("space", "football", "geopolitics_jh", "internet_drama"):
         try:
-            for wk in fetch_wiki_trending_topics(limit=6):
+            for wk in fetch_wiki_trending_topics(limit=12):
                 t = wk["title"]
                 if not is_anti_slop_clean(f"Why everyone is searching {t} right now"):
+                    continue
+                if not is_on_niche_signal(niche, t, t, "Wikimedia Trending"):
                     continue
                 candidates.append({
                     "title": f"{t} ({wk['views']:,} Wiki views yesterday)",
@@ -323,7 +390,7 @@ def harvest_high_signal_candidates(niche: str, max_candidates: int = 18) -> list
         except Exception:
             pass
 
-    # Filter out uncle news & slop + deduplicate by URL/title
+    # Filter out uncle news, slop, and off-niche noise + deduplicate by URL/title
     clean: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     seen_keys: set[str] = set()
@@ -337,6 +404,8 @@ def harvest_high_signal_candidates(niche: str, max_candidates: int = 18) -> list
         if is_blocked_uncle_source(url, src, title):
             continue
         if not is_anti_slop_clean(title, summary):
+            continue
+        if not is_on_niche_signal(niche, title, summary, src):
             continue
         key = _norm_title_key(title)
         if url in seen_urls or key in seen_keys:
@@ -482,7 +551,7 @@ SIGNALS:
 # Agent 3: Ruthless Virality Critic (Hard >= 8.0 Gate)
 # ---------------------------------------------------------------------------
 
-def _fallback_critique(packaged: list[dict[str, Any]], min_score: float = 8.0) -> list[dict[str, Any]]:
+def _fallback_critique(packaged: list[dict[str, Any]], min_score: float = 8.0, niche: str = "") -> list[dict[str, Any]]:
     """Deterministic critic scoring when Gemini API key is unavailable."""
     approved: list[dict[str, Any]] = []
     for p in packaged:
@@ -491,6 +560,8 @@ def _fallback_critique(packaged: list[dict[str, Any]], min_score: float = 8.0) -
         url = p.get("source_url", "")
         src = p.get("source_name", "")
         if is_blocked_uncle_source(url, src, title) or not is_anti_slop_clean(title, claim):
+            continue
+        if niche and not is_on_niche_signal(niche, title, claim, src):
             continue
         has_num = 1.0 if p.get("key_numbers") else 0.0
         has_ent = 1.0 if p.get("named_entities") else 0.0
@@ -522,7 +593,7 @@ def critique_and_filter_ideas(
         return []
     keys = get_gemini_api_keys() if use_llm else []
     if not keys:
-        return _fallback_critique(packaged, min_score=min_score)
+        return _fallback_critique(packaged, min_score=min_score, niche=niche)
 
     from google import genai
     from google.genai import types
@@ -568,6 +639,8 @@ IDEAS:
             for p in packaged:
                 if is_blocked_uncle_source(p.get("source_url", ""), p.get("source_name", ""), p.get("title", "")):
                     continue
+                if not is_on_niche_signal(niche, p.get("title", ""), p.get("claim_text", ""), p.get("source_name", "")):
+                    continue
                 v = verdict_map.get(p["title"].strip().lower())
                 if not v:
                     continue
@@ -579,7 +652,7 @@ IDEAS:
         except Exception:
             continue
 
-    return _fallback_critique(packaged, min_score=min_score)
+    return _fallback_critique(packaged, min_score=min_score, niche=niche)
 
 
 # ---------------------------------------------------------------------------
