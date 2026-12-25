@@ -8,6 +8,59 @@ from typing import Any
 from app.voice import get_ffmpeg_exe
 
 
+def _write_rounded_sfx(thud: Path, whoosh: Path, pop_click: Path) -> bool:
+    """Synthesize warm, rounded (<3.5 kHz) procedural SFX via numpy/scipy (adapted from Nafay3D mix.py)."""
+    try:
+        import numpy as np
+        from scipy import signal
+        from scipy.io import wavfile
+    except ImportError:
+        return False
+
+    sr = 48000
+    rng = np.random.default_rng(11)
+
+    def _lp(x: np.ndarray, freq: float) -> np.ndarray:
+        b, a = signal.butter(2, min(freq, sr / 2 - 100) / (sr / 2), "low")
+        return signal.lfilter(b, a, x)
+
+    def _sweep(f0: float, f1: float, d: float) -> np.ndarray:
+        t = np.arange(int(d * sr)) / sr
+        f = f0 * (f1 / f0) ** (t / d)
+        return np.sin(2 * np.pi * np.cumsum(f) / sr)
+
+    def _save_stereo(path: Path, mono: np.ndarray) -> None:
+        clipped = np.clip(mono, -0.95, 0.95)
+        pcm = (np.stack([clipped, clipped], axis=-1) * 32767.0).astype(np.int16)
+        wavfile.write(str(path), sr, pcm)
+
+    # 1. Rounded warm whoosh (filtered noise sweep from 500Hz -> 2200Hz)
+    wd = 0.36
+    wn = rng.standard_normal(int(wd * sr))
+    lo, hi = _lp(wn, 500.0), _lp(wn, 2200.0)
+    k = np.sin(np.pi * np.linspace(0, 1, len(wn)))
+    w_sig = (lo * (1.0 - k) + hi * k) * (k ** 1.5)
+    w_sig = w_sig / (np.abs(w_sig).max() + 1e-9) * 0.52
+    _save_stereo(whoosh, w_sig)
+
+    # 2. Punchy sub-thud (non-musical low-end transient impact)
+    td = 0.38
+    tn = int(td * sr)
+    t_env = np.exp(-np.linspace(0, 6.5, tn))
+    t_env[:max(1, int(0.006 * sr))] = np.linspace(0, 1, max(1, int(0.006 * sr)))
+    t_sig = _lp(_sweep(125.0, 42.0, td) * t_env, 190.0) * 0.85
+    _save_stereo(thud, t_sig)
+
+    # 3. Soft rounded pop (<3 kHz, zero harsh high-end clicks)
+    pd = 0.11
+    pn = int(pd * sr)
+    p_env = np.exp(-np.linspace(0, 6.0, pn))
+    p_env[:max(1, int(0.002 * sr))] = np.linspace(0, 1, max(1, int(0.002 * sr)))
+    p_sig = _lp(_sweep(560.0, 240.0, pd) * p_env, 3000.0) * 0.68
+    _save_stereo(pop_click, p_sig)
+    return True
+
+
 def generate_halal_assets(work_dir: Path, niche: str, duration: float) -> dict[str, Path]:
     """Generate ambience bed and crisp non-musical SFX purely via FFmpeg."""
     sfx_dir = work_dir / "sfx"
@@ -67,35 +120,37 @@ def generate_halal_assets(work_dir: Path, niche: str, duration: float) -> dict[s
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
-    subprocess.run(
-        [
-            ffmpeg, "-y", "-f", "lavfi",
-            "-i", "anoisesrc=d=0.40:c=brown:r=48000:a=0.85",
-            "-ac", "2", "-af", "lowpass=f=140,afade=t=in:st=0:d=0.01,afade=t=out:st=0.04:d=0.35",
-            str(thud),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    used_rounded = _write_rounded_sfx(thud, whoosh, pop_click)
+    if not used_rounded:
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-f", "lavfi",
+                "-i", "anoisesrc=d=0.40:c=brown:r=48000:a=0.85",
+                "-ac", "2", "-af", "lowpass=f=140,afade=t=in:st=0:d=0.01,afade=t=out:st=0.04:d=0.35",
+                str(thud),
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
 
-    subprocess.run(
-        [
-            ffmpeg, "-y", "-f", "lavfi",
-            "-i", "anoisesrc=d=0.32:c=pink:r=48000:a=0.75",
-            "-ac", "2", "-af", "bandpass=f=950:w=700,afade=t=in:st=0:d=0.10,afade=t=out:st=0.12:d=0.20",
-            str(whoosh),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-f", "lavfi",
+                "-i", "anoisesrc=d=0.32:c=pink:r=48000:a=0.75",
+                "-ac", "2", "-af", "bandpass=f=950:w=700,afade=t=in:st=0:d=0.10,afade=t=out:st=0.12:d=0.20",
+                str(whoosh),
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
 
-    subprocess.run(
-        [
-            ffmpeg, "-y", "-f", "lavfi",
-            "-i", "anoisesrc=d=0.07:c=white:r=48000:a=0.70",
-            "-ac", "2", "-af", "highpass=f=1800,lowpass=f=5200,afade=t=in:st=0:d=0.005,afade=t=out:st=0.01:d=0.06",
-            str(pop_click),
-        ],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-f", "lavfi",
+                "-i", "anoisesrc=d=0.07:c=white:r=48000:a=0.70",
+                "-ac", "2", "-af", "highpass=f=1800,lowpass=f=5200,afade=t=in:st=0:d=0.005,afade=t=out:st=0.01:d=0.06",
+                str(pop_click),
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
 
     subprocess.run(
         [
