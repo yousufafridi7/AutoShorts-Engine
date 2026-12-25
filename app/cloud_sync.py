@@ -211,20 +211,39 @@ def sync_db_up(db_path: Path) -> None:
             print(f"[cloud_sync] sync_db_up warning: {exc}")
 
 
-def sync_video_up(mp4_path: Path, video_id: int) -> None:
-    """Upload rendered video_<id>.mp4 to GitHub storage release."""
+def list_release_assets() -> set[str]:
+    """Return set of all asset filenames currently stored in the storage-v1 release."""
+    if not is_cloud_sync_enabled():
+        return set()
     try:
-        _upload_asset(f"video_{video_id}.mp4", mp4_path, "video/mp4")
+        rel = _get_or_create_release()
+        return {str(a.get("name") or "") for a in rel.get("assets", []) if a.get("name")}
     except Exception as exc:
-        print(f"[cloud_sync] sync_video_up warning: {exc}")
+        print(f"[cloud_sync] list_release_assets warning: {exc}")
+        return set()
 
 
-def ensure_video_local(mp4_path: Path, video_id: int) -> bool:
-    """Ensure video_<id>.mp4 exists locally, downloading from GitHub storage if needed."""
+def sync_video_up(mp4_path: Path, video_id: int, asset_name: str | None = None) -> None:
+    """Upload rendered MP4 to GitHub storage release under a collision-proof asset name."""
+    name = (asset_name or "").strip() or f"video_{video_id}.mp4"
+    try:
+        _upload_asset(name, mp4_path, "video/mp4")
+    except Exception as exc:
+        print(f"[cloud_sync] sync_video_up warning ({name}): {exc}")
+
+
+def ensure_video_local(mp4_path: Path, video_id: int, asset_name: str | None = None) -> bool:
+    """Ensure MP4 exists locally, downloading asset_name (or legacy video_<id>.mp4) from GitHub storage."""
     if mp4_path.exists():
         return True
     try:
-        return _download_asset(f"video_{video_id}.mp4", mp4_path)
+        preferred = (asset_name or "").strip()
+        if preferred and _download_asset(preferred, mp4_path):
+            return True
+        fallback = f"video_{video_id}.mp4"
+        if preferred != fallback:
+            return _download_asset(fallback, mp4_path)
+        return False
     except Exception as exc:
         print(f"[cloud_sync] ensure_video_local warning: {exc}")
         return False

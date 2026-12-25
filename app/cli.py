@@ -179,24 +179,43 @@ def main() -> None:
                 if tmp_remote.exists():
                     tmp_remote.unlink()
 
+        def _upload_video_unique(video_id: int) -> None:
+            import uuid
+
+            row = conn.execute(
+                "SELECT niche, file_paths FROM videos WHERE id = ?",
+                (video_id,),
+            ).fetchone()
+            if not row:
+                return
+            try:
+                fp = json.loads((row["file_paths"] or "").strip() or "{}")
+            except (TypeError, ValueError):
+                fp = {}
+            if not isinstance(fp, dict):
+                fp = {}
+            if fp.get("mp4"):
+                mp4_path = Path(fp["mp4"])
+                if mp4_path.exists():
+                    asset_name = (fp.get("asset_name") or "").strip() or f"clip_{row['niche']}_{uuid.uuid4().hex[:10]}.mp4"
+                    if fp.get("asset_name") != asset_name:
+                        fp["asset_name"] = asset_name
+                        conn.execute(
+                            "UPDATE videos SET file_paths = ? WHERE id = ?",
+                            (json.dumps(fp), video_id),
+                        )
+                        conn.commit()
+                    sync_video_up(mp4_path, video_id, asset_name=asset_name)
+                    synced_ids.add(video_id)
+
         def _sync_single_job(video_id: int, job_res: dict) -> None:
             if not is_cloud_sync_enabled():
                 return
             if job_res.get("status") == "pending_review":
-                row = conn.execute(
-                    "SELECT file_paths FROM videos WHERE id = ?",
-                    (video_id,),
-                ).fetchone()
-                if row:
-                    fp = json.loads(row["file_paths"] or "{}")
-                    if fp.get("mp4"):
-                        mp4_path = Path(fp["mp4"])
-                        if mp4_path.exists():
-                            try:
-                                sync_video_up(mp4_path, video_id)
-                                synced_ids.add(video_id)
-                            except Exception as exc:
-                                print(f"Warning: failed to sync video #{video_id}: {exc}", flush=True)
+                try:
+                    _upload_video_unique(video_id)
+                except Exception as exc:
+                    print(f"Warning: failed to sync video #{video_id}: {exc}", flush=True)
             if export_path is None:
                 try:
                     _preserve_remote_dashboard_states(conn)
@@ -217,24 +236,15 @@ def main() -> None:
             try:
                 if is_cloud_sync_enabled():
                     rows = conn.execute(
-                        "SELECT id, file_paths FROM videos WHERE status = 'pending_review'"
+                        "SELECT id FROM videos WHERE status = 'pending_review'"
                     ).fetchall()
                     for r in rows:
                         if r["id"] in synced_ids:
                             continue
                         try:
-                            fp = json.loads((r["file_paths"] or "").strip() or "{}")
-                        except (TypeError, ValueError):
-                            fp = {}
-                        if not isinstance(fp, dict):
-                            fp = {}
-                        if fp.get("mp4"):
-                            mp4_path = Path(fp["mp4"])
-                            if mp4_path.exists():
-                                try:
-                                    sync_video_up(mp4_path, r["id"])
-                                except Exception as exc:
-                                    print(f"Warning: failed to sync video #{r['id']}: {exc}")
+                            _upload_video_unique(r["id"])
+                        except Exception as exc:
+                            print(f"Warning: failed to sync video #{r['id']}: {exc}")
                 if export_path is not None and res is not None:
                     export_path.parent.mkdir(parents=True, exist_ok=True)
                     touched_ids = sorted({int(item["video_id"]) for item in res["processed"]} | {int(i) for i in res["created_jobs"]})
@@ -270,28 +280,44 @@ def main() -> None:
         with get_connection(settings.db_path) as conn:
             for fp in files:
                 data = json.loads(fp.read_text(encoding="utf-8"))
+                fact_id_map: dict[int, int] = {}
                 for frow in data.get("facts", []):
-                    conn.execute(
-                        """
-                        INSERT INTO facts (
-                            id, niche, title, claim_text, key_numbers, named_entities,
-                            source_name, source_url, status, verified_by, verified_at, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(id) DO UPDATE SET status=excluded.status
-                        """,
-                        (
-                            frow["id"], frow["niche"], frow["title"], frow["claim_text"],
-                            frow["key_numbers"], frow["named_entities"], frow["source_name"],
-                            frow["source_url"], frow["status"], frow.get("verified_by"),
-                            frow.get("verified_at"), frow["created_at"],
-                        ),
-                    )
+                    existing_f = conn.execute(
+                        "SELECT id FROM facts WHERE niche = ? AND title = ? ORDER BY id ASC LIMIT 1",
+                        (frow["niche"], frow["title"]),
+                    ).fetchone()
+                    if existing_f:
+                        real_fid = int(existing_f["id"])
+                        conn.execute(
+                            "UPDATE facts SET status = ? WHERE id = ?",
+                            (frow["status"], real_fid),
+                        )
+                    else:
+                        fcur = conn.execute(
+                            """
+                            INSERT INTO facts (
+                                niche, title, claim_text, key_numbers, named_entities,
+                                source_name, source_url, status, series_key, part_num, total_parts,
+                                verified_by, verified_at, created_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                frow["niche"], frow["title"], frow["claim_text"],
+                                frow["key_numbers"], frow["named_entities"], frow["source_name"],
+                                frow["source_url"], frow["status"], frow.get("series_key"),
+                                frow.get("part_num"), frow.get("total_parts"),
+                                frow.get("verified_by"), frow.get("verified_at"), frow["created_at"],
+                            ),
+                        )
+                        real_fid = int(fcur.lastrowid)
+                    fact_id_map[int(frow["id"])] = real_fid
                     merged_facts += 1
                 for vrow in data.get("videos", []):
-                    # Match by fact_id + niche regardless of status so queued -> pending_review updates in place (zero duplicates!)
+                    real_fid = fact_id_map.get(int(vrow["fact_id"]), int(vrow["fact_id"]))
+                    # Match by remapped fact_id + niche regardless of status so queued -> pending_review updates in place (zero duplicates!)
                     exists = conn.execute(
                         "SELECT id, status, scheduled_youtube, scheduled_facebook FROM videos WHERE fact_id = ? AND niche = ? ORDER BY id DESC LIMIT 1",
-                        (vrow["fact_id"], vrow["niche"]),
+                        (real_fid, vrow["niche"]),
                     ).fetchone()
                     if exists:
                         # Never overwrite approved/downloaded/scheduled states set on Render dashboard!
@@ -326,7 +352,7 @@ def main() -> None:
                             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
-                                vrow["fact_id"], vrow["niche"], vrow.get("story_format"),
+                                real_fid, vrow["niche"], vrow.get("story_format"),
                                 vrow.get("lead_layout"), vrow.get("script_json"), vrow.get("personal_take"),
                                 vrow["status"], vrow.get("current_stage", "queued"), vrow.get("error"),
                                 vrow.get("retry_count", 0), vrow.get("file_paths", "{}"),

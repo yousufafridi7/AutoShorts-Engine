@@ -41,6 +41,7 @@ from app.cloud_sync import (
     is_cloud_sync_enabled,
     is_render_workflow_failing,
     is_render_workflow_running,
+    list_release_assets,
     sync_db_down,
     sync_db_if_stale,
     sync_db_up,
@@ -534,6 +535,12 @@ def create_app(settings: Settings | None = None) -> Flask:
     # Video Review, Personal Take, Approve/Reject, Schedule
     # -----------------------------------------------------------------------
 
+    def _ensure_mp4(mp4_p: Path, video_id: int, fp: dict[str, Any]) -> bool:
+        aname = (fp.get("asset_name") or "").strip()
+        if aname:
+            return ensure_video_local(mp4_p, video_id, asset_name=aname)
+        return ensure_video_local(mp4_p, video_id)
+
     def _resolve_mp4_path(file_paths: dict[str, Any], video_id: int) -> Path:
         """Return a safe local MP4 Path, falling back to cfg.output_dir for cross-OS paths."""
         mp4_str = str(file_paths.get("mp4") or "").strip()
@@ -564,7 +571,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         mp4_p = _resolve_mp4_path(file_paths, video_id)
         if not mp4_p.exists() and is_cloud_sync_enabled():
             mp4_p.parent.mkdir(parents=True, exist_ok=True)
-            ensure_video_local(mp4_p, video_id)
+            _ensure_mp4(mp4_p, video_id, file_paths)
         has_mp4 = mp4_p.exists()
         return render_template(
             "review.html",
@@ -591,7 +598,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         mp4_path = _resolve_mp4_path(file_paths, video_id)
         mp4_path.parent.mkdir(parents=True, exist_ok=True)
         if not mp4_path.exists() and is_cloud_sync_enabled():
-            ensure_video_local(mp4_path, video_id)
+            _ensure_mp4(mp4_path, video_id, file_paths)
         if not mp4_path.exists():
             abort(404)
         as_dl = request.args.get("download") == "1"
@@ -661,7 +668,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     target_mp4 = _resolve_mp4_path(file_paths, video_id)
                     if not target_mp4.exists() and is_cloud_sync_enabled():
                         target_mp4.parent.mkdir(parents=True, exist_ok=True)
-                        ensure_video_local(target_mp4, video_id)
+                        _ensure_mp4(target_mp4, video_id, file_paths)
                     res = auto_schedule_video(conn, video_id, mp4_override=target_mp4)
                 except Exception as exc:
                     _sync_up()
@@ -719,7 +726,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     target_mp4 = _resolve_mp4_path(file_paths, video_id)
                     if not target_mp4.exists() and is_cloud_sync_enabled():
                         target_mp4.parent.mkdir(parents=True, exist_ok=True)
-                        downloaded_temp = ensure_video_local(target_mp4, video_id)
+                        downloaded_temp = _ensure_mp4(target_mp4, video_id, file_paths)
                     res = auto_schedule_video(conn, video_id, mp4_override=target_mp4)
                 _sync_up()
             plat_res = res.get("results") or {}
@@ -909,7 +916,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             # Resolve paths and fetch any missing MP4s from storage-v1 in parallel
             prepared: list[tuple[Any, Path, str]] = []
             used_names: set[str] = set()
-            to_fetch: list[tuple[Path, int]] = []
+            to_fetch: list[tuple[Path, int, dict[str, Any]]] = []
             for row in rows:
                 file_paths = json.loads(row["file_paths"] or "{}")
                 mp4_path = _resolve_mp4_path(file_paths, row["id"])
@@ -917,11 +924,11 @@ def create_app(settings: Settings | None = None) -> Flask:
                 filename = _safe_title_filename(row["title"] or row["fact_title"], row["id"], used_names)
                 prepared.append((row, mp4_path, filename))
                 if not mp4_path.exists() and is_cloud_sync_enabled():
-                    to_fetch.append((mp4_path, row["id"]))
+                    to_fetch.append((mp4_path, row["id"], file_paths))
 
             if to_fetch:
                 with ThreadPoolExecutor(max_workers=6) as pool:
-                    list(pool.map(lambda item: ensure_video_local(item[0], item[1]), to_fetch))
+                    list(pool.map(lambda item: _ensure_mp4(item[0], item[1], item[2]), to_fetch))
 
             csv_buf = io.StringIO()
             writer = csv.writer(csv_buf)
@@ -1212,6 +1219,34 @@ def create_app(settings: Settings | None = None) -> Flask:
     # Analytics (Phase 8)
     # -----------------------------------------------------------------------
 
+    @flask_app.post("/maintenance/clean-unrendered")
+    @owner_required
+    def clean_unrendered_route():
+        """Remove broken unrendered/collided pending_review & failed rows and re-verify their facts."""
+        extra_ids_raw = (request.form.get("ids") or "").strip()
+        explicit_ids = {int(x) for x in extra_ids_raw.split(",") if x.strip().isdigit()}
+        assets = list_release_assets() if is_cloud_sync_enabled() else set()
+        removed = 0
+        with get_connection(cfg.db_path) as conn:
+            rows = conn.execute(
+                "SELECT id, fact_id, status, file_paths FROM videos WHERE status IN ('pending_review', 'failed')"
+            ).fetchall()
+            for r in rows:
+                vid = int(r["id"])
+                fp = json.loads(r["file_paths"] or "{}")
+                mp4_p = _resolve_mp4_path(fp, vid)
+                asset_key = (fp.get("asset_name") or "").strip() or f"video_{vid}.mp4"
+                is_missing_mp4 = (not mp4_p.exists()) and (not assets or asset_key not in assets)
+                if r["status"] == "failed" or vid in explicit_ids or is_missing_mp4:
+                    conn.execute("DELETE FROM analytics WHERE video_id = ?", (vid,))
+                    conn.execute("DELETE FROM videos WHERE id = ?", (vid,))
+                    conn.execute("UPDATE facts SET status = 'verified' WHERE id = ? AND status = 'used'", (r["fact_id"],))
+                    removed += 1
+            conn.commit()
+        _sync_up()
+        flash(f"Cleaned {removed} unrendered/broken video row(s) and re-queued their facts.", "success")
+        return redirect(url_for("dashboard"))
+
     @flask_app.get("/calendar")
     @login_required
     def calendar_page():
@@ -1239,7 +1274,7 @@ def create_app(settings: Settings | None = None) -> Flask:
                     return redirect(url_for("calendar_page"))
                 fps = json.loads(row["file_paths"] or "{}")
                 mp4_path = Path(fps.get("mp4") or (cfg.output_dir / f"video_{video_id}.mp4"))
-                ensure_video_local(mp4_path, video_id)
+                _ensure_mp4(mp4_path, video_id, fps)
                 pub_at = None
                 raw_ts = (row["scheduled_publish_at"] or "").strip()
                 if raw_ts:
