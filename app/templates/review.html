@@ -9,7 +9,7 @@
   <div class="card">
     <h3 style="font-size:22px; margin-bottom:12px;">PREVIEW // #{{ video.id }}</h3>
     {% if has_mp4 %}
-      <video controls style="width:100%; border:2px solid var(--charcoal); background:#000;" src="{{ url_for('serve_video_media', video_id=video.id) }}"></video>
+      <video controls preload="none" style="width:100%; border:2px solid var(--charcoal); background:#000;" src="{{ url_for('serve_video_media', video_id=video.id) }}"></video>
       <div style="display:flex; gap:8px; margin-top:12px;">
         <a class="btn btn-gold" style="flex:1;" href="{{ url_for('serve_video_media', video_id=video.id, download=1) }}">&#8595; DOWNLOAD MP4</a>
         <button type="button" class="btn btn-muted" data-caption="{{ caption_text }}" onclick="copyText(this)">COPY ALL</button>

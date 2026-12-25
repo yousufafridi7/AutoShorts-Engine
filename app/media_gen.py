@@ -796,7 +796,7 @@ def _commons_search_image_urls(
     url = (
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search"
         f"&gsrnamespace=6&gsrsearch={q}&gsrlimit={limit}"
-        "&prop=imageinfo&iiprop=url|mime&iiurlwidth=1000&format=json"
+        "&prop=imageinfo&iiprop=url|mime&iiurlwidth=800&format=json"
     )
     bad_tokens = ("map", "location", "locator", "diagram", "coat_of_arms", "flag_of", "blank", "chart", "logo", "iss0", "from_space", "orbit")
     out: list[str] = []
@@ -866,17 +866,17 @@ def fetch_wikimedia_photo_uri(
                 return uri
 
     candidates: list[str] = []
-    # 1. Prefer Wikimedia Commons ground-level photography first
-    for cu in _commons_search_image_urls(clean_q, timeout, limit=8, shot_type=shot_type):
-        if cu not in candidates:
-            candidates.append(cu)
-    # 2. Fall back to Wikipedia article summary / opensearch
+    # 1. Try exact Wikipedia article lead portrait/photo FIRST (best hit rate for people, landmarks, cities, stadiums!)
     summary_url = _wiki_summary_image_url(clean_q, timeout)
     if summary_url and summary_url not in candidates:
         candidates.append(summary_url)
     search_url = _wiki_search_image_url(clean_q, timeout)
     if search_url and search_url not in candidates:
         candidates.append(search_url)
+    # 2. Fall back to Wikimedia Commons ground-level File search
+    for cu in _commons_search_image_urls(clean_q, timeout, limit=8, shot_type=shot_type):
+        if cu not in candidates:
+            candidates.append(cu)
 
     for img_url in candidates:
         uri = _download_image_as_data_uri(img_url, cdir, timeout)
@@ -900,3 +900,51 @@ def fetch_wikimedia_photo_uri(
             pass
         return uri
     return ""
+
+
+def fetch_subject_visual_uri(
+    query: str,
+    *,
+    niche: str = "general",
+    narration: str = "",
+    exclude_uris: set[str] | None = None,
+    allow_flux_fallback: bool = True,
+) -> str:
+    """
+    Guarantee a subject-accurate image for a beat:
+      1) Wikipedia REST / PageImages + Wikimedia Commons ground photo
+      2) Short simplified entity retry (first 2 capitalized words)
+      3) Cloudflare Flux editorial keyframe ONLY if Wikimedia missed (zero random '?')
+    """
+    clean_q = (query or "").strip()
+    if clean_q:
+        uri = fetch_wikimedia_photo_uri(
+            clean_q, verify_purity=True, niche=niche, shot_type="ground_photo", exclude_uris=exclude_uris
+        )
+        if uri:
+            return uri
+        short_q = " ".join(clean_q.split()[:2])
+        if short_q and short_q.lower() != clean_q.lower():
+            uri = fetch_wikimedia_photo_uri(
+                short_q, verify_purity=True, niche=niche, shot_type="ground_photo", exclude_uris=exclude_uris
+            )
+            if uri:
+                return uri
+
+    if not allow_flux_fallback:
+        return ""
+    subject = clean_q or (narration[:90] if narration else "")
+    if not subject:
+        return ""
+    style_map = {
+        "internet_drama": "dramatic dark investigative documentary editorial photography, spotlight lighting, razor sharp, no text, no watermark",
+        "geopolitics_jh": "cinematic documentary travel photojournalism, realistic daylight or dusk, crisp atmosphere, no text, no watermark",
+        "football": "dramatic architectural stadium or football documentary photo, floodlights, crisp detail, no text, no watermark",
+        "sarcastic_cartoon": "bold ink outlines pop art satirical editorial illustration, vibrant flat color, clean framing, no text, no speech bubbles",
+    }
+    style_prefix = style_map.get(niche, "cinematic documentary photography, sharp subject focus, no text, no watermark")
+    return generate_themed_keyframe_uri(
+        f"{subject}. {narration[:140]}".strip(),
+        style_prefix,
+        cache_dir=FLUX_CACHE_DIR / niche,
+    )

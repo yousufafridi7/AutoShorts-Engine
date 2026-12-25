@@ -1064,31 +1064,53 @@
           c.lineTo(curX, curY);
         }
         c.stroke(); c.setLineDash([]);
-        // Moving vintage ship/pin marker at tip
+        // Moving icon matched to route vehicle ('plane', 'ship', or 'pin')
+        const veh = String(opts.vehicle || "pin");
+        const prevPt = rxy[Math.max(0, lastFull)];
+        const nextPt = rxy[Math.min(rxy.length - 1, lastFull + 1)];
+        const ang = Math.atan2(nextPt[1] - prevPt[1], nextPt[0] - prevPt[0]);
         c.save(); c.translate(curX, curY);
-        c.fillStyle = "#fdf6e3"; c.strokeStyle = "#3e2712"; c.lineWidth = 4;
-        c.beginPath(); c.moveTo(-22, 8); c.lineTo(22, 8); c.lineTo(14, 22); c.lineTo(-14, 22); c.closePath(); c.fill(); c.stroke();
-        c.fillStyle = "#b91c1c";
-        c.beginPath(); c.moveTo(0, -24); c.lineTo(16, 4); c.lineTo(0, 4); c.closePath(); c.fill(); c.stroke();
+        if (veh === "ship") {
+          c.fillStyle = "#fdf6e3"; c.strokeStyle = "#3e2712"; c.lineWidth = 4;
+          c.beginPath(); c.moveTo(-22, 8); c.lineTo(22, 8); c.lineTo(14, 22); c.lineTo(-14, 22); c.closePath(); c.fill(); c.stroke();
+          c.fillStyle = "#b91c1c";
+          c.beginPath(); c.moveTo(0, -24); c.lineTo(16, 4); c.lineTo(0, 4); c.closePath(); c.fill(); c.stroke();
+        } else if (veh === "plane") {
+          c.rotate(ang);
+          c.fillStyle = "#fdf6e3"; c.strokeStyle = "#3e2712"; c.lineWidth = 3.5;
+          c.beginPath(); c.moveTo(26, 0); c.lineTo(-8, -22); c.lineTo(-2, -6); c.lineTo(-22, -10); c.lineTo(-16, 0); c.lineTo(-22, 10); c.lineTo(-2, 6); c.lineTo(-8, 22); c.closePath(); c.fill(); c.stroke();
+        } else {
+          c.fillStyle = "#b91c1c"; c.strokeStyle = "#fdf6e3"; c.lineWidth = 4;
+          c.beginPath(); c.arc(0, 0, 16 + Math.sin(t * 7) * 3, 0, Math.PI * 2); c.fill(); c.stroke();
+        }
         c.restore();
       }
 
-      // 4) Dropping typewriter date/milestone stamps + antique compass rose
-      const stamps = opts.stamps || [];
+      // Optional pinned documentary photo right onto parchment!
+      if (opts.photoUri && HLP._imgCache && HLP._imgCache[opts.photoUri]) {
+        HLP.drawPhotoPopup(c, opts.photoUri, 740, 690, 355, 250, String(opts.photoLabel || ""), Math.min(1, p * 2.2), 0.04);
+      }
+
+      // 4) Dropping typewriter date/milestone stamps (ONLY non-empty genuine stamps)
+      const stamps = (opts.stamps || []).filter(st => st && (String(st.date || "").trim() || String(st.label || "").trim()));
       stamps.forEach((st, idx) => {
         const showP = HLP.easeOutBack(HLP.clamp((p - idx * 0.35) * 3.5, 0, 1));
         if (showP <= 0.02) return;
         const sx = st.x ?? (idx === 0 ? 310 : 730);
         const sy = st.y ?? (idx === 0 ? 520 : 1040);
+        const dTxt = String(st.date || "").trim().toUpperCase().slice(0, 20);
+        const lTxt = String(st.label || "").trim().slice(0, 24);
         c.save(); c.translate(sx, sy); c.rotate((idx % 2 === 0 ? -2.2 : 2.0) * Math.PI / 180); c.scale(showP, showP);
         c.fillStyle = "rgba(62, 39, 18, 0.25)";
         c.fillRect(-192 + 6, -54 + 6, 384, 108);
         c.fillStyle = "#fdf6e3"; c.strokeStyle = "#b91c1c"; c.lineWidth = 4;
         c.fillRect(-192, -54, 384, 108); c.strokeRect(-192, -54, 384, 108);
         c.fillStyle = "#b91c1c"; c.font = '900 28px Georgia, serif'; c.textAlign = "center";
-        c.fillText(String(st.date || "").toUpperCase().slice(0, 20), 0, -10);
-        c.fillStyle = "#29180a"; c.font = '700 22px Georgia, serif';
-        c.fillText(String(st.label || "").slice(0, 24), 0, 26);
+        c.fillText(dTxt || lTxt, 0, lTxt && dTxt ? -10 : 6);
+        if (dTxt && lTxt) {
+          c.fillStyle = "#29180a"; c.font = '700 22px Georgia, serif';
+          c.fillText(lTxt, 0, 26);
+        }
         c.restore();
       });
 

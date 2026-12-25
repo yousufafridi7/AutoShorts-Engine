@@ -441,10 +441,12 @@ def test_all_44_v3_scene_modules_pass_deterministic_qa(tmp_path: Path, monkeypat
     from app.engines import v3_compiler
 
     total_modules = sum(len(v) for v in v3_compiler.CHANNEL_SCENE_TYPES.values())
-    assert total_modules == 56
+    assert total_modules == 61
 
+    monkeypatch.setattr("app.engines.v3_3d_modules.get_gemini_api_keys", lambda *a, **k: [])
     monkeypatch.setattr(v3_compiler, "fetch_nasa_space_photo_uri", lambda *a, **k: "")
     monkeypatch.setattr(v3_compiler, "fetch_wikimedia_photo_uri", lambda *a, **k: "")
+    monkeypatch.setattr(v3_compiler, "fetch_subject_visual_uri", lambda *a, **k: "")
     monkeypatch.setattr(v3_compiler, "fetch_satellite_tiles", lambda *a, **k: {"tiles": []})
     monkeypatch.setattr(
         v3_compiler,

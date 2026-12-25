@@ -253,9 +253,11 @@ def generate_viral_ideas(niche: str, count: int = 6) -> list[dict[str, Any]]:
             "heat death, cosmic voids), and paradoxical space facts. Ground every idea in real astrophysics numbers."
         ),
         "football": (
-            "FOOTBALL HISTORY & STORIES: Focus on generational 'What-If' scenarios, absurd statistical comparisons, "
-            "rule-changing moments (e.g. back-pass rule, 1966 cards, goal-line tech), and unbelievable historical "
-            "World Cup / Champions League stories. Use ONLY real historical facts (no live/2026 stats, no club crests)."
+            "FOOTBALL STADIUMS, HISTORY & MYSTERIES: Prioritize incredible stadium architecture and engineering "
+            "marvels (retractable split pitches, modular container stadiums, sliding pitch trays, subterranean "
+            "glowing vaults, hover-rotate domes like Tottenham, Stadium 974, Sapporo Dome, Veltins-Arena, Bernabéu), "
+            "rule-changing moments (1966 cards, 1992 back-pass, goal-line tech), and wild historical football stories. "
+            "NEVER generate mundane current fixture/group draw news or scores."
         ),
         "dark_anime": (
             "DARK ANIME & MANGA LORE: Focus on grim behind-the-scenes studio production truths, banned episodes, "

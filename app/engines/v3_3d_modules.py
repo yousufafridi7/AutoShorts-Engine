@@ -1,14 +1,23 @@
 """Tailored On-Demand Three.js Studio-3D & Toon-3D Scene Builders for V3 Engine.
 
-Zero external fetches, zero Cloudflare neurons, zero GPU cost (runs in Chromium WebGL
-via `three.min.js` inside `scene_stage.html`).
+Strict zero-slop rules:
+  1. NO generic filler props (no Harrier jet for non-jet topics, no brown cubes).
+  2. For CLIPD / SNARK / MAPIT on-demand 3D beats, Gemini synthesizes bespoke Three.js
+     geometry strictly depicting the script's exact subject (verified via Playwright QA;
+     any invalid/static output cleanly falls back to verified real subject photos).
+  3. For MatchMystery stadium engineering reels, all 6 beats share one continuous
+     parametric Oopsie-Style 3D Toon stadium diorama across 4 architectures:
+     bowl_sliding | container_modular | hover_rotate_dome | arch_cantilever.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Any
+
+from app.config import get_gemini_api_keys
 
 
 def _js_const(obj: dict[str, Any]) -> str:
@@ -18,11 +27,25 @@ def _js_const(obj: dict[str, Any]) -> str:
 def infer_stadium_variant(text: str) -> str:
     """Pick parametric 3D stadium build matching the verified football fact."""
     low = (text or "").lower()
-    if any(k in low for k in ("container", "974", "qatar", "dismantle", "modular", "lego")):
+    if any(k in low for k in ("container", "974", "qatar", "dismantle", "modular", "cargo")):
         return "container_modular"
-    if any(k in low for k in ("arch", "wembley", "maracana", "world cup", "1966", "1950", "1958", "trophy", "historic")):
+    if any(k in low for k in ("sapporo", "hover", "rotate", "cushion", "air-cushion", "veldins", "veltins", "slide out")):
+        return "hover_rotate_dome"
+    if any(k in low for k in ("arch", "wembley", "maracana", "allianz", "azteca", "camp nou", "world cup", "1966", "1950", "1958", "trophy")):
         return "arch_cantilever"
     return "bowl_sliding"
+
+
+def is_stadium_engineering_fact(text: str) -> bool:
+    low = (text or "").lower()
+    return any(
+        k in low
+        for k in (
+            "stadium", "arena", "dome", "roof", "retractable", "container",
+            "tottenham", "bernabeu", "bernabéu", "veltins", "sapporo", "974",
+            "wembley", "allianz", "camp nou", "maracana", "turf", "subterranean",
+        )
+    )
 
 
 def sky_backdrop_2d_js(mode: str = "day") -> str:
@@ -56,14 +79,14 @@ ctx.restore();
 
 
 def build_matchmystery_gl(beat: dict[str, Any], idx: int, variant: str) -> str:
-    """Return Three.js Toon-3D GL code for `football` (`MatchMystery`)."""
+    """Return Three.js Toon-3D GL code for `football` (`MatchMystery`) across all 6 stages."""
     st = str(beat.get("scene_type") or "stadium_scale_drop_3d")
     cfg = _js_const({
         "scene_type": st,
         "variant": variant,
-        "metric_big": str(beat.get("metric_big") or "10,000 TONS")[:18],
-        "metric_label": str(beat.get("metric_label") or beat.get("anchor") or "STADIUM")[:22],
-        "headline": str(beat.get("headline") or beat.get("anchor") or "3 STEEL TRAYS")[:22],
+        "metric_big": str(beat.get("metric_big") or "STADIUM")[:18],
+        "metric_label": str(beat.get("metric_label") or beat.get("anchor") or "")[:22],
+        "headline": str(beat.get("headline") or beat.get("anchor") or "")[:22],
         "stamp": str(beat.get("stamp_text") or "")[:18],
         "idx": idx,
     })
@@ -114,18 +137,19 @@ return {
   drawHud(ctx, lp) {
     const pop = HLP.easeOutBack(Math.min(1, lp * 3.8));
     HLP.glPill(ctx, 325, 295, P.metric_big, "#38bdf8", "#111111", -2.5, pop, 0);
-    const pt = HLP.glProject(0, 6.1, 1.8);
-    HLP.glCallout(ctx, pt, 735, 420, P.headline, "#facc15", "#111111", HLP.clamp((lp - 0.18) * 3.2, 0, 1));
+    if (P.headline) {
+      const pt = HLP.glProject(0, 6.1, 1.8);
+      HLP.glCallout(ctx, pt, 735, 420, P.headline, "#facc15", "#111111", HLP.clamp((lp - 0.18) * 3.2, 0, 1));
+    }
   }
 };
 """
 
-    # Shared Oopsie-Style Pastel Neighborhood + Parametric Stadium (bowl_sliding / container_modular / arch_cantilever)
+    # Persistent Oopsie-Style Pastel Neighborhood + Parametric Multi-Stage Stadium Sequence
     return cfg + r"""
-const earthM = HLP.glToon(0xc88d58), roadM = HLP.glToon(0x64748b), sideM = HLP.glToon(0xddd6ca);
+const earthM = HLP.glToon(0xc88d58), roadM = HLP.glToon(0x64748b);
 const standCream = HLP.glToon(0xe6dfd3), standNavy = HLP.glToon(0x1e3a8a), roofM = HLP.glToon(0xd5dde6), trimM = HLP.glToon(0x38bdf8);
 
-// Base neighborhood blocks + streets
 const baseL = HLP.glAdd(group, new THREE.BoxGeometry(26, 5.5, 68), earthM, { outline: true }); baseL.position.set(-23.5, -2.75, 4);
 const baseR = HLP.glAdd(group, new THREE.BoxGeometry(26, 5.5, 68), earthM, { outline: true }); baseR.position.set(23.5, -2.75, 4);
 const baseN = HLP.glAdd(group, new THREE.BoxGeometry(21, 5.5, 20), earthM, { outline: true }); baseN.position.set(0, -2.75, -21);
@@ -134,7 +158,6 @@ const baseS = HLP.glAdd(group, new THREE.BoxGeometry(21, 5.5, 9), earthM, { outl
 [[-13.2, 0.04, 4, 3.0, 66], [13.2, 0.04, 4, 3.0, 66], [0, 0.04, -14, 70, 3.2], [0, 0.04, 30.5, 70, 3.0]].forEach(([x,y,z,w,d]) => {
   const rd = HLP.glAdd(group, new THREE.BoxGeometry(w, 0.14, d), roadM, { outline: true }); rd.position.set(x, y, z);
 });
-// Terracotta London/Madrid houses & lollipop trees
 const hCols = [0xf4a261, 0xe76f51, 0xf6bd60, 0x90be6d, 0x8ecae6];
 [[-20,-16,4.2,5.0,4.8],[-20,-2,4.0,4.5,5.0],[-20,12,4.4,5.8,4.6],[20,-15,4.4,5.4,4.6],[20,0,4.2,5.8,4.8],[20,15,4.5,4.8,5.0],[0,-22,5.2,6.4,4.6]].forEach(([x,z,w,h,d], k) => {
   const b = HLP.glAdd(group, new THREE.BoxGeometry(w, h, d), HLP.glToon(hCols[k % hCols.length]), { outline: true }); b.position.set(x, h*0.5+0.05, z);
@@ -145,7 +168,6 @@ const hCols = [0xf4a261, 0xe76f51, 0xf6bd60, 0x90be6d, 0x8ecae6];
   const cr = HLP.glAdd(group, new THREE.IcosahedronGeometry(1.1, 1), HLP.glToon(k%2?0x4ade80:0x22c55e), { outline: true }); cr.position.set(tx, 2.05, tz);
 });
 
-// Underground steel rails + lower NFL/concert slab
 [-6.6, -2.2, 2.2, 6.6].forEach(rx => {
   const rl = HLP.glAdd(group, new THREE.BoxGeometry(0.26, 0.24, 40), HLP.glToon(0x475569)); rl.position.set(rx, -0.45, 9);
 });
@@ -154,7 +176,8 @@ for (let z=-8; z<=8; z+=2.2) {
   const yd = HLP.glAdd(group, new THREE.BoxGeometry(15.2, 0.04, 0.14), HLP.glToon(0xf8fafc)); yd.position.set(0, -1.36, z);
 }
 
-// 3 Sliced Emerald Grass Trays
+// 3 Sliced Emerald Grass Trays (also acts as rotating/hovering turf disk when hover_rotate_dome)
+const pitchDisk = new THREE.Group(); group.add(pitchDisk);
 const trays = [];
 [-5.5, 0, 5.5].forEach((tx, ti) => {
   const tg = new THREE.Group();
@@ -168,18 +191,25 @@ const trays = [];
   }
   tg.position.set(tx, 0.46, 0);
   tg.userData = { bx: tx };
-  group.add(tg); trays.push(tg);
+  pitchDisk.add(tg); trays.push(tg);
 });
 
-// UV Magenta Grow Gantry in South vault
 const uvGrp = new THREE.Group(); group.add(uvGrp);
 [14.5, 20.5, 26.5].forEach(bz => {
   const bm = HLP.glAdd(uvGrp, new THREE.BoxGeometry(17.2, 0.3, 0.7), HLP.glToon(0x1e293b), { outline: true }); bm.position.set(0, 2.5, bz);
   const gl = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.22, 0.78), new THREE.MeshBasicMaterial({ color: 0xe879f9 })); gl.position.set(0, 2.45, bz); uvGrp.add(gl);
 });
-uvGrp.visible = (P.scene_type === "stadium_cutaway_vault_3d");
+uvGrp.visible = (P.scene_type === "stadium_uv_cave_3d" || P.scene_type === "stadium_cutaway_vault_3d");
 
-// Parametric Stadium Shell
+// Concert twilight spotlights (for stadium_twilight_loop_3d)
+const beamsGrp = new THREE.Group(); group.add(beamsGrp);
+const beamMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.26, depthWrite: false });
+[[-5,-5],[5,-5],[-5,5],[5,5]].forEach(([bx,bz], bi) => {
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(2.8, 16, 14, 1, true), beamMat);
+  cone.position.set(bx, 8, bz); cone.rotation.z = (bi % 2 ? -1 : 1) * 0.25; beamsGrp.add(cone);
+});
+beamsGrp.visible = (P.scene_type === "stadium_twilight_loop_3d");
+
 const stad = new THREE.Group(); group.add(stad);
 const southStand = new THREE.Group(); stad.add(southStand);
 const roofGrp = new THREE.Group(); stad.add(roofGrp);
@@ -190,18 +220,14 @@ if (P.variant === "container_modular") {
   [[-10.6, -8], [-10.6, 0], [-10.6, 8], [10.6, -8], [10.6, 0], [10.6, 8]].forEach(([cx, cz], k) => {
     for (let lv=0; lv<3; lv++) {
       const box = HLP.glAdd(stad, new THREE.BoxGeometry(3.6, 2.0, 6.8), HLP.glToon(cCols[(k+lv)%cCols.length]), { outline: true });
-      box.position.set(cx, 1.05 + lv * 2.1, cz);
-      box.userData = { by: box.position.y, k: k + lv };
-      containers.push(box);
+      box.position.set(cx, 1.05 + lv * 2.1, cz); box.userData = { by: box.position.y, k: k + lv }; containers.push(box);
     }
   });
   [[-5, -13.0], [5, -13.0], [-5, 13.0], [5, 13.0]].forEach(([cx, cz], k) => {
     for (let lv=0; lv<3; lv++) {
       const parent = cz > 0 ? southStand : stad;
       const box = HLP.glAdd(parent, new THREE.BoxGeometry(8.5, 2.0, 3.6), HLP.glToon(cCols[(k+lv+2)%cCols.length]), { outline: true });
-      box.position.set(cx, 1.05 + lv * 2.1, cz);
-      box.userData = { by: box.position.y, k: k + lv };
-      containers.push(box);
+      box.position.set(cx, 1.05 + lv * 2.1, cz); box.userData = { by: box.position.y, k: k + lv }; containers.push(box);
     }
   });
 } else {
@@ -216,7 +242,6 @@ if (P.variant === "container_modular") {
   mkStand(stad, 24.0, 4.2, Math.PI/2, -10.6, 0);
   mkStand(stad, 24.0, 4.2, -Math.PI/2, 10.6, 0);
   mkStand(southStand, 21.4, 4.2, Math.PI, 0, 13.0);
-  // Open hollow roof ring
   [[0,7.0,-13,25.6,0.75,5.0],[0,7.0,13,25.6,0.75,5.0],[-10.3,7.0,0,5.0,0.75,21],[10.3,7.0,0,5.0,0.75,21]].forEach(([x,y,z,w,h,d]) => {
     const rf = HLP.glAdd(roofGrp, new THREE.BoxGeometry(w, h, d), roofM, { outline: true }); rf.position.set(x, y, z);
   });
@@ -229,36 +254,55 @@ if (P.variant === "container_modular") {
 return {
   update(lp, t) {
     const p = HLP.easeInOutQuart(lp);
-    if (P.scene_type === "stadium_scale_drop_3d") {
+    const st = P.scene_type;
+    if (st === "stadium_scale_drop_3d") {
       const dropY = lp < 0.35 ? HLP.lerp(28, 0, Math.pow(lp / 0.35, 2)) : Math.abs(Math.sin((lp - 0.35) * 10)) * 0.4;
       stad.position.y = dropY;
       stad.rotation.y = HLP.lerp(-0.35, 0.42, p);
       camera.position.set(HLP.lerp(44, -22, p), HLP.lerp(36, 17, p), HLP.lerp(46, 26, p));
       camera.lookAt(0, HLP.lerp(3.5, 0.5, p), 0);
+    } else if (st === "stadium_slice_3d") {
+      // Zoom inside open bowl while 3 grass trays separate cleanly along seams!
+      trays.forEach((tg, i) => {
+        tg.position.x = tg.userData.bx + (i - 1) * p * 1.1;
+        tg.position.y = 0.46 + (i === 1 ? p * 0.75 : 0);
+      });
+      camera.position.set(HLP.lerp(28, -14, p), HLP.lerp(28, 22, p), HLP.lerp(28, 18, p));
+      camera.lookAt(0, 0.4, 0);
+    } else if (st === "stadium_uv_cave_3d") {
+      roofGrp.position.y = 15.0; southStand.position.y = 11.5;
+      trays.forEach((tg, i) => { tg.position.z = 21.0 * (i === 1 ? 1.0 : 0.92); });
+      camera.position.set(HLP.lerp(-22, 22, p), HLP.lerp(18, 11, p), HLP.lerp(26, 38, p));
+      camera.lookAt(0, -1.2, HLP.lerp(14, 23, p));
+    } else if (st === "stadium_twilight_loop_3d") {
+      beamsGrp.children.forEach((b, k) => { b.rotation.z = Math.sin(t * 2.4 + k) * 0.35; });
+      camera.position.set(HLP.lerp(-30, 42, p), HLP.lerp(24, 34, p), HLP.lerp(30, 44, p));
+      camera.lookAt(0, HLP.lerp(1.5, 3.2, p), 0);
     } else {
-      // Cutaway / Vault / Modular Explode
-      const lift = HLP.easeInOutQuart(Math.min(1, lp * 1.15));
+      // stadium_cutaway_vault_3d or stadium_swap_reveal_3d
+      const lift = st === "stadium_swap_reveal_3d" ? 1.0 : HLP.easeInOutQuart(Math.min(1, lp * 1.15));
       roofGrp.position.y = lift * 16.5;
       southStand.position.y = lift * 12.5;
       if (P.variant === "container_modular") {
         containers.forEach((c) => { c.position.y = c.userData.by + lift * (4.5 + (c.userData.k % 4) * 3.0); });
+      } else if (P.variant === "hover_rotate_dome") {
+        pitchDisk.position.z = lift * 16.0;
+        pitchDisk.rotation.y = lift * Math.PI * 0.45;
+      } else {
+        const slideZ = lift * 22.0;
+        trays.forEach((tg, i) => { tg.position.z = slideZ * (i === 1 ? 1.0 : 0.92); });
       }
-      const slideZ = P.variant === "bowl_sliding" ? lift * 22.0 : 0;
-      trays.forEach((tg, i) => {
-        tg.position.z = slideZ * (i === 1 ? 1.0 : 0.92);
-        tg.position.x = tg.userData.bx + (P.variant !== "bowl_sliding" ? (i - 1) * 0.85 * lift : 0);
-      });
       camera.position.set(HLP.lerp(34, -24, p), HLP.lerp(28, 12, p), HLP.lerp(22, 40, p));
-      camera.lookAt(0, HLP.lerp(2.5, -1.0, p), P.variant === "bowl_sliding" ? HLP.lerp(-2, 16, p) : 0);
+      camera.lookAt(0, HLP.lerp(2.5, -1.0, p), HLP.lerp(-2, 16, p));
     }
   },
   drawHud(ctx, lp) {
     const pop = HLP.easeOutBack(Math.min(1, lp * 4.0));
-    HLP.glPill(ctx, 320, 295, P.metric_big, "#facc15", "#111111", -2.5, pop, 0);
+    if (P.metric_big) HLP.glPill(ctx, 320, 295, P.metric_big, "#facc15", "#111111", -2.5, pop, 0);
     if (P.scene_type === "stadium_scale_drop_3d" && P.stamp) {
       HLP.glPill(ctx, 730, 410, P.stamp, "#ff6b6b", "#111111", 2.2, HLP.easeOutBack(HLP.clamp((lp - 0.14) * 3.5, 0, 1)), HLP.clamp((lp - 0.35) * 2.5, 0, 1));
-    } else {
-      const pt = HLP.glProject(0, 0.8, P.variant === "bowl_sliding" ? 10 : 0);
+    } else if (P.headline) {
+      const pt = HLP.glProject(0, 0.8, P.scene_type === "stadium_uv_cave_3d" ? 21 : 0);
       HLP.glCallout(ctx, pt, 735, 420, P.headline, "#34d399", "#111111", HLP.clamp((lp - 0.18) * 3.2, 0, 1));
     }
   }
@@ -266,16 +310,89 @@ return {
 """
 
 
-def build_mapit_gl(beat: dict[str, Any], idx: int) -> str:
-    """Return Three.js Studio-3D Terrain / Canal Locks / Strait Diorama for `MAPIT`."""
+def generate_tailored_threejs_code(
+    niche: str,
+    beat: dict[str, Any],
+    story_title: str = "",
+) -> str:
+    """
+    Ask Gemini (`gemini-3.5-flash`) to author bespoke Three.js 3D code depicting the EXACT
+    physical subject in `beat['narration']` (no generic jet or 3-brown-boxes!).
+    Returns empty string cleanly when offline or on refusal so caller falls back to verified real photos.
+    """
+    keys = get_gemini_api_keys()
+    if not keys:
+        return ""
+    narration = str(beat.get("narration") or "").strip()
+    if not narration:
+        return ""
+
+    from google import genai
+    from google.genai import types
+
+    style_note = (
+        "Use `HLP.glToon(colorHex)` + `{ outline: true }` bright cel-shaded cartoon colors!"
+        if niche == "sarcastic_cartoon"
+        else "Use `HLP.glStd(colorHex, rough, metal)` moody studio colors with glowing accents!"
+    )
+    pill_bg = "#F43F5E" if niche == "sarcastic_cartoon" else ("#F97316" if niche == "geopolitics_jh" else "#ff2e43")
+    pill_fg = "#FFFDF5" if niche == "sarcastic_cartoon" else "#ffffff"
+    metric = str(beat.get("metric_big") or beat.get("anchor") or "")[:18]
+    headline = str(beat.get("headline") or beat.get("anchor") or "")[:22]
+
+    prompt = f"""Write ONLY the JavaScript body of a Three.js 3D scene function for a 1080x1920 vertical YouTube Short.
+Parameters already in scope: `THREE`, `group`, `camera`, `HLP`, `W`, `H`.
+Helpers available on `HLP`:
+- `HLP.glToon(hex)` / `HLP.glStd(hex, rough, metal)`
+- `HLP.glAdd(parent, geometry, material, {{ outline: true/false }})`
+- `HLP.lerp(a, b, t)`, `HLP.clamp(v, a, b)`, `HLP.easeInOutQuart(t)`, `HLP.easeOutBack(t)`
+- `HLP.glProject(wx, wy, wz)` -> {{x, y}} | null
+- `HLP.glPill(ctx, x, y, text, bg, fg, angleDeg, scale, 0)`
+- `HLP.glCallout(ctx, pt, labelX, labelY, text, bg, fg, prog)`
+
+STORY TITLE: {story_title}
+SPOKEN BEAT: "{narration}"
+ANCHOR: {beat.get('anchor', '')}
+
+TASK: Build recognizable stylized 3D objects using Three.js primitives (BoxGeometry, CylinderGeometry, SphereGeometry, ConeGeometry, TorusGeometry, PlaneGeometry) depicting the EXACT physical subject of this spoken beat (for example: retro CRT TV with static glow & antenna for TV hijack, green island or jungle ridge + compound for Myanmar jungle, medieval town square + stage for 1518 dance, Bitcoin coins + open ledger vault for crypto wallets, server rack with red flashing port for backdoor hack — NEVER generic empty cubes!).
+{style_note}
+MUST return `{{ update(lp, t) {{ ... }}, drawHud(ctx, lp) {{ ... }} }}`.
+Inside `update(lp, t)`: animate objects smoothly AND move `camera.position` across at least 14+ world units from `lp=0` to `lp=1` while calling `camera.lookAt(0, 1.5, 0)` so frames have high motion.
+Inside `drawHud(ctx, lp)`: draw 1 tilted `HLP.glPill` at `(325, 290)` using `{metric}` (bg `{pill_bg}`, fg `{pill_fg}`) and optionally 1 `HLP.glCallout` pointing at `HLP.glProject(...)` using `{headline}` — ONLY if non-empty! Never write literal 'CLAIM A' or placeholder strings.
+Output raw JS only (no markdown fences, no prose)."""
+
+    model_name = os.environ.get("GEMINI_PLANNER_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash"
+    for key in keys:
+        try:
+            client = genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta", timeout=35000))
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.35),
+            )
+            code = (resp.text or "").strip()
+            code = re.sub(r"^```(?:javascript|js)?\s*", "", code, flags=re.IGNORECASE)
+            code = re.sub(r"\s*```$", "", code).strip()
+            if "return" in code and "update(" in code and "camera.lookAt" in code and len(code) > 160:
+                return code
+        except Exception:
+            continue
+    return ""
+
+
+def build_mapit_gl(beat: dict[str, Any], idx: int, story_title: str = "") -> str:
+    """Tailored 3D terrain / canal / chokepoint for MAPIT (Gemini bespoke first, strict geographic fallback)."""
+    custom = str(beat.get("custom_gl_code") or "").strip() or generate_tailored_threejs_code("geopolitics_jh", beat, story_title)
+    if custom:
+        return custom
     hay = f"{beat.get('anchor','')} {beat.get('narration','')} {beat.get('headline','')}".lower()
     variant = "canal_locks" if any(k in hay for k in ("canal", "lock", "panama", "suez", "ship", "water")) else (
         "chokepoint" if any(k in hay for k in ("strait", "sea", "hormuz", "malacca", "island", "ocean", "shipping")) else "mountain_cut"
     )
     cfg = _js_const({
         "variant": variant,
-        "metric_big": str(beat.get("metric_big") or "85 FT RIDGE")[:18],
-        "headline": str(beat.get("headline") or beat.get("anchor") or "STRATEGIC ROUTE")[:22],
+        "metric_big": str(beat.get("metric_big") or beat.get("anchor") or "")[:18],
+        "headline": str(beat.get("headline") or beat.get("anchor") or "")[:22],
     })
     return cfg + r"""
 if (P.variant === "canal_locks") {
@@ -296,17 +413,18 @@ if (P.variant === "canal_locks") {
       const p = HLP.easeInOutQuart(lp);
       ship.position.set(HLP.lerp(-4.2, 4.2, p), HLP.lerp(1.2, 3.55, p), 0);
       waters[1].scale.y = HLP.lerp(0.6, 1.2, HLP.clamp(lp * 1.5, 0, 1));
-      camera.position.set(HLP.lerp(-9, 10, p), HLP.lerp(11.5, 13.0, p), 18.0);
+      camera.position.set(HLP.lerp(-11, 12, p), HLP.lerp(11.5, 13.0, p), 18.0);
       camera.lookAt(0, 1.2, 0);
     },
     drawHud(ctx, lp) {
-      HLP.glPill(ctx, 320, 290, P.metric_big, "#F97316", "#091512", -2, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
-      const pt = HLP.glProject(ship.position.x, ship.position.y + 0.7, 0);
-      HLP.glCallout(ctx, pt, 735, 420, P.headline, "#E9DFC8", "#0F2421", HLP.clamp((lp - 0.2) * 3, 0, 1));
+      if (P.metric_big) HLP.glPill(ctx, 320, 290, P.metric_big, "#F97316", "#091512", -2, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
+      if (P.headline) {
+        const pt = HLP.glProject(ship.position.x, ship.position.y + 0.7, 0);
+        HLP.glCallout(ctx, pt, 735, 420, P.headline, "#E9DFC8", "#0F2421", HLP.clamp((lp - 0.2) * 3, 0, 1));
+      }
     }
   };
 }
-// mountain_cut or maritime chokepoint terrain
 const seaCol = P.variant === "chokepoint" ? 0x0369a1 : 0x0284c7;
 const oL = HLP.glAdd(group, new THREE.BoxGeometry(12, 0.6, 14), HLP.glStd(seaCol, 0.3, 0.2)); oL.position.set(-7.5, -0.6, 0);
 const oR = HLP.glAdd(group, new THREE.BoxGeometry(12, 0.6, 14), HLP.glStd(seaCol, 0.3, 0.2)); oR.position.set(7.5, -0.6, 0);
@@ -321,78 +439,51 @@ return {
   update(lp) {
     const p = HLP.easeInOutQuart(lp);
     cut.scale.x = HLP.clamp(lp * 1.8, 0.05, 1);
-    camera.position.set(HLP.lerp(13, -11, p), HLP.lerp(10.5, 12.0, p), 16.5);
+    camera.position.set(HLP.lerp(14, -12, p), HLP.lerp(10.5, 12.0, p), 16.5);
     camera.lookAt(0, 0.5, 0);
   },
   drawHud(ctx, lp) {
-    HLP.glPill(ctx, 325, 290, P.metric_big, "#F97316", "#091512", -2, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
-    const pt = HLP.glProject(0, 2.2, 0.1);
-    HLP.glCallout(ctx, pt, 735, 420, P.headline, "#E9DFC8", "#0F2421", HLP.clamp((lp - 0.2) * 3, 0, 1));
+    if (P.metric_big) HLP.glPill(ctx, 325, 290, P.metric_big, "#F97316", "#091512", -2, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
+    if (P.headline) {
+      const pt = HLP.glProject(0, 2.2, 0.1);
+      HLP.glCallout(ctx, pt, 735, 420, P.headline, "#E9DFC8", "#0F2421", HLP.clamp((lp - 0.2) * 3, 0, 1));
+    }
   }
 };
 """
 
 
-def build_clipd_gl(beat: dict[str, Any], idx: int) -> str:
-    """Return Three.js dark forensic studio evidence 3D scene tailored to CLIPD script."""
+def build_clipd_gl(beat: dict[str, Any], idx: int, story_title: str = "") -> str:
+    """Return tailored 3D evidence scene for CLIPD via Gemini, or '' so real subject photo renders cleanly."""
+    custom = str(beat.get("custom_gl_code") or "").strip() or generate_tailored_threejs_code("internet_drama", beat, story_title)
+    if custom:
+        return custom
+    # Only use explicit hand-built 3D for airplane crash (no generic 3-brown-cubes ever again!)
     hay = f"{beat.get('anchor','')} {beat.get('narration','')} {beat.get('headline','')}".lower()
-    variant = "plane_crash" if any(k in hay for k in ("plane", "crash", "flight", "sky", "pilot", "aviation")) else (
-        "server_vault" if any(k in hay for k in ("crypto", "ftx", "server", "hack", "data", "leak", "wallet", "ban")) else "evidence_monolith"
-    )
-    cfg = _js_const({
-        "variant": variant,
-        "metric_big": str(beat.get("metric_big") or "EXPOSED")[:18],
-        "headline": str(beat.get("headline") or beat.get("anchor") or "KEY EVIDENCE")[:22],
-    })
-    return cfg + r"""
+    if any(k in hay for k in ("plane", "crash", "flight", "pilot", "aviation")):
+        cfg = _js_const({"metric_big": str(beat.get("metric_big") or beat.get("anchor") or "")[:18], "headline": str(beat.get("headline") or "")[:22]})
+        return cfg + r"""
 const ped = HLP.glAdd(group, new THREE.CylinderGeometry(5.6, 6.2, 0.6, 24), HLP.glStd(0x111827, 0.3, 0.6)); ped.position.y = -0.3;
-const spot = new THREE.Mesh(new THREE.ConeGeometry(3.6, 6.5, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xff2e43, transparent: true, opacity: 0.22, depthWrite: false }));
-spot.position.set(0, 2.8, 0); group.add(spot);
-
-if (P.variant === "plane_crash") {
-  const pl = new THREE.Group();
-  HLP.glAdd(pl, new THREE.BoxGeometry(0.7, 0.7, 3.2), HLP.glStd(0xf8fafc));
-  const w = HLP.glAdd(pl, new THREE.BoxGeometry(4.8, 0.14, 1.0), HLP.glStd(0xf8fafc)); w.position.set(0, 0.42, 0.3);
-  const tl = HLP.glAdd(pl, new THREE.BoxGeometry(0.14, 0.9, 0.8), HLP.glStd(0xff2e43)); tl.position.set(0, 0.65, -1.35);
-  const prop = HLP.glAdd(pl, new THREE.BoxGeometry(1.4, 0.12, 0.08), HLP.glStd(0x111827)); prop.position.set(0, 0, 1.7);
-  group.add(pl);
-  return {
-    update(lp, t) {
-      prop.rotation.z = t * 18;
-      pl.position.set(HLP.lerp(-2.2, 1.0, lp), HLP.lerp(4.4, 1.1, lp), HLP.lerp(-2.8, 1.5, lp));
-      pl.rotation.set(0.32, 0.45, Math.sin(t * 4) * 0.2);
-      camera.position.set(HLP.lerp(13.5, -13.5, lp), HLP.lerp(7.5, 4.2, lp), HLP.lerp(14.5, 9.5, lp));
-      camera.lookAt(0, 1.5, 0);
-    },
-    drawHud(ctx, lp) {
-      HLP.glPill(ctx, 325, 290, P.metric_big, "#ff2e43", "#ffffff", -2.5, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
-      const pt = HLP.glProject(0, 2.4, 0);
-      HLP.glCallout(ctx, pt, 735, 420, P.headline, "#ffffff", "#090B10", HLP.clamp((lp - 0.2) * 3, 0, 1));
-    }
-  };
-}
-const towers = [];
-const colHex = P.variant === "server_vault" ? 0x334155 : 0xfacc15;
-[-1.4, 0, 1.4].forEach((tx, k) => {
-  const h = 2.6 + (k % 2) * 1.4;
-  const blk = HLP.glAdd(group, new THREE.BoxGeometry(1.0, h, 1.0), HLP.glStd(colHex, 0.25, 0.65));
-  blk.position.set(tx, h * 0.5, (k - 1) * 0.5);
-  towers.push(blk);
-});
+const pl = new THREE.Group();
+HLP.glAdd(pl, new THREE.BoxGeometry(0.7, 0.7, 3.2), HLP.glStd(0xf8fafc));
+const w = HLP.glAdd(pl, new THREE.BoxGeometry(4.8, 0.14, 1.0), HLP.glStd(0xf8fafc)); w.position.set(0, 0.42, 0.3);
+const tl = HLP.glAdd(pl, new THREE.BoxGeometry(0.14, 0.9, 0.8), HLP.glStd(0xff2e43)); tl.position.set(0, 0.65, -1.35);
+const prop = HLP.glAdd(pl, new THREE.BoxGeometry(1.4, 0.12, 0.08), HLP.glStd(0x111827)); prop.position.set(0, 0, 1.7);
+group.add(pl);
 return {
   update(lp, t) {
-    towers.forEach((b, k) => { b.rotation.y = t * 0.8 + k * 0.4; b.position.y = (2.6 + (k % 2) * 1.4) * 0.5 + Math.sin(t * 3 + k) * 0.25; });
-    const p = HLP.easeInOutQuart(lp);
-    camera.position.set(HLP.lerp(-13.5, 13.5, p), HLP.lerp(4.5, 8.2, p), HLP.lerp(14.5, 9.5, p));
+    prop.rotation.z = t * 18;
+    pl.position.set(HLP.lerp(-2.2, 1.0, lp), HLP.lerp(4.4, 1.1, lp), HLP.lerp(-2.8, 1.5, lp));
+    camera.position.set(HLP.lerp(13.5, -13.5, lp), HLP.lerp(7.5, 4.2, lp), HLP.lerp(14.5, 9.5, lp));
     camera.lookAt(0, 1.5, 0);
   },
   drawHud(ctx, lp) {
-    HLP.glPill(ctx, 325, 290, P.metric_big, "#ff2e43", "#ffffff", 2, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
-    const pt = HLP.glProject(0, 2.0, 0);
-    HLP.glCallout(ctx, pt, 735, 420, P.headline, "#ffffff", "#090B10", HLP.clamp((lp - 0.2) * 3, 0, 1));
+    if (P.metric_big) HLP.glPill(ctx, 325, 290, P.metric_big, "#ff2e43", "#ffffff", -2.5, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
+    if (P.headline) { const pt = HLP.glProject(0, 2.4, 0); HLP.glCallout(ctx, pt, 735, 420, P.headline, "#ffffff", "#090B10", HLP.clamp((lp - 0.2) * 3, 0, 1)); }
   }
 };
 """
+    return ""
 
 
 def build_arcvo_gl(beat: dict[str, Any], series_name: str) -> str:
@@ -427,13 +518,52 @@ return {
 """
 
 
-def build_snark_gl(beat: dict[str, Any]) -> str:
-    """Return Toon-outlined absurd 3D prop (jet / crown / monument) on bright comic lawn for SNARK."""
+def build_orbx_gl(beat: dict[str, Any], idx: int, story_title: str = "") -> str:
+    """Tailored Three.js space astrophysics scene via Gemini with deterministic orbital physics fallback."""
+    custom = str(beat.get("custom_gl_code") or "").strip() or generate_tailored_threejs_code("space", beat, story_title)
+    if custom:
+        return custom
     cfg = _js_const({
-        "metric_big": str(beat.get("metric_big") or "$23M PROP")[:18],
-        "headline": str(beat.get("headline") or beat.get("anchor") or "TOTALLY REAL")[:22],
+        "metric_big": str(beat.get("metric_big") or "DEEP SPACE")[:18],
+        "headline": str(beat.get("headline") or beat.get("anchor") or "")[:22],
+        "idx": idx,
     })
     return cfg + r"""
+const core = HLP.glAdd(group, new THREE.SphereGeometry(2.3, 28, 28), HLP.glStd(0x0ea5e9, 0.25, 0.7, { emissive: 0x0369a1, emissiveIntensity: 0.55 }));
+core.position.set(0, 1.5, 0);
+const ring1 = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.08, 12, 64), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+ring1.position.set(0, 1.5, 0); ring1.rotation.set(1.15, 0.2, 0); group.add(ring1);
+const ring2 = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.06, 12, 64), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+ring2.position.set(0, 1.5, 0); ring2.rotation.set(1.4, -0.35, 0); group.add(ring2);
+const sat = HLP.glAdd(group, new THREE.SphereGeometry(0.45, 16, 16), HLP.glStd(0xfef08a, 0.2, 0.3, { emissive: 0xfacc15, emissiveIntensity: 0.8 }));
+group.add(sat);
+return {
+  update(lp, t) {
+    core.rotation.y = t * 0.8;
+    ring1.rotation.z = t * 0.9;
+    ring2.rotation.z = -t * 0.6;
+    sat.position.set(Math.cos(t * 2.1) * 4.2, 1.5 + Math.sin(t * 2.1) * 1.4, Math.sin(t * 2.1) * 4.0);
+    const p = HLP.easeInOutQuart(lp);
+    camera.position.set(HLP.lerp(-14.0, 14.0, p), HLP.lerp(7.0, 3.5, p), HLP.lerp(13.5, 11.0, p));
+    camera.lookAt(0, 1.5, 0);
+  },
+  drawHud(ctx, lp) {
+    if (P.metric_big) HLP.glPill(ctx, 325, 290, P.metric_big, "#38bdf8", "#030712", -2, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
+    if (P.headline) { const pt = HLP.glProject(0, 3.6, 0); HLP.glCallout(ctx, pt, 735, 420, P.headline, "#030712", "#38bdf8", HLP.clamp((lp - 0.2) * 3, 0, 1)); }
+  }
+};
+"""
+
+
+def build_snark_gl(beat: dict[str, Any], story_title: str = "") -> str:
+    """Tailored Toon-3D prop via Gemini for SNARK; returns '' if not tailored (uses 2D cartoon + subject photo!)."""
+    custom = str(beat.get("custom_gl_code") or "").strip() or generate_tailored_threejs_code("sarcastic_cartoon", beat, story_title)
+    if custom:
+        return custom
+    hay = f"{beat.get('anchor','')} {beat.get('narration','')} {beat.get('headline','')}".lower()
+    if any(k in hay for k in ("harrier", "fighter jet", "pepsi jet", "7 million")):
+        cfg = _js_const({"metric_big": str(beat.get("metric_big") or "$23M JET")[:18], "headline": str(beat.get("headline") or "")[:22]})
+        return cfg + r"""
 const lawn = HLP.glAdd(group, new THREE.CylinderGeometry(5.5, 5.8, 0.7, 24), HLP.glToon(0x16a34a), { outline: true }); lawn.position.y = -0.35;
 const jet = new THREE.Group();
 HLP.glAdd(jet, new THREE.BoxGeometry(1.1, 0.9, 5.2), HLP.glToon(0x64748b), { outline: true });
@@ -444,16 +574,15 @@ const fin = HLP.glAdd(jet, new THREE.BoxGeometry(0.22, 1.4, 1.2), HLP.glToon(0xf
 group.add(jet);
 return {
   update(lp, t) {
-    jet.position.y = 2.4 + Math.sin(t * 4) * 0.35;
-    jet.rotation.y = HLP.lerp(-0.9, 0.9, lp);
+    jet.position.y = 2.4 + Math.sin(t * 4) * 0.35; jet.rotation.y = HLP.lerp(-0.9, 0.9, lp);
     const p = HLP.easeInOutQuart(lp);
     camera.position.set(HLP.lerp(13.5, -12.5, p), HLP.lerp(6.8, 3.8, p), HLP.lerp(13.5, 9.5, p));
     camera.lookAt(0, 1.8, 0);
   },
   drawHud(ctx, lp) {
-    HLP.glPill(ctx, 325, 290, P.metric_big, "#F43F5E", "#FFFDF5", -3, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
-    const pt = HLP.glProject(0, 2.5, 0);
-    HLP.glCallout(ctx, pt, 735, 420, P.headline, "#FFFDF5", "#111111", HLP.clamp((lp - 0.2) * 3, 0, 1));
+    if (P.metric_big) HLP.glPill(ctx, 325, 290, P.metric_big, "#F43F5E", "#FFFDF5", -3, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
+    if (P.headline) { const pt = HLP.glProject(0, 2.5, 0); HLP.glCallout(ctx, pt, 735, 420, P.headline, "#FFFDF5", "#111111", HLP.clamp((lp - 0.2) * 3, 0, 1)); }
   }
 };
 """
+    return ""

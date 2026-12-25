@@ -881,6 +881,9 @@ def create_app(settings: Settings | None = None) -> Flask:
     @flask_app.post("/download/weekly")
     @login_required
     def download_weekly():
+        if os.getenv("RENDER") and os.getenv("ALLOW_RENDER_ZIP", "").lower() != "true":
+            flash("Cloud ZIP download disabled to preserve Render 5GB Hobby bandwidth. Pull from AutoShorts-Vault locally.", "error")
+            return redirect(url_for("dashboard"))
         niche_param = (request.form.get("niche") or request.args.get("niche") or "all").strip().lower()
         if niche_param != "all" and niche_param not in VALID_NICHES:
             niche_param = "all"

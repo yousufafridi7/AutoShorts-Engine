@@ -34,8 +34,10 @@ from app.engines.v3_3d_modules import (
     build_clipd_gl,
     build_mapit_gl,
     build_matchmystery_gl,
+    build_orbx_gl,
     build_snark_gl,
     infer_stadium_variant,
+    is_stadium_engineering_fact,
     sky_backdrop_2d_js,
 )
 from app.engines.yami_engine import YAMI_PREAMBLE
@@ -43,6 +45,7 @@ from app.media_gen import (
     fetch_anilist_anime_assets,
     fetch_nasa_space_photo_uri,
     fetch_satellite_tiles,
+    fetch_subject_visual_uri,
     fetch_wikimedia_photo_uri,
 )
 from app.qa_gate import run_binary_vision_qa, run_deterministic_stage_qa
@@ -52,6 +55,7 @@ SCENE_STAGE_HTML = ROOT_DIR / "app" / "render_templates" / "scene_stage.html"
 
 CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
     "space": (
+        "orbx_custom_3d",
         "rogue_planet_drift",
         "unbound_escape_orbit",
         "gravity_well_drop",
@@ -69,7 +73,11 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
     ),
     "football": (
         "stadium_scale_drop_3d",
+        "stadium_slice_3d",
         "stadium_cutaway_vault_3d",
+        "stadium_swap_reveal_3d",
+        "stadium_uv_cave_3d",
+        "stadium_twilight_loop_3d",
         "hawkeye_cams_3d",
         "tactical_pitch_play",
         "referee_rule_morph",
@@ -159,8 +167,15 @@ class V3BeatSpec(BaseModel):
     mood: str = Field(default="shock", description="Character mood: shock, smug, angry, or panic")
     asset_query: str = Field(default="", description="Exact real NASA/Wikimedia/character search query")
     asset_query_2: str = Field(default="", description="Second query for split/dual panels")
-    lon: float = Field(default=0.0, description="Accurate longitude float for MAPIT")
-    lat: float = Field(default=0.0, description="Accurate latitude float for MAPIT")
+    lon: float = Field(default=0.0, description="Accurate destination longitude float for MAPIT")
+    lat: float = Field(default=0.0, description="Accurate destination latitude float for MAPIT")
+    start_lon: float = Field(default=0.0, description="Accurate origin longitude float for MAPIT routes")
+    start_lat: float = Field(default=0.0, description="Accurate origin latitude float for MAPIT routes")
+    end_lon: float = Field(default=0.0, description="Accurate destination longitude float for MAPIT routes")
+    end_lat: float = Field(default=0.0, description="Accurate destination latitude float for MAPIT routes")
+    route_vehicle: str = Field(default="pin", description="Route icon for parchment_journey_map: 'plane', 'ship', or 'pin'")
+    start_date: str = Field(default="", description="Real date or place badge for route start e.g. '2024' or 'KYIV'")
+    end_date: str = Field(default="", description="Real date or place badge for route end e.g. '2026' or 'BANGUI'")
     highlight_iso: list[str] = Field(default_factory=list, description="ISO_A3 codes e.g. ['EGY','SDN']")
     start_val: str = Field(default="", description="Crash/chart peak value e.g. '$9B'")
     end_val: str = Field(default="", description="Crash/chart end value e.g. '$0'")
@@ -232,43 +247,47 @@ def _normalize_scene_types(beats: list[dict[str, Any]], niche: str) -> list[dict
 def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
     if niche == "space":
         return (
-            "Channel: ORBX (Pure 3D Space & Astrophysics Animations — Zero Static AI Slop). Hook with an impossible scale or cosmic shock. "
-            "Match EVERY beat to the closest custom 3D animated space module: "
-            "`rogue_planet_drift` (dark planet drifting in deep space), `unbound_escape_orbit` (planet escaping sun's gravity), "
-            "`gravity_well_drop` (mass warping 3D spacetime grid), `infrared_thermal_scan` (thermal IR laser sweep revealing hot interior), "
-            "`dust_disk_moon_birth` (tilted 3D swirling dust rings + orbiting moons), `star_collapse_bracket` (collapsing star + measurement bracket), "
-            "`atom_crush_compression` (crushing atomic space), `earth_core_cutaway` (CRUST/MANTLE/CORE + depth gauge), "
-            "`axis_tunnel_oscillation` (gravity pendulum through Earth), `earth_horizon_impact` (tectonic cracks & plasma bore), "
-            "`pulsar_beam_radar` (spinning beams + RPM ring), `cosmic_scale_compare` (3D planet size comparison). "
-            "Use `nasa_deep_space_reveal` (with `asset_query`) ONLY for at most 1 iconic nebula/galaxy beat. "
-            "Use `metric_big` for crisp stats like '12X JUPITER', '550 LY', '6B TONS'. NEVER write textbook intros."
+            "Channel: ORBX (Pure 3D Space & Astrophysics Animations — Bespoke Every Script). Hook with an impossible scale or cosmic shock. "
+            "Use `orbx_custom_3d` on 1-2 beats when the script describes a specific spacecraft, black hole singularity, Dyson sphere, observatory, or custom physics scene, AND pair with our physics modules: "
+            "`rogue_planet_drift`, `unbound_escape_orbit`, `gravity_well_drop`, `infrared_thermal_scan`, "
+            "`dust_disk_moon_birth`, `star_collapse_bracket`, `atom_crush_compression`, `earth_core_cutaway`, "
+            "`axis_tunnel_oscillation`, `earth_horizon_impact`, `pulsar_beam_radar`, `cosmic_scale_compare`. "
+            "Use `nasa_deep_space_reveal` (with exact real `asset_query`) at most ONCE. Use `metric_big` like '12X JUPITER', '550 LY', '6B TONS'."
         )
     if niche == "football":
+        hay = f"{fact.get('title', '')} {fact.get('claim_text', '')}"
+        if is_stadium_engineering_fact(hay):
+            return (
+                "Channel: MatchMystery (100% Continuous 3D Toon Stadium Engineering Reel — Oopsie-Build style!). "
+                "This story is about STADIUM ARCHITECTURE / ENGINEERING. ALL 6 beats MUST follow the continuous 6-stage 3D Toon stadium sequence in order:\n"
+                "  Beat 0: `stadium_scale_drop_3d` (city/stadium exterior scale reveal, metric_big e.g. '$1.3 BILLION', stamp_text e.g. 'DEAD GRASS')\n"
+                "  Beat 1: `stadium_slice_3d` (roof/pitch hydraulic slicing motion, metric_big e.g. '3 STEEL TRAYS')\n"
+                "  Beat 2: `stadium_cutaway_vault_3d` (cross-section revealing subterranean storage/vault, headline e.g. 'HIDDEN VAULT')\n"
+                "  Beat 3: `stadium_swap_reveal_3d` (modular swap/secondary surface reveal, metric_big e.g. '25 MINUTES')\n"
+                "  Beat 4: `stadium_uv_cave_3d` (underground mechanical/UV rigs keeping turf/structure alive)\n"
+                "  Beat 5: `stadium_twilight_loop_3d` (panoramic twilight stadium reveal ending with incomplete `...` loop sentence!).\n"
+                "Write crisp 8-14 word spoken beats with Q&A pivots ('Wait—how?', 'Watch what happens next...') and exact real numbers."
+            )
         return (
-            "Channel: MatchMystery (3D Toon Architectural & Tactical Football Explainer — Oopsie-Build energy). "
+            "Channel: MatchMystery (3D Toon & Tactical Football Mystery — Oopsie-Build energy). "
             "Open Beat 0 with high-motion visual proof (`stadium_scale_drop_3d`, `hawkeye_cams_3d`, or `tactical_pitch_play`) — "
-            "NEVER start or end with a static text box! Use brisk Q&A pivots ('The fix?', 'The catch?'). "
-            "When explaining stadium architecture/engineering (roofs, retractable pitch, containers, underground vaults), use "
-            "`stadium_scale_drop_3d` and `stadium_cutaway_vault_3d`. When explaining goal-line tech/VAR/cameras, use `hawkeye_cams_3d`. "
-            "When explaining on-pitch match plays, use `tactical_pitch_play`. Mix in `magnifier_proof_card`, `referee_rule_morph`, or "
-            "`stat_duel_split` mid-video with clean Wikimedia `asset_query` and bold `metric_big` (e.g. '10,000 TONS', '1.12 MM')."
+            "NEVER start or end with a flat static card! Put concrete Wikipedia-searchable `asset_query` on `magnifier_proof_card`/`archival_stadium_card`."
         )
     if niche == "geopolitics_jh":
         return (
-            "Channel: MAPIT (Geopolitics, Expeditions & Borders — Parchment Map + Johnny Harris + Studio 3D). "
-            "Provide accurate `lon` and `lat` floats (e.g. Panama: lon=-79.8, lat=9.1; Bir Tawil: lon=33.74, lat=21.87; "
-            "Strait of Hormuz: lon=56.25, lat=26.56) and valid ISO_A3 country codes in `highlight_iso` (e.g. ['EGY','SDN']). "
-            "Use `parchment_journey_map` for historical expeditions, sea routes, treaties, and border tracing (include `metric_label` date stamp like 'SEP 1519' and `headline` short note). "
-            "Use `terrain_relief_3d` ONLY where physical terrain, mountain ridges, canals, water locks, or chokepoints drive the story! "
-            "Use `enclave_micro_map` or `satellite_flyin_popup` with ground-level `asset_query` for satellite/photo zoom beats."
+            "Channel: MAPIT (Geopolitics, Expeditions & Borders — Parchment Map + Johnny Harris + Tailored 3D). "
+            "Provide accurate `lon`, `lat`, AND `start_lon`/`start_lat`/`end_lon`/`end_lat` floats plus valid ISO_A3 codes in `highlight_iso`. "
+            "For `parchment_journey_map`, set `route_vehicle` to `'plane'` (flights/airlifts/extraditions), `'ship'` (sea/river trade/expeditions), or `'pin'` (land borders), "
+            "set real `start_date`/`left_label` and `end_date`/`headline` (NEVER use 'CLAIM A' or 'ORIGIN'!). "
+            "Set a concrete visual `asset_query` (person, port, court, palace, mine — NEVER leave empty!) on `satellite_flyin_popup`, `satellite_verdict_callout`, `enclave_micro_map`, and `parchment_journey_map`. "
+            "Use `terrain_relief_3d` for 1-2 beats when physical structures/routes/islands matter."
         )
     if niche == "internet_drama":
         return (
-            "Channel: CLIPD (Internet Drama & Receipts — SunnyV2 kinetic + Tailored On-Demand 3D Evidence). "
-            "Open Beat 0 immediately with action (`hook_money_slam`, `drama_evidence_stage_3d`, or `headline_flash_stack`). "
-            "Use `drama_evidence_stage_3d` on 1-2 physical evidence/crash/server/monolith beats tailored to the script; use "
-            "`portrait_cutout_reveal`, `receipt_document_slide`, `crimson_crash_chart`, `guilty_verdict_bars`, or `wealth_cube_scale` elsewhere. "
-            "Put exact real person names in `asset_query` (e.g. 'Elizabeth Holmes', 'Sam Bankman-Fried') and real `outlet`, `headline`, `start_val`, `end_val`, `drop_badge`, `stamp_text`."
+            "Channel: CLIPD (Internet Drama & Receipts — SunnyV2 kinetic + Real Subject Photos + Bespoke 3D). "
+            "Open Beat 0 immediately with action (`hook_money_slam`, `drama_evidence_stage_3d`, or `portrait_cutout_reveal`). "
+            "CRITICAL: On EVERY beat, set `asset_query` to the exact real main person/company/object name (e.g. 'Donald Trump portrait', 'Sam Bankman-Fried', 'Linux server terminal') so their REAL photo appears — never vague abstractions! "
+            "Set real `outlet`, `headline`, `left_label`, `start_val`, `end_val`, `drop_badge`, `stamp_text`."
         )
     if niche == "dark_anime":
         series_key = _safe_str(fact.get("series_key"))
@@ -418,8 +437,19 @@ def plan_v3_storyboard(
 
     beats_raw = _normalize_scene_types(beats_raw, niche)
 
-    # Guard Beat 0 & Beat -1 against flat static card openings/closings
-    if niche == "football" and beats_raw[0].get("scene_type") in ("timeline_match_clock", "archival_stadium_card", "magnifier_proof_card"):
+    # Guarantee full continuous 6-stage Oopsie-Style 3D stadium sequence for stadium architecture stories
+    if niche == "football" and is_stadium_engineering_fact(f"{fact.get('title', '')} {fact.get('claim_text', '')}"):
+        stadium_seq = [
+            "stadium_scale_drop_3d",
+            "stadium_slice_3d",
+            "stadium_cutaway_vault_3d",
+            "stadium_swap_reveal_3d",
+            "stadium_uv_cave_3d",
+            "stadium_twilight_loop_3d",
+        ]
+        for bi in range(len(beats_raw)):
+            beats_raw[bi]["scene_type"] = stadium_seq[min(bi, len(stadium_seq) - 1)]
+    elif niche == "football" and beats_raw[0].get("scene_type") in ("timeline_match_clock", "archival_stadium_card", "magnifier_proof_card"):
         beats_raw[0]["scene_type"] = "stadium_scale_drop_3d"
     elif niche == "dark_anime":
         beats_raw[0]["scene_type"] = "series_hook_reveal"
@@ -1135,28 +1165,56 @@ ctx.restore();
 
 
 def _js_for_mapit(beat: dict[str, Any], idx: int) -> str:
+    lon = float(beat.get("lon") or 33.74)
+    lat = float(beat.get("lat") or 21.87)
+    s_lon = float(beat.get("start_lon") or 0.0)
+    s_lat = float(beat.get("start_lat") or 0.0)
+    e_lon = float(beat.get("end_lon") or 0.0)
+    e_lat = float(beat.get("end_lat") or 0.0)
+    if s_lon == 0.0 and s_lat == 0.0:
+        s_lon, s_lat = lon - 6.0, lat - 2.0
+    if e_lon == 0.0 and e_lat == 0.0:
+        e_lon, e_lat = lon, lat
+    vehicle = _safe_str(beat.get("route_vehicle"), "pin").lower()
+    if vehicle not in ("ship", "plane", "pin"):
+        hay = f"{beat.get('anchor','')} {beat.get('narration','')}".lower()
+        vehicle = "plane" if any(k in hay for k in ("flight", "fly", "jet", "plane", "extradit", "air")) else (
+            "ship" if any(k in hay for k in ("ship", "sea", "port", "fleet", "voyage", "strait", "canal")) else "pin"
+        )
     p_obj = {
         "scene_type": beat.get("scene_type", "border_line_draw"),
-        "lon": float(beat.get("lon") or 33.74),
-        "lat": float(beat.get("lat") or 21.87),
+        "lon": lon,
+        "lat": lat,
+        "start_lon": s_lon,
+        "start_lat": s_lat,
+        "end_lon": e_lon,
+        "end_lat": e_lat,
+        "route_vehicle": vehicle,
+        "start_date": _safe_str(beat.get("start_date"), _safe_str(beat.get("metric_big"), "")),
+        "end_date": _safe_str(beat.get("end_date"), _safe_str(beat.get("metric_label"), "")),
         "highlight_iso": list(beat.get("highlight_iso") or []),
         "sat_key": f"sat_{idx}",
         "photo_key": f"wiki_{idx}",
         "metric_big": _safe_str(beat.get("metric_big"), ""),
         "headline": _safe_str(beat.get("headline"), beat.get("anchor", "")),
-        "left_label": _safe_str(beat.get("left_label"), "CLAIM A"),
-        "right_label": _safe_str(beat.get("right_label"), "CLAIM B"),
+        "left_label": _safe_str(beat.get("left_label"), _safe_str(beat.get("anchor"), "")),
+        "right_label": _safe_str(beat.get("right_label"), _safe_str(beat.get("sub_label"), "")),
     }
     st = p_obj["scene_type"]
     if st == "parchment_journey_map":
-        p_obj["metric_label"] = _safe_str(beat.get("metric_label"), "YEAR 1")
         body = r"""
-HLP.drawParchmentRouteMap(ctx, P.lon, P.lat, HLP.lerp(22, 34, HLP.clamp(t / Math.max(0.2, dur), 0, 1)), t, dur, {
+const routePts = [[P.start_lon, P.start_lat], [(P.start_lon + P.end_lon) * 0.5, (P.start_lat + P.end_lat) * 0.5 + 1.4], [P.end_lon, P.end_lat]];
+const cLon = (P.start_lon + P.end_lon) * 0.5 || P.lon;
+const cLat = (P.start_lat + P.end_lat) * 0.5 || P.lat;
+HLP.drawParchmentRouteMap(ctx, cLon, cLat, HLP.lerp(20, 32, HLP.clamp(t / Math.max(0.2, dur), 0, 1)), t, dur, {
   highlightIds: P.highlight_iso,
-  routes: [{ pts: [[P.lon - 6.5, P.lat - 2.0], [P.lon - 1.5, P.lat + 1.2], [P.lon + 6.5, P.lat - 0.8]] }],
+  vehicle: P.route_vehicle,
+  photoUri: HLP.assets[P.photo_key] || "",
+  photoLabel: P.headline,
+  routes: [{ pts: routePts }],
   stamps: [
-    { x: 300, y: 520, date: P.metric_big || "ORIGIN", label: P.left_label },
-    { x: 750, y: 1030, date: P.metric_label || "TARGET", label: P.headline }
+    { x: 300, y: 520, date: P.start_date, label: P.left_label },
+    { x: 750, y: 1030, date: P.end_date, label: P.headline }
   ]
 });
 """
@@ -1248,15 +1306,16 @@ svg.appendChild(HLP.svgEl("text", { x: 540, y: 1275, "text-anchor": "middle", fi
 
 
 def _js_for_clipd(beat: dict[str, Any], idx: int) -> str:
+    subj_fallback = _safe_str(beat.get("asset_query"), _safe_str(beat.get("headline"), beat.get("anchor", "")))
     p_obj = {
         "scene_type": beat.get("scene_type", "portrait_cutout_reveal"),
         "portrait_key": f"portrait_{idx}",
         "portrait_fallback": "portrait_0",
         "metric_big": _safe_str(beat.get("metric_big"), "$9B"),
         "metric_label": _safe_str(beat.get("metric_label"), beat.get("anchor", "")),
-        "outlet": _safe_str(beat.get("outlet"), "BREAKING NEWS"),
+        "outlet": _safe_str(beat.get("outlet"), "INVESTIGATION"),
         "headline": _safe_str(beat.get("headline"), beat.get("anchor", "")),
-        "left_label": _safe_str(beat.get("left_label"), "SUBJECT"),
+        "left_label": _safe_str(beat.get("left_label"), subj_fallback),
         "start_val": _safe_str(beat.get("start_val"), "$100M"),
         "end_val": _safe_str(beat.get("end_val"), "$0"),
         "drop_badge": _safe_str(beat.get("drop_badge"), "-99%"),
@@ -1521,13 +1580,13 @@ aur.addColorStop(0.45, `rgba(56, 189, 248, ${0.26 * pulse})`);
 aur.addColorStop(1.0, "rgba(6, 4, 15, 0)");
 ctx.fillStyle = aur;
 ctx.fillRect(0, 280, W, 1080);
-for (let w = 0; w < 2; w++) {
-  const wp = (t * 0.75 + w * 0.5) % 1;
-  ctx.strokeStyle = `rgba(192, 132, 252, ${(1 - wp) * 0.52})`;
-  ctx.lineWidth = 6 * (1 - wp * 0.5);
-  ctx.beginPath(); ctx.arc(540, 820, 90 + wp * 420, 0, Math.PI * 2); ctx.stroke();
-}
 if (!HLP.assets.cover && !HLP.assets.banner) {
+  for (let w = 0; w < 2; w++) {
+    const wp = (t * 0.75 + w * 0.5) % 1;
+    ctx.strokeStyle = `rgba(192, 132, 252, ${(1 - wp) * 0.52})`;
+    ctx.lineWidth = 6 * (1 - wp * 0.5);
+    ctx.beginPath(); ctx.arc(540, 820, 90 + wp * 420, 0, Math.PI * 2); ctx.stroke();
+  }
   ctx.save();
   for (let side of [-1, 1]) {
     ctx.fillStyle = "rgba(56, 189, 248, 0.38)";
@@ -1563,6 +1622,7 @@ def _js_for_snark(beat: dict[str, Any], idx: int) -> str:
         "stamp_text": _safe_str(beat.get("stamp_text"), "GENIUS!"),
         "metric_big": _safe_str(beat.get("metric_big"), "$125M"),
         "headline": _safe_str(beat.get("headline"), beat.get("anchor", "")),
+        "photo_key": f"snark_{idx}",
         "idx": idx,
     }
     st = p_obj["scene_type"]
@@ -1613,26 +1673,46 @@ drawSpeechBubble(ctx, 760, 640, P.metric_big.slice(0, 10), Math.min(1, t / 0.4),
         body = f"""
 drawComicBg(ctx, t, {json.dumps(bg_col)});
 const wob = Math.sin(t * 7) * 0.08;
-ctx.save(); ctx.translate(540, 840); ctx.rotate(wob);
-ctx.fillStyle = "#fffdf5"; ctx.strokeStyle = "#111111"; ctx.lineWidth = 12;
-ctx.beginPath(); ctx.roundRect(-290, -180, 580, 360, 32); ctx.fill(); ctx.stroke();
-ctx.fillStyle = "#f43f5e"; ctx.font = '900 72px "Segoe UI", sans-serif'; ctx.textAlign = "center";
-ctx.fillText(P.metric_big.slice(0, 10), 0, -10);
-ctx.fillStyle = "#111111"; ctx.font = '900 32px "Segoe UI", sans-serif';
-ctx.fillText(P.headline.slice(0, 20), 0, 78);
-ctx.restore();
-drawComicBurst(ctx, 800, 610, 150, P.stamp_text.slice(0, 8), "#facc15", t);
+const pUri = HLP.assets[P.photo_key] || "";
+if (pUri) {{
+  HLP.drawPhotoPopup(ctx, pUri, 360, 740, 440, 340, P.headline.slice(0, 18), Math.min(1, t / 0.35), -0.05);
+  ctx.save(); ctx.translate(650, 990); ctx.rotate(wob);
+  ctx.fillStyle = "#fffdf5"; ctx.strokeStyle = "#111111"; ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.roundRect(-220, -105, 440, 210, 26); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#f43f5e"; ctx.font = '900 58px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+  ctx.fillText(P.metric_big.slice(0, 10), 0, -4);
+  ctx.fillStyle = "#111111"; ctx.font = '900 26px "Segoe UI", sans-serif';
+  ctx.fillText(P.headline.slice(0, 18), 0, 56);
+  ctx.restore();
+  drawComicBurst(ctx, 815, 610, 145, P.stamp_text.slice(0, 8), "#facc15", t);
+}} else {{
+  ctx.save(); ctx.translate(540, 840); ctx.rotate(wob);
+  ctx.fillStyle = "#fffdf5"; ctx.strokeStyle = "#111111"; ctx.lineWidth = 12;
+  ctx.beginPath(); ctx.roundRect(-290, -180, 580, 360, 32); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#f43f5e"; ctx.font = '900 72px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+  ctx.fillText(P.metric_big.slice(0, 10), 0, -10);
+  ctx.fillStyle = "#111111"; ctx.font = '900 32px "Segoe UI", sans-serif';
+  ctx.fillText(P.headline.slice(0, 20), 0, 78);
+  ctx.restore();
+  drawComicBurst(ctx, 800, 610, 150, P.stamp_text.slice(0, 8), "#facc15", t);
+}}
 """
     elif st == "headline_rubber_stamp":
         body = f"""
 drawComicBg(ctx, t, {json.dumps(bg_col)});
-ctx.save(); ctx.translate(540, 790); ctx.rotate(-0.04 + Math.sin(t * 2) * 0.02);
-ctx.fillStyle = "#fffdf5"; ctx.strokeStyle = "#111111"; ctx.lineWidth = 12;
-ctx.beginPath(); ctx.roundRect(-390, -210, 780, 420, 22); ctx.fill(); ctx.stroke();
-ctx.fillStyle = "#111111"; ctx.font = '900 44px "Segoe UI", sans-serif'; ctx.textAlign = "center";
-ctx.fillText(P.headline.slice(0, 22).toUpperCase(), 0, -40);
-ctx.restore();
-drawComicBurst(ctx, 540, 910, 180, P.stamp_text.slice(0, 9), "#f43f5e", t);
+const pUri = HLP.assets[P.photo_key] || "";
+if (pUri) {{
+  HLP.drawPhotoPopup(ctx, pUri, 540, 690, 460, 320, P.headline.slice(0, 20), Math.min(1, t / 0.35), -0.04);
+  drawComicBurst(ctx, 540, 1000, 175, P.stamp_text.slice(0, 9), "#f43f5e", t);
+}} else {{
+  ctx.save(); ctx.translate(540, 790); ctx.rotate(-0.04 + Math.sin(t * 2) * 0.02);
+  ctx.fillStyle = "#fffdf5"; ctx.strokeStyle = "#111111"; ctx.lineWidth = 12;
+  ctx.beginPath(); ctx.roundRect(-390, -210, 780, 420, 22); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#111111"; ctx.font = '900 44px "Segoe UI", sans-serif'; ctx.textAlign = "center";
+  ctx.fillText(P.headline.slice(0, 22).toUpperCase(), 0, -40);
+  ctx.restore();
+  drawComicBurst(ctx, 540, 910, 180, P.stamp_text.slice(0, 9), "#f43f5e", t);
+}}
 """
     elif st == "kaboom_punchline_outro":
         body = f"""
@@ -1712,7 +1792,8 @@ def compile_v3_payload(
         preload_uris = list({u for u in assets.values() if isinstance(u, str) and u})
 
     payload_beats: list[dict[str, Any]] = []
-    stadium_variant = infer_stadium_variant(f"{script_json.get('title', '')} {' '.join(_safe_str(b.get('narration')) for b in beats_in)}")
+    story_title = _safe_str(script_json.get("title"), "")
+    stadium_variant = infer_stadium_variant(f"{story_title} {' '.join(_safe_str(b.get('narration')) for b in beats_in)}")
     for i, b in enumerate(beats_in):
         if i < len(seg_timings):
             st = float(seg_timings[i]["start"])
@@ -1729,24 +1810,44 @@ def compile_v3_payload(
         st_type = str(b.get("scene_type") or "")
 
         if niche == "space":
-            if st_type == "nasa_deep_space_reveal":
-                q = _safe_str(b.get("asset_query"), "carina nebula webb")
-                bg_uri = fetch_nasa_space_photo_uri(q, verify_purity=True)
-                if not bg_uri:
-                    bg_uri = fetch_nasa_space_photo_uri("carina nebula webb", verify_purity=True)
-            code = _js_for_orbx(b, i, has_bg=bool(bg_uri))
+            if st_type == "orbx_custom_3d":
+                gl_code = build_orbx_gl(b, i, story_title=story_title)
+                if gl_code:
+                    code = "ctx.clearRect(0, 0, W, H); /* orbx studio_3d */"
+                    hide_anchor = True
+                else:
+                    code = _js_for_orbx({**b, "scene_type": "earth_globe_orbit"}, i, has_bg=False)
+            else:
+                if st_type == "nasa_deep_space_reveal":
+                    q = _safe_str(b.get("asset_query"), "carina nebula webb")
+                    bg_uri = fetch_nasa_space_photo_uri(q, verify_purity=True)
+                    if not bg_uri:
+                        bg_uri = fetch_nasa_space_photo_uri("carina nebula webb", verify_purity=True)
+                code = _js_for_orbx(b, i, has_bg=bool(bg_uri))
         elif niche == "football":
-            if st_type in ("stadium_scale_drop_3d", "stadium_cutaway_vault_3d", "hawkeye_cams_3d"):
-                sky_mode = "sky" if st_type == "hawkeye_cams_3d" else ("cave" if st_type == "stadium_cutaway_vault_3d" else "day")
+            if st_type in (
+                "stadium_scale_drop_3d",
+                "stadium_slice_3d",
+                "stadium_cutaway_vault_3d",
+                "stadium_swap_reveal_3d",
+                "stadium_uv_cave_3d",
+                "stadium_twilight_loop_3d",
+                "hawkeye_cams_3d",
+            ):
+                sky_mode = (
+                    "sky" if st_type in ("hawkeye_cams_3d", "stadium_swap_reveal_3d")
+                    else ("cave" if st_type in ("stadium_cutaway_vault_3d", "stadium_uv_cave_3d")
+                    else ("twilight" if st_type == "stadium_twilight_loop_3d" else "day"))
+                )
                 code = sky_backdrop_2d_js(sky_mode)
                 gl_code = build_matchmystery_gl(b, i, stadium_variant)
                 hide_anchor = True
                 hide_vignette = True
             else:
-                q = _safe_str(b.get("asset_query"), "")
+                q = _safe_str(b.get("asset_query"), _safe_str(b.get("headline"), story_title))
                 if q and st_type != "tactical_pitch_play":
-                    bg_uri = fetch_wikimedia_photo_uri(
-                        q, verify_purity=True, niche="football", shot_type="ground_photo", exclude_uris=used_uris
+                    bg_uri = fetch_subject_visual_uri(
+                        q, niche="football", narration=_safe_str(b.get("narration")), exclude_uris=used_uris
                     )
                     if bg_uri:
                         used_uris.add(bg_uri)
@@ -1756,9 +1857,12 @@ def compile_v3_payload(
                 code = _js_for_matchmystery(b, i)
         elif niche == "geopolitics_jh":
             if st_type == "terrain_relief_3d":
-                code = "ctx.clearRect(0, 0, W, H); /* studio_3d terrain backdrop */"
-                gl_code = build_mapit_gl(b, i)
-                hide_anchor = True
+                gl_code = build_mapit_gl(b, i, story_title=story_title)
+                if gl_code:
+                    code = "ctx.clearRect(0, 0, W, H); /* studio_3d terrain backdrop */"
+                    hide_anchor = True
+                else:
+                    code = _js_for_mapit({**b, "scene_type": "border_line_draw"}, i)
             else:
                 if st_type in ("satellite_flyin_popup", "satellite_verdict_callout"):
                     lon = float(b.get("lon") or 33.74)
@@ -1768,20 +1872,11 @@ def compile_v3_payload(
                     for tile in sat.get("tiles", []):
                         if tile.get("img_uri"):
                             preload_uris.append(tile["img_uri"])
-                    q = _safe_str(b.get("asset_query"))
+                if st_type in ("satellite_flyin_popup", "satellite_verdict_callout", "enclave_micro_map", "parchment_journey_map"):
+                    q = _safe_str(b.get("asset_query"), _safe_str(b.get("headline"), _safe_str(b.get("anchor"), story_title)))
                     if q:
-                        wu = fetch_wikimedia_photo_uri(
-                            q, verify_purity=True, niche="geopolitics_jh", shot_type="ground_photo", exclude_uris=used_uris
-                        )
-                        if wu:
-                            assets[f"wiki_{i}"] = wu
-                            preload_uris.append(wu)
-                            used_uris.add(wu)
-                elif st_type == "enclave_micro_map":
-                    q = _safe_str(b.get("asset_query"))
-                    if q:
-                        wu = fetch_wikimedia_photo_uri(
-                            q, verify_purity=True, niche="geopolitics_jh", shot_type="ground_photo", exclude_uris=used_uris
+                        wu = fetch_subject_visual_uri(
+                            q, niche="geopolitics_jh", narration=_safe_str(b.get("narration")), exclude_uris=used_uris
                         )
                         if wu:
                             assets[f"wiki_{i}"] = wu
@@ -1791,15 +1886,26 @@ def compile_v3_payload(
                     hide_vignette = True
                 code = _js_for_mapit(b, i)
         elif niche == "internet_drama":
+            q = _safe_str(b.get("asset_query"), _safe_str(b.get("left_label"), _safe_str(b.get("headline"), story_title)))
             if st_type == "drama_evidence_stage_3d":
-                code = f"{CLIPD_PREAMBLE}\nconst P = {{}};\ndrawNewsroomBg(ctx, t);"
-                gl_code = build_clipd_gl(b, i)
-                hide_anchor = True
+                gl_code = build_clipd_gl(b, i, story_title=story_title)
+                if gl_code:
+                    code = f"{CLIPD_PREAMBLE}\nconst P = {{}};\ndrawNewsroomBg(ctx, t);"
+                    hide_anchor = True
+                else:
+                    if q:
+                        pu = fetch_subject_visual_uri(
+                            q, niche="internet_drama", narration=_safe_str(b.get("narration")), exclude_uris=used_uris
+                        )
+                        if pu:
+                            assets[f"portrait_{i}"] = pu
+                            preload_uris.append(pu)
+                            used_uris.add(pu)
+                    code = _js_for_clipd({**b, "scene_type": "portrait_cutout_reveal"}, i)
             else:
-                q = _safe_str(b.get("asset_query"))
                 if q:
-                    pu = fetch_wikimedia_photo_uri(
-                        q, verify_purity=True, niche="internet_drama", shot_type="ground_photo", exclude_uris=used_uris
+                    pu = fetch_subject_visual_uri(
+                        q, niche="internet_drama", narration=_safe_str(b.get("narration")), exclude_uris=used_uris
                     )
                     if pu:
                         assets[f"portrait_{i}"] = pu
@@ -1825,12 +1931,32 @@ def compile_v3_payload(
                     int(script_json.get("total_parts") or 4),
                 )
         else:  # sarcastic_cartoon
+            q = _safe_str(b.get("asset_query"), _safe_str(b.get("headline"), story_title))
             if st_type == "toon_prop_3d":
-                code = f"{SNARK_PREAMBLE}\ndrawComicBg(ctx, t, '#facc15');"
-                gl_code = build_snark_gl(b)
-                hide_anchor = True
-                hide_vignette = True
+                gl_code = build_snark_gl(b, story_title=story_title)
+                if gl_code:
+                    code = f"{SNARK_PREAMBLE}\ndrawComicBg(ctx, t, '#facc15');"
+                    hide_anchor = True
+                    hide_vignette = True
+                else:
+                    if q:
+                        su = fetch_subject_visual_uri(
+                            q, niche="sarcastic_cartoon", narration=_safe_str(b.get("narration")), exclude_uris=used_uris
+                        )
+                        if su:
+                            assets[f"snark_{i}"] = su
+                            preload_uris.append(su)
+                            used_uris.add(su)
+                    code = _js_for_snark({**b, "scene_type": "absurd_prop_showcase"}, i)
             else:
+                if st_type in ("absurd_prop_showcase", "headline_rubber_stamp") and q:
+                    su = fetch_subject_visual_uri(
+                        q, niche="sarcastic_cartoon", narration=_safe_str(b.get("narration")), exclude_uris=used_uris
+                    )
+                    if su:
+                        assets[f"snark_{i}"] = su
+                        preload_uris.append(su)
+                        used_uris.add(su)
                 code = _js_for_snark(b, i)
 
         payload_beats.append({

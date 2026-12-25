@@ -65,15 +65,19 @@ EVERGREEN_WIKI_SEEDS: dict[str, list[str]] = {
         "Veltins-Arena",
         "Sapporo Dome",
         "Santiago Bernabéu",
+        "Mercedes-Benz Stadium",
+        "Allianz Arena",
+        "Wembley Stadium",
+        "Rungrado 1st of May Stadium",
+        "Maracanã",
+        "Estadio Azteca",
+        "Camp Nou",
         "Goal-line technology",
         "Back-pass rule",
         "Battle of Santiago (1962 FIFA World Cup)",
         "Barbados 4–2 Grenada",
         "Penalty card",
-        "Golden goal",
         "Disgrace of Gijón",
-        "1966 FIFA World Cup final",
-        "Wembley Stadium",
     ],
     "dark_anime": [
         "Electric Soldier Porygon",
@@ -144,7 +148,7 @@ EVERGREEN_WIKI_SEEDS: dict[str, list[str]] = {
 
 REDDIT_VAULTS: dict[str, list[tuple[str, int, str]]] = {
     "space": [("space", 2000, "timely"), ("todayilearned", 5000, "evergreen")],
-    "football": [("soccer", 2500, "timely"), ("HobbyDrama", 1200, "evergreen")],
+    "football": [("HobbyDrama", 1200, "evergreen")],
     "dark_anime": [("anime", 1500, "timely"), ("HobbyDrama", 1200, "evergreen")],
     "geopolitics_jh": [("geopolitics", 1500, "timely"), ("todayilearned", 5000, "evergreen")],
     "sarcastic_cartoon": [("HobbyDrama", 1500, "evergreen"), ("todayilearned", 5000, "evergreen")],
@@ -348,12 +352,46 @@ def harvest_high_signal_candidates(
     *,
     exclude_titles: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Agent 1: Harvest clean evergreen rabbit holes + major timely spikes (zero uncle news)."""
+    """Agent 1: Gemini-first discovery + curated Wikipedia/investigative vaults (zero uncle news)."""
     candidates: list[dict[str, Any]] = []
     seen_existing = [t.lower() for t in (exclude_titles or [])]
 
-    # 1) Evergreen Wikipedia Rabbit-Hole Vaults (skip already-used seeds so fresh topics rotate!)
-    wiki_limit = max(4, int(max_candidates * 0.55))
+    # 0) Gemini-First Primary Idea Engine (powered by 3 rotated Gemini API keys)
+    if get_gemini_api_keys():
+        try:
+            from app.fact_fetcher import generate_viral_ideas
+
+            gem_ideas = generate_viral_ideas(niche, count=max(6, min(10, max_candidates // 2)))
+            for gi in gem_ideas:
+                if not isinstance(gi, dict) or gi.get("error"):
+                    continue
+                gt = _strip_html(str(gi.get("title") or ""))
+                gs = _strip_html(str(gi.get("claim_text") or ""))
+                gurl = str(gi.get("source_url") or "").strip()
+                gsrc = str(gi.get("source_name") or "Gemini Idea Engine").strip()
+                if not gt or not gs:
+                    continue
+                if seen_existing and (
+                    any(gt.lower() in ex for ex in seen_existing)
+                    or is_near_duplicate(gt, seen_existing, threshold=0.55)
+                ):
+                    continue
+                if not gurl.startswith("http"):
+                    gurl = f"https://en.wikipedia.org/wiki/{quote(gt.replace(' ', '_'), safe='')}"
+                candidates.append({
+                    "title": gt,
+                    "summary": gs[:460],
+                    "url": gurl,
+                    "source_name": gsrc,
+                    "upvotes": 9500,
+                    "is_timely": False,
+                    "bucket": "evergreen",
+                })
+        except Exception:
+            pass
+
+    # 1) Evergreen Wikipedia Rabbit-Hole Vaults (optional / strictly filtered supplement)
+    wiki_limit = max(3, int(max_candidates * 0.40))
     wiki_count = 0
     for seed in EVERGREEN_WIKI_SEEDS.get(niche, []):
         if wiki_count >= wiki_limit:
@@ -400,8 +438,8 @@ def harvest_high_signal_candidates(
     if niche in ("internet_drama", "space", "geopolitics_jh"):
         candidates.extend(_fetch_hn_high_bar(limit=4, min_score=200))
 
-    # 6) Wikimedia Top Viewed Yesterday — STRICTLY gated by is_on_niche_signal (never random celebs in space!)
-    if niche in ("space", "football", "geopolitics_jh", "internet_drama"):
+    # 6) Wikimedia Top Viewed Yesterday — NEVER inject random trending/match news into football (stadium/mystery channel!)
+    if niche in ("space", "geopolitics_jh", "internet_drama"):
         try:
             for wk in fetch_wiki_trending_topics(limit=12):
                 t = wk["title"]
