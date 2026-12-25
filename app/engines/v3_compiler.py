@@ -43,9 +43,12 @@ SCENE_STAGE_HTML = ROOT_DIR / "app" / "render_templates" / "scene_stage.html"
 
 CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
     "space": (
+        "rogue_planet_drift",
+        "unbound_escape_orbit",
         "gravity_well_drop",
+        "infrared_thermal_scan",
+        "dust_disk_moon_birth",
         "earth_globe_orbit",
-        "nasa_deep_space_reveal",
         "cosmic_scale_compare",
         "earth_horizon_impact",
         "pulsar_beam_radar",
@@ -53,6 +56,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "atom_crush_compression",
         "earth_core_cutaway",
         "axis_tunnel_oscillation",
+        "nasa_deep_space_reveal",
     ),
     "football": (
         "archival_stadium_card",
@@ -211,14 +215,16 @@ def _normalize_scene_types(beats: list[dict[str, Any]], niche: str) -> list[dict
 def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
     if niche == "space":
         return (
-            "Channel: ORBX (Space & Astrophysics — Physics Diagram Benchmark). Hook with an impossible scale or cosmic shock. "
-            "Every beat MUST have `asset_query` = a crisp 2-4 word NASA image archive query "
-            "(e.g. 'carina nebula webb', 'crab nebula supernova', 'hubble ultra deep field'). "
-            "Match each physics line to the closest bespoke diagram: `gravity_well_drop` (spoon/mass warping spacetime), "
-            "`star_collapse_bracket` (collapsing radius + measurement bracket), `atom_crush_compression` (crushing empty space), "
-            "`earth_core_cutaway` (CRUST/MANTLE/CORE + depth gauge), `axis_tunnel_oscillation` (gravity pendulum through Earth), "
-            "`earth_horizon_impact` (tectonic cracks & plasma bore), `pulsar_beam_radar` (spinning beams + RPM ring). "
-            "Use `metric_big` for numbers like '6B TONS', '12 MILES'. NEVER write textbook intros."
+            "Channel: ORBX (Pure 3D Space & Astrophysics Animations — Zero Static AI Slop). Hook with an impossible scale or cosmic shock. "
+            "Match EVERY beat to the closest custom 3D animated space module: "
+            "`rogue_planet_drift` (dark planet drifting in deep space), `unbound_escape_orbit` (planet escaping sun's gravity), "
+            "`gravity_well_drop` (mass warping 3D spacetime grid), `infrared_thermal_scan` (thermal IR laser sweep revealing hot interior), "
+            "`dust_disk_moon_birth` (tilted 3D swirling dust rings + orbiting moons), `star_collapse_bracket` (collapsing star + measurement bracket), "
+            "`atom_crush_compression` (crushing atomic space), `earth_core_cutaway` (CRUST/MANTLE/CORE + depth gauge), "
+            "`axis_tunnel_oscillation` (gravity pendulum through Earth), `earth_horizon_impact` (tectonic cracks & plasma bore), "
+            "`pulsar_beam_radar` (spinning beams + RPM ring), `cosmic_scale_compare` (3D planet size comparison). "
+            "Use `nasa_deep_space_reveal` (with `asset_query`) ONLY for at most 1 iconic nebula/galaxy beat. "
+            "Use `metric_big` for crisp stats like '12X JUPITER', '550 LY', '6B TONS'. NEVER write textbook intros."
         )
     if niche == "football":
         return (
@@ -298,8 +304,18 @@ def plan_v3_storyboard(
     allowed_scenes = ", ".join(CHANNEL_SCENE_TYPES[niche])
     extra_fb = f"\nREVISION FEEDBACK TO APPLY: {feedback_note.strip()}" if feedback_note and feedback_note.strip() else ""
 
+    if niche == "dark_anime":
+        ending_instr = "6. Final beat MUST cut on a chilling cliffhanger teasing Part N+1.\n"
+    else:
+        ending_instr = (
+            "6. TRUE SEAMLESS LOOP: End Beat -1 with an incomplete grammatical bridge ending with `...` "
+            "(e.g. '...which still leaves scientists asking...', '...and that is exactly why...') "
+            "so that Final Beat + Beat 0 Hook reads as ONE continuous sentence when the Short loops! "
+            "(NO closed period at the very end, NO generic 'Follow for more' filler.)\n"
+        )
+
     prompt = (
-        f"You are the showrunner for a viral vertical YouTube Short (target 30-38 seconds total).\n"
+        f"You are the showrunner for a viral vertical YouTube Short (target 30-42 seconds total).\n"
         f"{_channel_prompt_rules(niche, fact)}\n\n"
         f"VERIFIED SOURCE FACT:\n"
         f"- Title: {fact['title']}\n"
@@ -315,8 +331,9 @@ def plan_v3_storyboard(
         f"3. NEVER repeat Beat 0's sentence in Beat 1.\n"
         f"4. Each `anchor` is 2-4 words in ALL CAPS matching that exact beat.\n"
         f"5. BANNED AI SLOP PHRASES: 'buckle up', 'delve', 'tapestry', 'let's dive in', 'in today's video', 'ever wondered', 'mind-blowing', 'picture this'.\n"
-        f"6. Stay 100% factually faithful to the verified claim above.\n"
-        f"7. NEVER put any URLs, links, or domain names inside `description` (source name only)."
+        f"{ending_instr}"
+        f"7. Stay 100% factually faithful to the verified claim above.\n"
+        f"8. NEVER put any URLs, links, or domain names inside `description` (source name only)."
     )
 
     models_to_try = []
@@ -334,7 +351,10 @@ def plan_v3_storyboard(
     for model_name in models_to_try:
         for key in keys:
             try:
-                client = genai.Client(api_key=key)
+                client = genai.Client(
+                    api_key=key,
+                    http_options=types.HttpOptions(api_version="v1beta", timeout=45000),
+                )
                 resp = client.models.generate_content(
                     model=model_name,
                     contents=prompt,
@@ -355,6 +375,8 @@ def plan_v3_storyboard(
                     continue
                 if "404" in msg or "NOT_FOUND" in msg:
                     break
+                if any(tok in msg for tok in ("503", "504", "UNAVAILABLE", "DEADLINE_EXCEEDED", "timed out", "Timeout")):
+                    continue
                 continue
         if sb is not None and len(sb.beats) >= 4:
             break
@@ -430,6 +452,14 @@ def plan_v3_storyboard(
 
 _ORBX_AMBIENT_JS = r"""
 (function drawSpaceAmbient(c, t, idx) {
+  if (!P.has_bg) {
+    const bgG = c.createRadialGradient(W * 0.5, H * 0.44, 60, W * 0.5, H * 0.44, 920);
+    bgG.addColorStop(0.0, "#102347");
+    bgG.addColorStop(0.55, "#081226");
+    bgG.addColorStop(1.0, "#030712");
+    c.fillStyle = bgG;
+    c.fillRect(0, 0, W, H);
+  }
   const gx = W * (0.25 + 0.50 * (0.5 + 0.5 * Math.sin(t * 0.9 + idx)));
   const gy = 520 + (0.5 + 0.5 * Math.cos(t * 0.75 + idx)) * 680;
   const neb = c.createRadialGradient(gx, gy, 40, gx, gy, 620);
@@ -494,7 +524,7 @@ _YAMI_AURA_JS = r"""
 """
 
 
-def _js_for_orbx(beat: dict[str, Any], idx: int) -> str:
+def _js_for_orbx(beat: dict[str, Any], idx: int, *, has_bg: bool = False) -> str:
     p = _clean_json_for_js({
         "scene_type": beat.get("scene_type", "gravity_well_drop"),
         "metric_big": _safe_str(beat.get("metric_big"), "COSMIC SCALE"),
@@ -502,10 +532,105 @@ def _js_for_orbx(beat: dict[str, Any], idx: int) -> str:
         "sub_label": _safe_str(beat.get("sub_label"), ""),
         "left_label": _safe_str(beat.get("left_label"), "EARTH"),
         "right_label": _safe_str(beat.get("right_label"), "TARGET"),
+        "has_bg": bool(has_bg),
         "idx": idx,
     })
     st = beat.get("scene_type", "gravity_well_drop")
-    if st == "gravity_well_drop":
+    if st == "rogue_planet_drift":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 3, 130);
+const cx = W * 0.5, cy = 870;
+const p = HLP.clamp(t / Math.max(0.2, dur), 0, 1);
+const px = HLP.lerp(cx - 150, cx + 80, HLP.easeInOutQuart(p));
+const py = HLP.lerp(cy + 50, cy - 40, HLP.easeInOutQuart(p));
+const R = 185 + p * 32;
+const atm = ctx.createRadialGradient(px, py, R * 0.72, px, py, R * 1.65);
+atm.addColorStop(0, "rgba(56,189,248,0.34)"); atm.addColorStop(0.55, "rgba(14,165,233,0.12)"); atm.addColorStop(1, "rgba(0,0,0,0)");
+ctx.fillStyle = atm; ctx.beginPath(); ctx.arc(px, py, R * 1.65, 0, Math.PI * 2); ctx.fill();
+const pg = ctx.createRadialGradient(px - R * 0.42, py - R * 0.36, R * 0.08, px, py, R);
+pg.addColorStop(0, "#7dd3fc"); pg.addColorStop(0.28, "#1e3a5f"); pg.addColorStop(0.72, "#0b1324"); pg.addColorStop(1, "#020617");
+ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(px, py, R, 0, Math.PI * 2); ctx.fill();
+ctx.strokeStyle = "rgba(125,211,252,0.70)"; ctx.lineWidth = 3.5;
+ctx.beginPath(); ctx.arc(px, py, R, -2.55, -0.75); ctx.stroke();
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1245, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 34, "font-weight": 900 }, P.metric_big));
+"""
+    elif st == "unbound_escape_orbit":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 7, 110);
+const sunX = 275, sunY = 665;
+const sg = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 105);
+sg.addColorStop(0, "#fffbeb"); sg.addColorStop(0.35, "#f59e0b"); sg.addColorStop(1, "rgba(0,0,0,0)");
+ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY, 105, 0, Math.PI * 2); ctx.fill();
+for (let k = 1; k <= 3; k++) {
+  const rx = 60 * k, ry = 30 * k;
+  ctx.strokeStyle = "rgba(148,163,184,0.38)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(sunX, sunY, rx, ry, -0.2, 0, Math.PI * 2); ctx.stroke();
+  const a = t * (2.4 / k) + k;
+  HLP.drawGlowCircle(ctx, sunX + Math.cos(a) * rx, sunY + Math.sin(a) * ry, 8, "#e2e8f0", "#38bdf8", 0.85);
+}
+const ep = HLP.easeOutCubic(HLP.clamp(t / Math.max(0.2, dur), 0, 1));
+ctx.strokeStyle = "#f43f5e"; ctx.lineWidth = 4; ctx.setLineDash([14, 9]);
+ctx.beginPath(); ctx.moveTo(410, 740); ctx.quadraticCurveTo(640, 860, 855, 1145); ctx.stroke(); ctx.setLineDash([]);
+const rpx = HLP.lerp(450, 825, ep), rpy = HLP.lerp(760, 1110, ep);
+HLP.drawGlowCircle(ctx, rpx, rpy, 40, "#1e293b", "#f43f5e", 1);
+ctx.strokeStyle = "rgba(251,113,133,0.9)"; ctx.lineWidth = 3;
+ctx.beginPath(); ctx.arc(rpx, rpy, 58 + 7 * Math.sin(t * 7), 0, Math.PI * 2); ctx.stroke();
+svg.appendChild(HLP.svgEl("text", { x: rpx, y: rpy - 78, "text-anchor": "middle", fill: "#fda4af", "font-size": 24, "font-weight": 800 }, P.right_label.slice(0, 18)));
+svg.appendChild(HLP.svgEl("text", { x: 540, y: 1275, "text-anchor": "middle", fill: "#7dd3fc", "font-size": 36, "font-weight": 900 }, P.metric_big));
+"""
+    elif st == "infrared_thermal_scan":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 11, 100);
+const cx = W * 0.5, cy = 870, R = 220;
+const scanY = HLP.lerp(cy - R - 40, cy + R + 40, (t * 0.55) % 1);
+const darkP = ctx.createRadialGradient(cx - 50, cy - 50, 15, cx, cy, R);
+darkP.addColorStop(0, "#334155"); darkP.addColorStop(0.6, "#0f172a"); darkP.addColorStop(1, "#020617");
+ctx.fillStyle = darkP; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+const pulse = 0.72 + 0.28 * Math.sin(t * 4.5);
+const ir = ctx.createRadialGradient(cx, cy, 20, cx, cy, R * 0.95);
+ir.addColorStop(0, `rgba(251,113,133,${0.92 * pulse})`); ir.addColorStop(0.48, `rgba(225,29,72,${0.62 * pulse})`); ir.addColorStop(1, "rgba(0,0,0,0)");
+ctx.fillStyle = ir; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+for (let b = -3; b <= 3; b++) {
+  ctx.strokeStyle = `rgba(253,164,175,${0.32 + 0.22 * Math.sin(t * 3 + b)})`; ctx.lineWidth = 4.5;
+  ctx.beginPath(); ctx.ellipse(cx + Math.sin(t + b) * 22, cy + b * 48, R * 0.92, 16, 0.08, 0, Math.PI * 2); ctx.stroke();
+}
+ctx.restore();
+ctx.strokeStyle = "#fb7185"; ctx.lineWidth = 4;
+ctx.beginPath(); ctx.moveTo(cx - R - 55, scanY); ctx.lineTo(cx + R + 55, scanY); ctx.stroke();
+svg.appendChild(HLP.svgEl("text", { x: cx, y: 1200, "text-anchor": "middle", fill: "#fda4af", "font-size": 30, "font-weight": 900 }, P.metric_big));
+"""
+    elif st == "dust_disk_moon_birth":
+        body = r"""
+HLP.drawStarfield(ctx, t, P.idx + 15, 115);
+const cx = W * 0.5, cy = 870;
+for (let ring = 0; ring < 5; ring++) {
+  const rx = 255 + ring * 52, ry = 78 + ring * 16;
+  ctx.strokeStyle = `rgba(250,204,21,${0.58 - ring * 0.08})`; ctx.lineWidth = 10 - ring * 1.4;
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, -0.18, Math.PI, Math.PI * 2); ctx.stroke();
+}
+const pg = ctx.createRadialGradient(cx - 40, cy - 40, 10, cx, cy, 140);
+pg.addColorStop(0, "#fb7185"); pg.addColorStop(0.42, "#334155"); pg.addColorStop(1, "#020617");
+ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(cx, cy, 140, 0, Math.PI * 2); ctx.fill();
+for (let ring = 0; ring < 5; ring++) {
+  const rx = 255 + ring * 52, ry = 78 + ring * 16;
+  ctx.strokeStyle = `rgba(251,191,36,${0.70 - ring * 0.09})`; ctx.lineWidth = 11 - ring * 1.5;
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, -0.18, 0, Math.PI); ctx.stroke();
+}
+for (let i = 0; i < 65; i++) {
+  const a = t * (0.95 + (i % 5) * 0.25) + i * 0.4;
+  const rx = 240 + (i % 12) * 20, ry = rx * 0.30;
+  const x0 = Math.cos(a) * rx, y0 = Math.sin(a) * ry, rot = -0.18;
+  const px = cx + x0 * Math.cos(rot) - y0 * Math.sin(rot);
+  const py = cy + x0 * Math.sin(rot) + y0 * Math.cos(rot);
+  ctx.fillStyle = i % 3 === 0 ? "#fde047" : "#38bdf8";
+  ctx.beginPath(); ctx.arc(px, py, 3 + (i % 3), 0, Math.PI * 2); ctx.fill();
+}
+const ma = t * 1.4;
+HLP.drawGlowCircle(ctx, cx + Math.cos(ma) * 320, cy + Math.sin(ma) * 96, 18, "#bae6fd", "#38bdf8", 0.95);
+svg.appendChild(HLP.svgEl("text", { x: cx, y: 1185, "text-anchor": "middle", fill: "#fde047", "font-size": 28, "font-weight": 900 }, P.metric_big));
+"""
+    elif st == "gravity_well_drop":
         body = r"""
 HLP.drawStarfield(ctx, t, P.idx + 1, 90);
 const dropP = HLP.clamp(t / 0.56, 0, 1);
@@ -1504,11 +1629,12 @@ def compile_v3_payload(
 
         bg_uri = ""
         if niche == "space":
-            q = _safe_str(b.get("asset_query"), "carina nebula webb")
-            bg_uri = fetch_nasa_space_photo_uri(q, verify_purity=True)
-            if not bg_uri:
-                bg_uri = fetch_nasa_space_photo_uri("carina nebula webb", verify_purity=True)
-            code = _js_for_orbx(b, i)
+            if b.get("scene_type") == "nasa_deep_space_reveal":
+                q = _safe_str(b.get("asset_query"), "carina nebula webb")
+                bg_uri = fetch_nasa_space_photo_uri(q, verify_purity=True)
+                if not bg_uri:
+                    bg_uri = fetch_nasa_space_photo_uri("carina nebula webb", verify_purity=True)
+            code = _js_for_orbx(b, i, has_bg=bool(bg_uri))
         elif niche == "football":
             q = _safe_str(b.get("asset_query"), "")
             st_type = b.get("scene_type", "archival_stadium_card")
