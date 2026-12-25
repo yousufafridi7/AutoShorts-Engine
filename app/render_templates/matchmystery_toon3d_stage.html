@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+<title>MatchMystery 3D Toon Diorama Stage</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #f4efe6;
+    font-family: "Arial Black", "Montserrat", "Segoe UI", sans-serif;
+    user-select: none;
+  }
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+  }
+  #sky-canvas, #gl-canvas, #hud-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1920px;
+    display: block;
+  }
+  #sky-canvas { z-index: 1; }
+  #gl-canvas { z-index: 2; }
+  #hud-canvas { z-index: 3; pointer-events: none; }
+  #brand-bug {
+    position: absolute;
+    top: 64px;
+    right: 48px;
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 22px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 4px solid #111111;
+    box-shadow: 5px 5px 0 #111111;
+    font-size: 22px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    color: #111111;
+    transform: rotate(1.5deg);
+  }
+  #brand-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #ff5252;
+    border: 2.5px solid #111111;
+  }
+  #caption-wrap {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    top: 1275px;
+    z-index: 12;
+    text-align: center;
+    pointer-events: none;
+  }
+  #caption-text {
+    display: inline-block;
+    font-family: "Arial Black", "Impact", "Segoe UI", sans-serif;
+    font-size: 74px;
+    line-height: 1.08;
+    font-weight: 900;
+    text-transform: lowercase;
+    letter-spacing: -1px;
+    color: #ffffff;
+    -webkit-text-stroke: 5px #111111;
+    paint-order: stroke fill;
+    text-shadow: 0 7px 0 #111111, 0 14px 28px rgba(0,0,0,0.42);
+  }
+  .cap-hot {
+    color: #ff5252;
+  }
+  #progress-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 8px;
+    background: rgba(17,17,17,0.16);
+    z-index: 20;
+  }
+  #progress-fill {
+    height: 100%;
+    width: 0%;
+    background: #ff5252;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="sky-canvas" width="1080" height="1920"></canvas>
+  <canvas id="gl-canvas" width="1080" height="1920"></canvas>
+  <canvas id="hud-canvas" width="1080" height="1920"></canvas>
+
+  <div id="progress-bar"><div id="progress-fill"></div></div>
+  <div id="brand-bug"><span id="brand-dot"></span><span>MATCHMYSTERY</span></div>
+  <div id="caption-wrap"><div id="caption-text"></div></div>
+</div>
+
+<script src="three.min.js"></script>
+<script>
+(() => {
+  const W = 1080, H = 1920;
+  const skyCanvas = document.getElementById("sky-canvas");
+  const glCanvas = document.getElementById("gl-canvas");
+  const hudCanvas = document.getElementById("hud-canvas");
+  const skyCtx = skyCanvas.getContext("2d");
+  const hudCtx = hudCanvas.getContext("2d");
+  const capEl = document.getElementById("caption-text");
+  const progEl = document.getElementById("progress-fill");
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOutBack = (x) => {
+    const t = clamp(x, 0, 1), c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+  const easeInOut = (x) => {
+    const t = clamp(x, 0, 1);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+  const hexLerp = (c1, c2, t) => {
+    const a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16);
+    const r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, t));
+    const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, t));
+    const bl = Math.round(lerp(a & 255, b & 255, t));
+    return `rgb(${r},${g},${bl})`;
+  };
+
+  // --- THREE.JS TOON SCENE ---
+  const renderer = new THREE.WebGLRenderer({
+    canvas: glCanvas,
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true,
+  });
+  renderer.setSize(W, H, false);
+  renderer.setPixelRatio(1);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, W / H, 0.5, 450);
+
+  // Crisp 3-tone gradient map (capped at 236 so light roofs keep architectural contrast)
+  const gradData = new Uint8Array([145, 145, 145, 255, 198, 198, 198, 255, 236, 236, 236, 255]);
+  const gradMap = new THREE.DataTexture(gradData, 3, 1, THREE.RGBAFormat);
+  gradMap.minFilter = THREE.NearestFilter;
+  gradMap.magFilter = THREE.NearestFilter;
+  gradMap.needsUpdate = true;
+
+  const hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x94a3b8, 0.72);
+  scene.add(hemiLight);
+  const sunLight = new THREE.DirectionalLight(0xfff7ed, 0.65);
+  sunLight.position.set(30, 50, 24);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 5;
+  sunLight.shadow.camera.far = 140;
+  sunLight.shadow.camera.left = -45;
+  sunLight.shadow.camera.right = 45;
+  sunLight.shadow.camera.top = 45;
+  sunLight.shadow.camera.bottom = -45;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+
+  const uvLight1 = new THREE.PointLight(0xe879f9, 0, 26);
+  uvLight1.position.set(0, -1.5, 21);
+  scene.add(uvLight1);
+  const uvLight2 = new THREE.PointLight(0xc026d3, 0, 26);
+  uvLight2.position.set(0, -1.5, 27);
+  scene.add(uvLight2);
+
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0x111111, linewidth: 2 });
+  const inkMat = new THREE.MeshBasicMaterial({ color: 0x111111, side: THREE.BackSide });
+
+  function makeToon(colorHex, opts = {}) {
+    return new THREE.MeshToonMaterial({
+      color: colorHex,
+      gradientMap: gradMap,
+      ...opts,
+    });
+  }
+
+  function addOutlinedMesh(parent, geo, mat, { outline = true, hull = false, hullScale = 1.035, shadow = true } = {}) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = shadow;
+    if (outline) {
+      const edges = new THREE.EdgesGeometry(geo, 22);
+      const lines = new THREE.LineSegments(edges, edgeMat);
+      mesh.add(lines);
+    }
+    if (hull) {
+      const back = new THREE.Mesh(geo, inkMat);
+      back.scale.setScalar(hullScale);
+      mesh.add(back);
+    }
+    parent.add(mesh);
+    return mesh;
+  }
+
+  // --- WORLD Diorama Root ---
+  const world = new THREE.Group();
+  scene.add(world);
+
+  // 1. Cutaway Neighborhood Base Slab (tan dirt sides + cream sidewalk top + streets)
+  // Lower-contrast cel tones so architectural edges never clip to pure white
+  const earthMat = makeToon(0xc88d58);
+  const roadMat = makeToon(0x64748b);
+  const sideMat = makeToon(0xddd6ca);
+  const parkMat = makeToon(0x6ee7b7);
+
+  // Side neighborhood left slab, right slab, north slab, south floor below vault
+  // Central vault cutout covers x in [-10.5, 10.5], z in [-11.5, 31.5], y in [-4.5, 0]
+  const baseLeft = addOutlinedMesh(world, new THREE.BoxGeometry(28, 6.2, 74), earthMat);
+  baseLeft.position.set(-24.5, -3.1, 4);
+  const baseRight = addOutlinedMesh(world, new THREE.BoxGeometry(28, 6.2, 74), earthMat);
+  baseRight.position.set(24.5, -3.1, 4);
+  const baseNorth = addOutlinedMesh(world, new THREE.BoxGeometry(21, 6.2, 21.5), earthMat);
+  baseNorth.position.set(0, -3.1, -22.25);
+  const baseSubFloor = addOutlinedMesh(world, new THREE.BoxGeometry(21, 1.8, 43), earthMat);
+  baseSubFloor.position.set(0, -5.3, 10);
+  const baseSouthLip = addOutlinedMesh(world, new THREE.BoxGeometry(21, 6.2, 9.5), earthMat);
+  baseSouthLip.position.set(0, -3.1, 36.25);
+
+  // Roads framing the stadium block
+  [
+    [-13.5, 0.04, 4, 3.2, 72],
+    [13.5, 0.04, 4, 3.2, 72],
+    [0, 0.04, -14.2, 74, 3.4],
+    [0, 0.04, 33.4, 74, 3.2],
+  ].forEach(([x, y, z, w, d]) => {
+    const r = addOutlinedMesh(world, new THREE.BoxGeometry(w, 0.14, d), roadMat, { outline: true });
+    r.position.set(x, y, z);
+  });
+
+  // Top grass / plaza strips on left, right, north
+  [
+    [-25, 0.02, 4, 19.5, 70, sideMat],
+    [25, 0.02, 4, 19.5, 70, sideMat],
+    [0, 0.02, -24.5, 22, 16.5, parkMat],
+  ].forEach(([x, y, z, w, d, m]) => {
+    const p = addOutlinedMesh(world, new THREE.BoxGeometry(w, 0.12, d), m, { outline: false });
+    p.position.set(x, y, z);
+  });
+
+  // Persistent North London Townhouses & Terracotta Blocks
+  const houseColors = [0xf4a261, 0xe76f51, 0xf6bd60, 0xf8edeb, 0x90be6d, 0x8ecae6];
+  const roofMat = makeToon(0x7c2d12);
+  const houseSpecs = [
+    [-20, -18, 4.2, 4.8, 5.2], [-26, -10, 4.8, 6.2, 4.8], [-19, -2, 3.8, 4.4, 5.6],
+    [-21, 7, 4.4, 5.8, 5.2],   [-27, 16, 4.6, 5.0, 5.4],  [-20, 24, 4.2, 6.4, 4.6],
+    [20, -17, 4.6, 5.5, 4.8],  [26, -8, 4.2, 4.6, 5.2],   [19, 1, 4.4, 6.0, 4.8],
+    [21, 10, 4.0, 4.8, 5.4],   [27, 18, 4.8, 5.8, 4.6],   [20, 26, 4.3, 4.6, 5.0],
+    [-8, -22, 4.2, 5.2, 4.4],  [0, -23, 5.0, 6.8, 4.6],   [8, -22, 4.2, 4.8, 4.4],
+  ];
+  houseSpecs.forEach(([x, z, w, h, d], idx) => {
+    const g = new THREE.Group();
+    const body = addOutlinedMesh(g, new THREE.BoxGeometry(w, h, d), makeToon(houseColors[idx % houseColors.length]));
+    body.position.y = h * 0.5;
+    const cap = addOutlinedMesh(g, new THREE.BoxGeometry(w + 0.3, 0.55, d + 0.3), roofMat);
+    cap.position.y = h + 0.25;
+    // Little dark window accents
+    const winM = makeToon(0x1e293b);
+    for (let wy = 1.4; wy < h - 0.6; wy += 1.6) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, 0.7, d + 0.14), winM);
+      win.position.y = wy;
+      g.add(win);
+    }
+    g.position.set(x, 0.08, z);
+    world.add(g);
+  });
+
+  // Lollipop Cartoon Trees
+  const trunkMat = makeToon(0x78350f);
+  const leafMat1 = makeToon(0x4ade80);
+  const leafMat2 = makeToon(0x22c55e);
+  [
+    [-16.2, -12], [-16.2, 3], [-16.2, 19], [16.2, -11], [16.2, 5], [16.2, 21],
+    [-5.5, -17], [5.5, -17], [-16.2, 28], [16.2, 28],
+  ].forEach(([tx, tz], i) => {
+    const tg = new THREE.Group();
+    const tr = addOutlinedMesh(tg, new THREE.CylinderGeometry(0.24, 0.32, 1.5, 8), trunkMat, { outline: false });
+    tr.position.y = 0.75;
+    const cr = addOutlinedMesh(tg, new THREE.IcosahedronGeometry(1.15, 1), i % 2 ? leafMat1 : leafMat2, { outline: false, hull: true, hullScale: 1.07 });
+    cr.position.y = 2.05;
+    tg.position.set(tx, 0.08, tz);
+    world.add(tg);
+  });
+
+  // Tiny Capsule Stick People (safely outside the sliding rail zone)
+  const personColors = [0xf8fafc, 0x38bdf8, 0xfb7185, 0xfacc15];
+  const people = [];
+  for (let i = 0; i < 14; i++) {
+    const pg = new THREE.Group();
+    const pm = makeToon(personColors[i % personColors.length]);
+    const body = addOutlinedMesh(pg, new THREE.CylinderGeometry(0.24, 0.28, 0.7, 8), pm, { outline: false, hull: true, hullScale: 1.12 });
+    body.position.y = 0.35;
+    const head = addOutlinedMesh(pg, new THREE.SphereGeometry(0.24, 10, 10), makeToon(0xfde68a), { outline: false, hull: true, hullScale: 1.14 });
+    head.position.y = 0.88;
+    const angle = (i / 14) * Math.PI * 2;
+    const rx = Math.cos(angle) * 16.5;
+    const rz = Math.sin(angle) * 17.0;
+    // Keep clear of central subterranean vault x in [-11.5, 11.5], z > 9
+    const safeX = (Math.abs(rx) < 12.2 && rz > 8) ? (rx >= 0 ? 15.2 : -15.2) : rx;
+    pg.position.set(safeX, 0.08, rz);
+    world.add(pg);
+    people.push({ g: pg, bx: safeX, bz: rz, phase: i * 1.1 });
+  }
+
+  // --- 2. LOWER NFL ARTIFICIAL TURF (Hidden 5ft below main trays) ---
+  const nflGroup = new THREE.Group();
+  nflGroup.position.set(0, -1.65, 0);
+  world.add(nflGroup);
+
+  const nflTurf = addOutlinedMesh(nflGroup, new THREE.BoxGeometry(16.6, 0.35, 22.8), makeToon(0x15803d), { outline: true });
+  nflTurf.position.y = -0.18;
+  // White NFL yard lines + Endzones (gold & navy)
+  const ez1 = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.05, 2.2), makeToon(0x1d4ed8));
+  ez1.position.set(0, 0.02, -9.8);
+  nflGroup.add(ez1);
+  const ez2 = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.05, 2.2), makeToon(0xea580c));
+  ez2.position.set(0, 0.02, 9.8);
+  nflGroup.add(ez2);
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  for (let z = -8.0; z <= 8.0; z += 2.0) {
+    const ln = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.04, 0.14), stripeMat);
+    ln.position.set(0, 0.03, z);
+    nflGroup.add(ln);
+  }
+  // Yellow NFL Goalposts (retract flush until trays slide clear!)
+  const postMat = makeToon(0xfacc15);
+  const nflPosts = new THREE.Group();
+  nflGroup.add(nflPosts);
+  [-10.4, 10.4].forEach((gz) => {
+    const post = addOutlinedMesh(nflPosts, new THREE.BoxGeometry(0.18, 1.4, 0.18), postMat, { outline: false });
+    post.position.set(0, 0.7, gz);
+    const bar = addOutlinedMesh(nflPosts, new THREE.BoxGeometry(2.6, 0.18, 0.18), postMat, { outline: false });
+    bar.position.set(0, 1.3, gz);
+    [-1.25, 1.25].forEach((gx) => {
+      const up = addOutlinedMesh(nflPosts, new THREE.BoxGeometry(0.16, 1.6, 0.16), postMat, { outline: false });
+      up.position.set(gx, 2.05, gz);
+    });
+  });
+
+  // --- 3. SUBTERRANEAN PITCH GARAGE (Under South Stand, z in [11, 31], y in [-4.4, 0]) ---
+  const vaultGroup = new THREE.Group();
+  world.add(vaultGroup);
+  // Concrete back & side trim + glowing magenta UV light bars
+  const vaultRimMat = makeToon(0x94a3b8);
+  [-10.2, 10.2].forEach((vx) => {
+    const wall = addOutlinedMesh(vaultGroup, new THREE.BoxGeometry(0.7, 4.4, 42.5), vaultRimMat);
+    wall.position.set(vx, -2.2, 10);
+  });
+  const backWall = addOutlinedMesh(vaultGroup, new THREE.BoxGeometry(20.6, 4.4, 0.9), vaultRimMat);
+  backWall.position.set(0, -2.2, 31.2);
+  // Steel slide rails along bottom of vault & pitch cavity
+  const railMat = makeToon(0x475569);
+  [-6.8, -4.0, -1.3, 1.3, 4.0, 6.8].forEach((rx) => {
+    const rail = addOutlinedMesh(vaultGroup, new THREE.BoxGeometry(0.28, 0.25, 42.5), railMat, { outline: false });
+    rail.position.set(rx, -0.52, 10);
+  });
+  // UV Grow-Light Gantry Frame suspended ABOVE the parked underground grass trays (y = 2.55)
+  const uvGantryGroup = new THREE.Group();
+  vaultGroup.add(uvGantryGroup);
+  const uvBarMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+  const uvFrameMat = makeToon(0x1e293b);
+  for (let bz = 14.5; bz <= 28.5; bz += 4.5) {
+    const beam = addOutlinedMesh(uvGantryGroup, new THREE.BoxGeometry(17.4, 0.32, 0.72), uvFrameMat, { outline: true });
+    beam.position.set(0, 2.55, bz);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.24, 0.80), uvBarMat);
+    glow.position.set(0, 2.48, bz);
+    uvGantryGroup.add(glow);
+    [-8.4, 8.4].forEach((px) => {
+      const leg = addOutlinedMesh(uvGantryGroup, new THREE.BoxGeometry(0.4, 2.8, 0.4), uvFrameMat, { outline: true });
+      leg.position.set(px, 1.1, bz);
+    });
+  }
+  // Street lid covering top of underground garage (top at y=0.05 so sliding trays at y=0.50 clear it with zero z-fighting)
+  const streetDeck = addOutlinedMesh(vaultGroup, new THREE.BoxGeometry(21, 0.36, 17.5), makeToon(0xcbd5e1));
+  streetDeck.position.set(0, -0.14, 22.8);
+
+  // --- 4. THREE GIANT SLICED STEEL PITCH TRAYS (Roll from z=0 -> z=21.2!) ---
+  const grassLight = makeToon(0x22c55e);
+  const grassDark = makeToon(0x16a34a);
+  const steelMat = makeToon(0x334155);
+  const seamGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const trayGroups = [];
+  const trayWidth = 5.45; // 3 * 5.45 ≈ 16.35 total width
+  const trayXs = [-5.55, 0, 5.55];
+  trayXs.forEach((tx, ti) => {
+    const tg = new THREE.Group();
+    // Steel structural tray base
+    const base = addOutlinedMesh(tg, new THREE.BoxGeometry(trayWidth - 0.12, 0.65, 22.6), steelMat);
+    base.position.y = -0.35;
+    // Green striped turf slices on top
+    for (let s = 0; s < 10; s++) {
+      const strip = addOutlinedMesh(
+        tg,
+        new THREE.BoxGeometry(trayWidth - 0.18, 0.18, 2.26),
+        s % 2 === 0 ? grassLight : grassDark,
+        { outline: false }
+      );
+      strip.position.set(0, 0.06, -10.17 + s * 2.26);
+    }
+    // White football field markings per tray
+    if (ti === 1) {
+      // Center line & circle
+      const cl = new THREE.Mesh(new THREE.BoxGeometry(trayWidth - 0.2, 0.04, 0.16), stripeMat);
+      cl.position.set(0, 0.17, 0);
+      tg.add(cl);
+      const cr = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.32, 32), stripeMat);
+      cr.rotation.x = -Math.PI / 2;
+      cr.position.set(0, 0.175, 0);
+      tg.add(cr);
+    }
+    // White touchline outer edges
+    const outline = new THREE.Mesh(new THREE.BoxGeometry(trayWidth - 0.35, 0.04, 0.14), stripeMat);
+    outline.position.set(0, 0.17, -10.5);
+    tg.add(outline);
+    const outline2 = outline.clone();
+    outline2.position.z = 10.5;
+    tg.add(outline2);
+    // Glowing cyan slice highlight strips along seams
+    const seamL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 22.6), seamGlowMat);
+    seamL.position.set(-(trayWidth * 0.5 - 0.05), 0.10, 0);
+    tg.add(seamL);
+    const seamR = seamL.clone();
+    seamR.position.x = +(trayWidth * 0.5 - 0.05);
+    tg.add(seamR);
+
+    tg.userData = { seamL, seamR, baseX: tx };
+    tg.position.set(tx, 0.15, 0);
+    world.add(tg);
+    trayGroups.push(tg);
+  });
+
+  // --- 5. STADIUM BOWL + EXPLODABLE ROOF & SOUTH STAND ---
+  const stadiumGroup = new THREE.Group();
+  world.add(stadiumGroup);
+
+  const standCream = makeToon(0xe6dfd3);
+  const standAccent = makeToon(0x1e3a8a); // Tottenham navy seats!
+  const roofShellMat = makeToon(0xd5dde6);
+  const glassTrimMat = makeToon(0x38bdf8);
+
+  // North, West, East permanent stands (open stepped seating facing inward)
+  function buildTieredStand(parent, w, d, rotY, px, pz) {
+    const g = new THREE.Group();
+    const outer = addOutlinedMesh(g, new THREE.BoxGeometry(w, 6.2, d * 0.55), standCream);
+    outer.position.set(0, 3.1, d * 0.22);
+    const seat1 = addOutlinedMesh(g, new THREE.BoxGeometry(w - 0.5, 2.0, d * 0.45), standAccent);
+    seat1.position.set(0, 1.0, -d * 0.24);
+    const seat2 = addOutlinedMesh(g, new THREE.BoxGeometry(w - 0.5, 3.8, d * 0.40), standAccent);
+    seat2.position.set(0, 1.9, -d * 0.05);
+    const trim = addOutlinedMesh(g, new THREE.BoxGeometry(w + 0.15, 0.48, d + 0.15), glassTrimMat, { outline: true });
+    trim.position.y = 6.35;
+    g.rotation.y = rotY;
+    g.position.set(px, 0.05, pz);
+    parent.add(g);
+    return g;
+  }
+
+  const northStand = buildTieredStand(stadiumGroup, 21.8, 4.4, 0, 0, -13.2);
+  const westStand  = buildTieredStand(stadiumGroup, 24.4, 4.4, Math.PI / 2, -10.8, 0);
+  const eastStand  = buildTieredStand(stadiumGroup, 24.4, 4.4, -Math.PI / 2, 10.8, 0);
+
+  // South Stand (lifts vertically in Beat 2+ so viewer sees trays roll right under it!)
+  const southStandGroup = new THREE.Group();
+  stadiumGroup.add(southStandGroup);
+  buildTieredStand(southStandGroup, 21.8, 4.4, Math.PI, 0, 13.2);
+
+  // TRUE HOLLOW STADIUM ROOF RING (4 perimeter canopy slabs — keeps the center 100% OPEN to the sky & pitch!)
+  const roofGroup = new THREE.Group();
+  stadiumGroup.add(roofGroup);
+  const roofNorth = addOutlinedMesh(roofGroup, new THREE.BoxGeometry(26.2, 0.78, 5.2), roofShellMat);
+  roofNorth.position.set(0, 7.05, -13.2);
+  const roofSouth = addOutlinedMesh(roofGroup, new THREE.BoxGeometry(26.2, 0.78, 5.2), roofShellMat);
+  roofSouth.position.set(0, 7.05, 13.2);
+  const roofWest  = addOutlinedMesh(roofGroup, new THREE.BoxGeometry(5.2, 0.78, 21.2), roofShellMat);
+  roofWest.position.set(-10.5, 7.05, 0);
+  const roofEast  = addOutlinedMesh(roofGroup, new THREE.BoxGeometry(5.2, 0.78, 21.2), roofShellMat);
+  roofEast.position.set(10.5, 7.05, 0);
+  // Perimeter roof lip accent + subtle glass edge facing pitch
+  const rimInner = addOutlinedMesh(roofGroup, new THREE.BoxGeometry(15.8, 0.35, 0.35), glassTrimMat, { outline: false });
+  rimInner.position.set(0, 6.8, -10.6);
+  const rimInner2 = rimInner.clone(); rimInner2.position.z = 10.6; roofGroup.add(rimInner2);
+
+  // 2D-in-3D Concert Spotlights (Beat 5 twilight payoff)
+  const beamGroup = new THREE.Group();
+  world.add(beamGroup);
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.28, depthWrite: false });
+  const beams = [];
+  [[-6, -6], [6, -6], [-6, 6], [6, 6]].forEach(([bx, bz], i) => {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(3.2, 18, 16, 1, true), beamMat);
+    cone.position.set(bx, 9, bz);
+    cone.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.25;
+    beamGroup.add(cone);
+    beams.push(cone);
+  });
+
+  // --- PROJECT 3D WORLD COORD TO 2D HUD ---
+  function projectToHud(wx, wy, wz) {
+    const v = new THREE.Vector3(wx, wy, wz);
+    v.project(camera);
+    if (v.z > 1) return null;
+    return {
+      x: (v.x * 0.5 + 0.5) * W,
+      y: (-v.y * 0.5 + 0.5) * H,
+    };
+  }
+
+  // --- SCRIPT TIMELINE & OVERLAY DATA ---
+  let STAGE = {
+    duration: 58.0,
+    segments: [],
+    words: [],
+  };
+
+  function drawCloud(ctx, cx, cy, s) {
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 34 * s, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.arc(cx + 38 * s, cy - 22 * s, 32 * s, Math.PI, Math.PI * 2);
+    ctx.arc(cx + 80 * s, cy - 6 * s, 28 * s, Math.PI * 1.4, Math.PI * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawSky(t, segIdx, localP) {
+    // Palette mood shifts matching Oopsie Build:
+    // 0-1: warm cream daylight -> 2-3: crisp sky blue -> 4: subterranean warm earth twilight -> 5: sunset peach/concert -> 6: smooth loop back
+    let topC = "#fef3c7", botC = "#e7e5e4";
+    if (segIdx === 0) {
+      topC = "#fef3c7"; botC = "#e7e0d3";
+    } else if (segIdx === 1) {
+      const k = easeInOut(localP);
+      topC = hexLerp("#fef3c7", "#bae6fd", k);
+      botC = hexLerp("#e7e0d3", "#e0f2fe", k);
+    } else if (segIdx === 2 || segIdx === 3) {
+      topC = "#7dd3fc"; botC = "#e0f2fe";
+    } else if (segIdx === 4) {
+      const k = easeInOut(Math.min(1, localP * 1.6));
+      topC = hexLerp("#7dd3fc", "#3b0764", k);
+      botC = hexLerp("#e0f2fe", "#701a75", k);
+    } else if (segIdx === 5) {
+      const k = easeInOut(Math.min(1, localP * 1.4));
+      topC = hexLerp("#3b0764", "#1e1b4b", k);
+      botC = hexLerp("#701a75", "#fb7185", k);
+    } else {
+      const k = easeInOut(localP);
+      topC = hexLerp("#1e1b4b", "#fef3c7", k);
+      botC = hexLerp("#fb7185", "#e7e0d3", k);
+    }
+    const g = skyCtx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, topC);
+    g.addColorStop(1, botC);
+    skyCtx.fillStyle = g;
+    skyCtx.fillRect(0, 0, W, H);
+
+    // Subtle cartoon clouds high above top pill safe zone
+    if (segIdx !== 4) {
+      const drift = (t * 14) % 1300;
+      drawCloud(skyCtx, 130 + drift * 0.18, 175, 1.05);
+      drawCloud(skyCtx, 760 - drift * 0.14, 210, 0.85);
+    }
+  }
+
+  function drawTiltedPill(ctx, x, y, text, bg, fg, angleDeg, scale = 1, strike = 0) {
+    if (scale <= 0.01) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((angleDeg * Math.PI) / 180);
+    ctx.scale(scale, scale);
+    ctx.font = "900 44px 'Arial Black', 'Segoe UI', sans-serif";
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 56, ph = 82;
+    const rx = -pw / 2, ry = -ph / 2;
+
+    // Hard comic offset shadow
+    ctx.fillStyle = "#111111";
+    ctx.beginPath();
+    ctx.roundRect(rx + 8, ry + 8, pw, ph, 18);
+    ctx.fill();
+
+    // Pill body + thick outline
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, pw, ph, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = fg;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 0, 3);
+
+    if (strike > 0) {
+      ctx.strokeStyle = "#dc2626";
+      ctx.lineWidth = 8;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(rx + 18, 0);
+      ctx.lineTo(rx + 18 + (pw - 36) * clamp(strike, 0, 1), 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawPointerCallout(ctx, pt3, labelX, labelY, text, bg = "#ffffff", progress = 1) {
+    if (!pt3 || progress <= 0.02) return;
+    const k = clamp(progress, 0, 1);
+    ctx.save();
+    const tx = lerp(labelX, pt3.x, k);
+    const ty = lerp(labelY, pt3.y, k);
+
+    // Outer white halo behind black ink pointer line
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 10;
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(labelX, labelY); ctx.lineTo(tx, ty); ctx.stroke();
+
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(labelX, labelY); ctx.lineTo(tx, ty); ctx.stroke();
+
+    // Target dot
+    ctx.fillStyle = "#ff5252";
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(tx, ty, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    drawTiltedPill(ctx, labelX, labelY, text, bg, "#111111", -1.5, easeOutBack(k), 0);
+    ctx.restore();
+  }
+
+  function drawCoinStack(ctx, cx, cy, count, pop) {
+    if (pop <= 0.02) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pop, pop);
+    for (let i = 0; i < count; i++) {
+      const y = -i * 15;
+      ctx.fillStyle = "#facc15";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(0, y, 36, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function renderCaptions(t) {
+    const words = STAGE.words || [];
+    if (!words.length) { capEl.innerHTML = ""; return; }
+    // Chunk words into energetic 2-3 word lowercase bursts synced strictly to Kokoro timestamps
+    const hotSet = new Set([
+      "billion-dollar", "dies", "destroy", "fix?", "sliced", "ten-thousand-ton",
+      "lifts", "three", "under", "twenty-five", "disappears,", "nfl",
+      "crazy", "underground", "magenta", "derbies,", "concerts", "money",
+      "world", "final,", "happens...", "three-piece"
+    ]);
+    // Group words into 2-word or 3-word windows
+    let activeIdx = -1;
+    for (let i = 0; i < words.length; i++) {
+      if (t >= words[i].start - 0.03) activeIdx = i;
+    }
+    if (activeIdx < 0) { capEl.innerHTML = ""; return; }
+    const winIdx = Math.floor(activeIdx / 2);
+    const startI = winIdx * 2;
+    const chunk = words.slice(startI, Math.min(words.length, startI + 2));
+    capEl.innerHTML = chunk.map(w => {
+      const clean = w.word.toLowerCase();
+      const isHot = hotSet.has(clean.replace(/[.,!—]+$/, "")) || hotSet.has(clean);
+      return `<span class="${isHot ? "cap-hot" : ""}">${w.word.toLowerCase()}</span>`;
+    }).join(" ");
+  }
+
+  window.initScene = (payload) => {
+    STAGE = payload || STAGE;
+    window.renderAt(0);
+  };
+
+  window.renderAt = (t) => {
+    const dur = Math.max(1, STAGE.duration || 58);
+    const globalP = clamp(t / dur, 0, 1);
+    progEl.style.width = `${(globalP * 100).toFixed(2)}%`;
+
+    // Determine active segment index + local progress [0..1]
+    const segs = STAGE.segments || [];
+    let segIdx = 0;
+    let localP = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (t >= s.start && (i === segs.length - 1 || t < segs[i + 1].start)) {
+        segIdx = i;
+        const end = (i < segs.length - 1) ? segs[i + 1].start : dur;
+        localP = clamp((t - s.start) / Math.max(0.2, end - s.start), 0, 1);
+        break;
+      }
+    }
+
+    drawSky(t, segIdx, localP);
+
+    // Subtle cartoon people walk bobbing
+    people.forEach((p) => {
+      p.g.position.y = 0.08 + Math.abs(Math.sin(t * 5 + p.phase)) * 0.16;
+    });
+
+    // --- PROCEDURAL 3D ANIMATION STATES BY BEAT ---
+    // Beat 0: Stadium drops from the sky & lands with impact bounce!
+    let stadDropY = 0;
+    let stadScaleY = 1;
+    if (segIdx === 0) {
+      if (localP < 0.24) {
+        const k = clamp(localP / 0.24, 0, 1);
+        stadDropY = lerp(26, 0, k * k);
+      } else if (localP < 0.40) {
+        const b = (localP - 0.24) / 0.16;
+        stadScaleY = 1 - Math.sin(b * Math.PI) * 0.12;
+      }
+    }
+    stadiumGroup.position.y = stadDropY;
+    stadiumGroup.scale.set(1, stadScaleY, 1);
+
+    // Beat 1: Pitch seams glow & 3 trays separate slightly vertically/horizontally to show "3 STEEL TRAYS"
+    let traySplitGap = 0;
+    let seamOpacity = 0;
+    if (segIdx === 1) {
+      seamOpacity = easeInOut(clamp(localP * 2.5, 0, 1));
+      traySplitGap = Math.sin(clamp((localP - 0.25) / 0.75, 0, 1) * Math.PI * 0.5) * 0.55;
+    } else if (segIdx === 2) {
+      seamOpacity = 1 - localP * 0.7;
+      traySplitGap = (1 - easeInOut(localP)) * 0.55;
+    }
+
+    // Beat 2-4: Roof & South Stand levitate upward cleanly; Street deck reveals vault in Beat 4
+    let roofLift = 0;
+    let southLift = 0;
+    let deckLift = 0;
+    if (segIdx === 2) {
+      const k = easeInOut(clamp(localP * 1.35, 0, 1));
+      roofLift = k * 14.5;
+      southLift = k * 9.5;
+    } else if (segIdx === 3) {
+      roofLift = 14.5;
+      southLift = 9.5;
+    } else if (segIdx === 4) {
+      roofLift = 16.0;
+      southLift = 11.0;
+      deckLift = easeInOut(clamp(localP * 1.6, 0, 1)) * 12.0; // lifts street cap above cave to see UV bay!
+    } else if (segIdx === 5) {
+      const settle = 1 - easeInOut(clamp(localP * 1.2, 0, 1));
+      roofLift = settle * 16.0;
+      southLift = settle * 11.0;
+      deckLift = settle * 12.0;
+    }
+    roofGroup.position.y = roofLift;
+    southStandGroup.position.y = southLift;
+    streetDeck.position.y = -0.14 + deckLift;
+
+    // 3 Pitch Trays slide z: 0 -> 21.8 in Beats 2 & 3, park inside underground UV bay in Beat 4, slide back or stay tucked cleanly
+    let slideZ = 0;
+    if (segIdx === 2) {
+      slideZ = easeInOut(clamp((localP - 0.18) / 0.82, 0, 1)) * 12.0;
+    } else if (segIdx === 3) {
+      slideZ = lerp(12.0, 22.0, easeInOut(clamp(localP * 1.3, 0, 1)));
+    } else if (segIdx === 4) {
+      slideZ = 22.0;
+    } else if (segIdx === 5) {
+      slideZ = lerp(22.0, 0.0, easeInOut(clamp((localP - 0.35) / 0.65, 0, 1)));
+    }
+    trayGroups.forEach((tg, i) => {
+      const stagger = (i === 1 ? 1.0 : 0.92);
+      tg.position.z = slideZ * stagger;
+      tg.position.x = tg.userData.baseX + (i - 1) * traySplitGap;
+      tg.position.y = 0.48 + (segIdx === 1 && i === 1 ? traySplitGap * 0.65 : 0);
+      tg.userData.seamL.visible = seamOpacity > 0.05;
+      tg.userData.seamR.visible = seamOpacity > 0.05;
+    });
+
+    // NFL goalposts pop up cleanly only once trays slide away!
+    const postPop = easeOutBack(clamp((slideZ - 14.5) / 5.5, 0, 1));
+    nflPosts.scale.set(1, Math.max(0.01, postPop), 1);
+    nflPosts.visible = postPop > 0.05;
+
+    // UV Magenta Glow inside underground cave (Beat 4 & early Beat 5)
+    const uvGlow = segIdx === 4 ? (0.75 + 0.25 * Math.sin(t * 7)) : (segIdx === 5 ? (1 - localP) * 0.4 : 0);
+    uvLight1.intensity = uvGlow * 1.35;
+    uvLight2.intensity = uvGlow * 1.35;
+    uvGantryGroup.visible = segIdx === 4;
+
+    // Twilight concert beams in Beat 5
+    const showBeams = segIdx === 5 && localP > 0.28;
+    beamGroup.visible = showBeams;
+    if (showBeams) {
+      beams.forEach((b, i) => {
+        b.rotation.z = Math.sin(t * 2.4 + i) * 0.35;
+      });
+    }
+
+    // --- CONTINUOUS 3D CAMERA CHOREOGRAPHY ---
+    let camPos = [38, 30, 40], camLook = [0, 1.5, 0];
+    const p = easeInOut(localP);
+    if (segIdx === 0) {
+      camPos = [lerp(42, 34, p), lerp(33, 27, p), lerp(44, 36, p)];
+      camLook = [0, lerp(3.5, 1.5, p), 0];
+    } else if (segIdx === 1) {
+      // Swoop down directly over the open bowl to show 3 sliced emerald trays!
+      camPos = [lerp(34, 16, p), lerp(27, 25, p), lerp(36, 22, p)];
+      camLook = [0, 0.5, 0];
+    } else if (segIdx === 2) {
+      camPos = [lerp(16, 30, p), lerp(25, 24, p), lerp(22, 34, p)];
+      camLook = [0, 2.5, lerp(0, 9, p)];
+    } else if (segIdx === 3) {
+      // Clear aerial-diagonal angle into the open bowl showing full NFL gridiron while trays park south!
+      camPos = [lerp(30, 22, p), lerp(24, 26, p), lerp(34, -22, p)];
+      camLook = [0, -0.5, lerp(9, 1, p)];
+    } else if (segIdx === 4) {
+      // Push straight into the cutaway underground UV cave on South Side!
+      camPos = [lerp(22, 24, p), lerp(26, 13.5, p), lerp(-22, 42, p)];
+      camLook = [0, -1.8, lerp(1, 22, p)];
+    } else if (segIdx === 5) {
+      camPos = [lerp(24, 35, p), lerp(13.5, 26, p), lerp(42, 38, p)];
+      camLook = [0, 2.5, lerp(22, 1, p)];
+    } else {
+      // Orbit smoothly back toward Beat 0's start angle for visual loop continuity!
+      camPos = [lerp(35, 42, p), lerp(26, 33, p), lerp(38, 44, p)];
+      camLook = [0, lerp(2.5, 3.5, p), lerp(1, 0, p)];
+    }
+    camera.position.set(camPos[0], camPos[1], camPos[2]);
+    camera.lookAt(camLook[0], camLook[1], camLook[2]);
+
+    renderer.render(scene, camera);
+
+    // --- 2D HUD OVERLAYS (OOPSIE-STYLE PILLS, POINTERS & CAPTIONS) ---
+    hudCtx.clearRect(0, 0, W, H);
+    const pop = easeOutBack(clamp(localP * 4.2, 0, 1));
+
+    if (segIdx === 0) {
+      drawTiltedPill(hudCtx, 310, 310, "DEAD GRASS", "#ff6b6b", "#111111", -3, pop, clamp((localP - 0.35) * 2.5, 0, 1));
+      drawTiltedPill(hudCtx, 720, 415, "$1.3 BILLION", "#facc15", "#111111", 2.5, easeOutBack(clamp((localP - 0.12) * 3.5, 0, 1)), 0);
+    } else if (segIdx === 1) {
+      const tons = Math.round(lerp(0, 10000, easeInOut(clamp(localP * 2.2, 0, 1)))).toLocaleString();
+      drawTiltedPill(hudCtx, 320, 305, `${tons} TONS`, "#facc15", "#111111", -2.5, pop, 0);
+      const pt = projectToHud(0, 0.5, -1);
+      drawPointerCallout(hudCtx, pt, 720, 430, "3 STEEL TRAYS", "#ffffff", clamp((localP - 0.20) * 3.2, 0, 1));
+    } else if (segIdx === 2) {
+      drawTiltedPill(hudCtx, 360, 305, "UNDER THE STAND!", "#34d399", "#111111", -2, pop, 0);
+      const pt = projectToHud(4, 0.2, 12);
+      drawPointerCallout(hudCtx, pt, 740, 425, "HYDRAULIC RAILS", "#e0f2fe", clamp((localP - 0.22) * 3.2, 0, 1));
+    } else if (segIdx === 3) {
+      const mins = Math.round(lerp(0, 25, easeInOut(clamp(localP * 2.1, 0, 1))));
+      drawTiltedPill(hudCtx, 320, 305, `${mins} MINUTES`, "#38bdf8", "#111111", 2, pop, 0);
+      drawTiltedPill(hudCtx, 730, 415, "NFL TURF LOCKED", "#fb7185", "#111111", -2.5, easeOutBack(clamp((localP - 0.18) * 3.2, 0, 1)), 0);
+    } else if (segIdx === 4) {
+      drawTiltedPill(hudCtx, 320, 305, "ZERO SUNLIGHT", "#111111", "#ffffff", -2.5, pop, 0);
+      const pt = projectToHud(0, -0.2, 22);
+      drawPointerCallout(hudCtx, pt, 715, 425, "UV GROW CAVE", "#f472b6", clamp((localP - 0.18) * 3.2, 0, 1));
+    } else if (segIdx === 5) {
+      drawTiltedPill(hudCtx, 420, 305, "1 STADIUM -> 3 SPORTS", "#facc15", "#111111", -2, pop, 0);
+      const cPop = easeOutBack(clamp((localP - 0.20) * 3.2, 0, 1));
+      drawCoinStack(hudCtx, 210, 520, 6, cPop);
+      drawCoinStack(hudCtx, 305, 535, 9, cPop);
+    } else if (segIdx === 6) {
+      drawTiltedPill(hudCtx, 540, 320, "REAL GRASS OR HYBRID?", "#ffffff", "#111111", 1.8, pop, 0);
+    }
+
+    renderCaptions(t);
+  };
+})();
+</script>
+</body>
+</html>

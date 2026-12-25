@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+<title>On-Demand Curated Studio-3D Stage</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #060911;
+    font-family: "Segoe UI", "Montserrat", "Arial Black", sans-serif;
+    user-select: none;
+  }
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+  }
+  #bg-canvas, #gl-canvas, #hud-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1920px;
+    display: block;
+  }
+  #bg-canvas { z-index: 1; }
+  #gl-canvas { z-index: 2; }
+  #hud-canvas { z-index: 3; pointer-events: none; }
+  #brand-pill {
+    position: absolute;
+    top: 66px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 26px;
+    border-radius: 999px;
+    font-size: 23px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    box-shadow: 0 8px 26px rgba(0,0,0,0.45);
+  }
+  #mode-pill {
+    position: absolute;
+    top: 132px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 15;
+    padding: 5px 16px;
+    border-radius: 999px;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    opacity: 0.9;
+  }
+  #caption-wrap {
+    position: absolute;
+    left: 68px;
+    right: 68px;
+    top: 1335px;
+    z-index: 18;
+    text-align: center;
+    pointer-events: none;
+  }
+  #caption-text {
+    display: inline-block;
+    font-family: "Arial Black", "Impact", "Segoe UI", sans-serif;
+    font-size: 68px;
+    line-height: 1.08;
+    font-weight: 900;
+    text-transform: lowercase;
+    color: #ffffff;
+    -webkit-text-stroke: 5px #0b0e14;
+    paint-order: stroke fill;
+    text-shadow: 0 7px 0 #0b0e14, 0 14px 28px rgba(0,0,0,0.55);
+  }
+  .cap-hot { color: #ff5252; }
+  .cap-accent { color: var(--accent, #38bdf8); }
+  #progress-bar {
+    position: absolute;
+    top: 0; left: 0; width: 100%; height: 7px;
+    background: rgba(255,255,255,0.14);
+    z-index: 25;
+  }
+  #progress-fill {
+    height: 100%; width: 0%;
+    background: var(--accent, #38bdf8);
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bg-canvas" width="1080" height="1920"></canvas>
+  <canvas id="gl-canvas" width="1080" height="1920"></canvas>
+  <canvas id="hud-canvas" width="1080" height="1920"></canvas>
+  <div id="progress-bar"><div id="progress-fill"></div></div>
+  <div id="brand-pill"><span id="brand-dot"></span><span id="brand-label">CHANNEL</span></div>
+  <div id="mode-pill">MODE</div>
+  <div id="caption-wrap"><div id="caption-text"></div></div>
+</div>
+
+<script src="three.min.js"></script>
+<script>
+(() => {
+  const W = 1080, H = 1920;
+  const bgCtx = document.getElementById("bg-canvas").getContext("2d");
+  const glCanvas = document.getElementById("gl-canvas");
+  const hudCtx = document.getElementById("hud-canvas").getContext("2d");
+  const capEl = document.getElementById("caption-text");
+  const progEl = document.getElementById("progress-fill");
+  const brandPill = document.getElementById("brand-pill");
+  const brandLabel = document.getElementById("brand-label");
+  const brandDot = document.getElementById("brand-dot");
+  const modePill = document.getElementById("mode-pill");
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOutBack = (x) => {
+    const t = clamp(x, 0, 1), c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+  const easeInOut = (x) => {
+    const t = clamp(x, 0, 1);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+
+  // --- THREE.JS STUDIO RENDERER ---
+  const renderer = new THREE.WebGLRenderer({
+    canvas: glCanvas,
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true,
+  });
+  renderer.setSize(W, H, false);
+  renderer.setPixelRatio(1);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, W / H, 0.2, 400);
+
+  // Studio 3-point lighting rig + optional toon gradient map
+  const gradData = new Uint8Array([145, 145, 145, 255, 200, 200, 200, 255, 240, 240, 240, 255]);
+  const gradMap = new THREE.DataTexture(gradData, 3, 1, THREE.RGBAFormat);
+  gradMap.minFilter = THREE.NearestFilter;
+  gradMap.magFilter = THREE.NearestFilter;
+  gradMap.needsUpdate = true;
+
+  const hemi = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.85);
+  scene.add(hemi);
+  const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.05);
+  keyLight.position.set(22, 34, 24);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(2048, 2048);
+  keyLight.shadow.camera.near = 2;
+  keyLight.shadow.camera.far = 110;
+  keyLight.shadow.camera.left = -28;
+  keyLight.shadow.camera.right = 28;
+  keyLight.shadow.camera.top = 28;
+  keyLight.shadow.camera.bottom = -28;
+  keyLight.shadow.bias = -0.0004;
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
+  rimLight.position.set(-22, 16, -24);
+  scene.add(rimLight);
+
+  const beatRoots = [];
+  let STAGE = { niche: "football", brand: "MATCHMYSTERY", accent: "#22c55e", bgTop: "#06131c", bgBot: "#02060b", duration: 30, beats: [], words: [] };
+
+  const edgeDarkMat = new THREE.LineBasicMaterial({ color: 0x111111 });
+
+  const HLP = {
+    clamp, lerp, easeOutBack, easeInOut, gradMap,
+    std(color, rough = 0.38, metal = 0.25, opts = {}) {
+      return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...opts });
+    },
+    toon(color, opts = {}) {
+      return new THREE.MeshToonMaterial({ color, gradientMap: gradMap, ...opts });
+    },
+    add(parent, geo, mat, { outline = false, shadow = true } = {}) {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = shadow;
+      m.receiveShadow = shadow;
+      if (outline) {
+        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 22), edgeDarkMat));
+      }
+      parent.add(m);
+      return m;
+    },
+    project(wx, wy, wz) {
+      const v = new THREE.Vector3(wx, wy, wz);
+      v.project(camera);
+      if (v.z > 1) return null;
+      return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
+    },
+    pill(ctx, x, y, text, bg, fg, angleDeg = 0, s = 1, border = "#111111") {
+      if (s <= 0.02) return;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate((angleDeg * Math.PI) / 180);
+      ctx.scale(s, s);
+      ctx.font = "900 38px 'Arial Black', 'Segoe UI', sans-serif";
+      const tw = ctx.measureText(text).width;
+      const pw = tw + 48, ph = 72;
+      ctx.fillStyle = border;
+      ctx.beginPath(); ctx.roundRect(-pw/2 + 6, -ph/2 + 6, pw, ph, 16); ctx.fill();
+      ctx.fillStyle = bg; ctx.strokeStyle = border; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.roundRect(-pw/2, -ph/2, pw, ph, 16); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(text, 0, 2);
+      ctx.restore();
+    },
+    callout(ctx, pt, lx, ly, text, bg = "#ffffff", fg = "#111111", prog = 1) {
+      if (!pt || prog <= 0.03) return;
+      const k = clamp(prog, 0, 1);
+      const tx = lerp(lx, pt.x, k), ty = lerp(ly, pt.y, k);
+      ctx.save();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 9; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.strokeStyle = "#111111"; ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.fillStyle = STAGE.accent || "#ff5252"; ctx.strokeStyle = "#111111"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(tx, ty, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      HLP.pill(ctx, lx, ly, text, bg, fg, -1.5, easeOutBack(k));
+      ctx.restore();
+    },
+    card(ctx, x, y, w, h, bg = "#0f172a", border = "#38bdf8", radius = 24) {
+      ctx.save();
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.beginPath(); ctx.roundRect(x + 8, y + 10, w, h, radius); ctx.fill();
+      ctx.fillStyle = bg; ctx.strokeStyle = border; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, radius); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  function renderBackground(t, beatIdx, localP) {
+    const g = bgCtx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, STAGE.bgTop || "#08121f");
+    g.addColorStop(1, STAGE.bgBot || "#03060c");
+    bgCtx.fillStyle = g;
+    bgCtx.fillRect(0, 0, W, H);
+
+    // Niche-specific crisp procedural background texture
+    if (STAGE.niche === "sarcastic_cartoon") {
+      // Rotating pop-art sunburst stripes
+      bgCtx.save();
+      bgCtx.translate(W * 0.5, H * 0.45);
+      bgCtx.rotate(t * 0.12);
+      const rays = 16;
+      for (let i = 0; i < rays; i++) {
+        if (i % 2 === 0) continue;
+        const a0 = (i / rays) * Math.PI * 2;
+        const a1 = ((i + 1) / rays) * Math.PI * 2;
+        bgCtx.fillStyle = "rgba(255,255,255,0.16)";
+        bgCtx.beginPath(); bgCtx.moveTo(0, 0);
+        bgCtx.arc(0, 0, 1400, a0, a1); bgCtx.closePath(); bgCtx.fill();
+      }
+      bgCtx.restore();
+    } else if (STAGE.niche === "geopolitics_jh") {
+      // Johnny Harris warm cartographic grid lines + vignette
+      bgCtx.save();
+      bgCtx.strokeStyle = "rgba(233, 223, 200, 0.08)";
+      bgCtx.lineWidth = 2;
+      for (let x = 0; x <= W; x += 90) {
+        bgCtx.beginPath(); bgCtx.moveTo(x, 0); bgCtx.lineTo(x, H); bgCtx.stroke();
+      }
+      for (let y = 0; y <= H; y += 90) {
+        bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(W, y); bgCtx.stroke();
+      }
+      bgCtx.restore();
+    } else {
+      // Subtle clean editorial blueprint dot grid
+      bgCtx.save();
+      bgCtx.fillStyle = "rgba(255,255,255,0.06)";
+      for (let x = 60; x < W; x += 72) {
+        for (let y = 180; y < H - 160; y += 72) {
+          bgCtx.fillRect(x, y, 3, 3);
+        }
+      }
+      bgCtx.restore();
+    }
+  }
+
+  function renderCaptions(t) {
+    const words = STAGE.words || [];
+    if (!words.length) { capEl.innerHTML = ""; return; }
+    const hot = new Set((STAGE.hotWords || []).map(w => w.toLowerCase()));
+    let activeIdx = -1;
+    for (let i = 0; i < words.length; i++) {
+      if (t >= words[i].start - 0.03) activeIdx = i;
+    }
+    if (activeIdx < 0) { capEl.innerHTML = ""; return; }
+    const s = Math.floor(activeIdx / 2) * 2;
+    const chunk = words.slice(s, Math.min(words.length, s + 2));
+    capEl.innerHTML = chunk.map(w => {
+      const clean = w.word.toLowerCase().replace(/[.,!?—]+$/, "");
+      const cls = hot.has(clean) ? (STAGE.niche === "sarcastic_cartoon" || STAGE.niche === "internet_drama" ? "cap-hot" : "cap-accent") : "";
+      return `<span class="${cls}">${w.word.toLowerCase()}</span>`;
+    }).join(" ");
+  }
+
+  window.initScene = (payload) => {
+    STAGE = payload || STAGE;
+    document.documentElement.style.setProperty("--accent", STAGE.accent || "#38bdf8");
+    brandLabel.textContent = STAGE.brand || "CHANNEL";
+
+    if (STAGE.niche === "sarcastic_cartoon") {
+      brandPill.style.background = "#FFFDF5";
+      brandPill.style.color = "#111111";
+      brandPill.style.border = "4px solid #111111";
+      brandDot.style.cssText = "width:12px;height:12px;border-radius:50%;background:#F43F5E;border:2px solid #111;";
+    } else {
+      brandPill.style.background = "rgba(9,13,24,0.82)";
+      brandPill.style.color = "#f8fafc";
+      brandPill.style.border = `2px solid ${STAGE.accent || "#38bdf8"}`;
+      brandDot.style.cssText = `width:11px;height:11px;border-radius:50%;background:${STAGE.accent};box-shadow:0 0 12px ${STAGE.accent};`;
+    }
+
+    // Clear old beat groups & compile tailored Three.js builders + 2D drawers
+    beatRoots.splice(0, beatRoots.length).forEach(r => scene.remove(r.group));
+    (STAGE.beats || []).forEach((b) => {
+      const g = new THREE.Group();
+      g.visible = false;
+      scene.add(g);
+      let mod = { update: () => {}, draw2d: () => {} };
+      if (b.mode === "studio_3d" && b.studio_3d_js) {
+        const fn = new Function("THREE", "group", "camera", "HLP", "STAGE", b.studio_3d_js);
+        mod = fn(THREE, g, camera, HLP, STAGE) || mod;
+      } else if (b.draw_2d_js) {
+        const fn2d = new Function("ctx", "W", "H", "HLP", "STAGE", "t", "localP", b.draw_2d_js);
+        mod = { update: () => {}, draw2d: (ctx, t, localP) => fn2d(ctx, W, H, HLP, STAGE, t, localP) };
+      }
+      beatRoots.push({ beat: b, group: g, mod });
+    });
+
+    window.renderAt(0);
+  };
+
+  window.renderAt = (t) => {
+    const dur = Math.max(1, STAGE.duration || 30);
+    progEl.style.width = `${(clamp(t / dur, 0, 1) * 100).toFixed(2)}%`;
+
+    let activeIdx = 0;
+    let localP = 0;
+    const beats = STAGE.beats || [];
+    for (let i = 0; i < beats.length; i++) {
+      const b = beats[i];
+      if (t >= b.start && (i === beats.length - 1 || t < beats[i + 1].start)) {
+        activeIdx = i;
+        const end = (i < beats.length - 1) ? beats[i + 1].start : dur;
+        localP = clamp((t - b.start) / Math.max(0.2, end - b.start), 0, 1);
+        break;
+      }
+    }
+
+    renderBackground(t, activeIdx, localP);
+    hudCtx.clearRect(0, 0, W, H);
+
+    const activeEntry = beatRoots[activeIdx];
+    const is3D = activeEntry && activeEntry.beat.mode === "studio_3d";
+    modePill.textContent = is3D ? "ON-DEMAND STUDIO 3D" : (activeEntry && activeEntry.beat.mode_tag ? activeEntry.beat.mode_tag : "EDITORIAL 2D");
+    modePill.style.background = is3D ? (STAGE.accent || "#38bdf8") : "rgba(15,23,42,0.82)";
+    modePill.style.color = is3D ? "#090d16" : "#e2e8f0";
+    modePill.style.border = is3D ? "2px solid #090d16" : "1.5px solid rgba(255,255,255,0.28)";
+
+    beatRoots.forEach((entry, idx) => {
+      entry.group.visible = (idx === activeIdx && entry.beat.mode === "studio_3d");
+    });
+
+    if (is3D) {
+      rimLight.color.set(STAGE.accent || "#38bdf8");
+      if (activeEntry.mod && typeof activeEntry.mod.update === "function") {
+        activeEntry.mod.update(localP, t);
+      }
+      renderer.render(scene, camera);
+      glCanvas.style.display = "block";
+      if (activeEntry.mod && typeof activeEntry.mod.drawHud === "function") {
+        activeEntry.mod.drawHud(hudCtx, localP, t);
+      }
+    } else {
+      glCanvas.style.display = "none";
+      if (activeEntry && activeEntry.mod && typeof activeEntry.mod.draw2d === "function") {
+        activeEntry.mod.draw2d(hudCtx, t, localP);
+      }
+    }
+
+    renderCaptions(t);
+  };
+})();
+</script>
+</body>
+</html>

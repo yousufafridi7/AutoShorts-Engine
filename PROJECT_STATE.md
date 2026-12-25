@@ -3,38 +3,36 @@
 Standalone 6-channel Shorts automation project. **Completely separated from `FernDoc-Engine` (Monolith long-form).**
 
 ## Repositories & Live Services
-- **Compute Repo (Public):** `yousufafridi7/AutoShorts-Engine` (`main` @ `3b22f26`+)
-- **Private Vault Storage:** `yousufafridi7/AutoShorts-Vault` (release tag `storage-v1`)
+- **Compute Repo (Public):** `yousufafridi7/AutoShorts-Engine` (`main` @ `d98e8b4`+)
+- **Private Vault Storage:** `yousufafridi7/AutoShorts-Vault` (release tag `storage-v1`, holds `autoshorts.db` + all rendered MP4s)
 - **Dashboard (Render):** `https://katana-outreach-agent.onrender.com` (service `srv-dblg0vk9v7es739u6j9g`)
-  - Env var set: **`SCHEDULE_TZ=America/Los_Angeles`** (`2 PM & 8 PM PST = 22:00Z / 04:00Z` winter; `PDT = 21:00Z / 03:00Z` summer; override to `America/Toronto` for EST/EDT).
-- **GitHub Actions Secrets (names only):** `GEMINI_API_KEY` (updated `2026-12-24T06:01:51Z`, supports comma-separated multi-key rotation in `app/config.py:39`), `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `VAULT_STORAGE_REPO`, `VAULT_STORAGE_TOKEN`.
+  - Env var set: **`SCHEDULE_TZ=America/Los_Angeles`** (`2 PM & 8 PM PST = 22:00Z / 04:00Z` winter).
+  - Bandwidth safeguards (`preload="none"` in `review.html`, `RENDER` cloud guard on `/download/weekly`).
+- **GitHub Actions Secrets (names only):** `GEMINI_API_KEY`, `GEMINI_API_KEYS` (all 3 rotated keys synced), `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `VAULT_STORAGE_REPO`, `VAULT_STORAGE_TOKEN`.
+- **Nightly Auto-Render Cron:** `.github/workflows/nightly-render.yml` runs daily at `21:00 UTC` (`02:00 AM PKT`), uploads rendered MP4s to `AutoShorts-Vault` (`storage-v1`), and atomically merges into `autoshorts.db`.
 
-## 6 Channels & Benchmark Parity (`Shorts_Samples_V2` — `44/44` QA Green)
-| Niche Key | Brand | Modules |
-|---|---|---|
-| `space` | `ORBX` | 10 (`orbx_engine.py` / `scene_coder.py` V3 physics diagrams restored) |
-| `football` | `MatchMystery` | 7 (`drawTacticalPlayer` + `drawScoreBug` + `magnifier_proof_card`) |
-| `geopolitics_jh` | `MAPIT` | 6 (`enclave_micro_map` + magnifier pop-off + yellow strips) |
-| `internet_drama` | `CLIPD` | 8 (`crossed_vs_comparison`, sliding receipts, `wealth_cube_scale`) |
-| `dark_anime` | `ARCVO` | 6 (dual character panels + `PART X NEXT → FOLLOW`) |
-| `sarcastic_cartoon` | `SNARK.` | 7 (`planet_arc_voyage`, center divider, confetti outro) |
+## 6 Channels & V3 Zero-Slop Architecture (`61/61` Deterministic Chromium QA Green)
+| Niche Key | Brand | Modules | Engine Behavior |
+|---|---|---|---|
+| `space` | `ORBX` | 15 | 3D physics + `orbx_custom_3d` bespoke Three.js + NASA imagery |
+| `football` | `MatchMystery` | 14 | Full 6-stage Oopsie-Style Toon-3D stadium diorama (4 builds) + tactical plays |
+| `geopolitics_jh` | `MAPIT` | 8 | Parchment route maps (`plane`/`ship`/`pin`) + satellite popups + tailored 3D |
+| `internet_drama` | `CLIPD` | 9 | Real subject visuals (`fetch_subject_visual_uri`) + receipts + crash charts |
+| `dark_anime` | `ARCVO` | 7 | Serialized multi-part recaps + AniList art/chars (clean cover framing) |
+| `sarcastic_cartoon` | `SNARK.` | 8 | Bold-ink 2D cartoon scenes + tailored 3D props |
 
-## Verified Recent Fixes
-- **`45634fe`**: Full `Shorts_Samples_V2` benchmark parity (`44/44` deterministic scene modules pass Playwright QA).
-- **`8fc9c41`**: DST-safe `ZoneInfo` scheduler in `app/auto_publish.py` (`DAILY_SLOTS_LOCAL = (14, 20)`, 30-min future buffer, zero double-booking per `(local_date, local_hour)`, strict max 2/local day cap, legacy `NULL` slot accounting) + `sync_db_if_stale(ttl_sec=0)` in `app/web.py`.
-- **`c5c63d9`**: Guarded `json.loads` for empty/invalid `file_paths` in `app/cli.py` `finally:` block.
-- **`3b22f26`**: WAL-safe `app/cloud_sync.py` (`_SYNC_LOCK`, stale `-wal`/`-shm` cleanup before DB replace, `sqlite3.Connection.backup()` snapshot upload, `_LAST_REMOTE_TS` update) + `auto_schedule_lock` in `app/web.py`.
-- **Vault DB Repaired:** Corrupted row `#402` (from pre-`3b22f26` WAL replay bug) excised, indexes rebuilt, `VACUUM` + **`PRAGMA integrity_check == ['ok']`**.
-- **`044196d`+**: Added interactive **Posting Calendar** (`/calendar`, month grid + Canada `EST/EDT` ↔ `PST` switch + `+ RETRY FB`) and **Posted-Only Analytics** (`/analytics`, YT/FB + 6-channel switches, live FB Reel stats & public YT stats fallback).
-- **Latest Workflow Run:** `51523948734` — **`6/6` + `merge-db` 100% success** with updated `GEMINI_API_KEY`.
-- **Latest Checked Vault Counts:** `approved: 3`, `pending_review: 13`, `queued: 63`, `scheduled: 21`, `DUPLICATES: 0`.
+## Verified Recent Updates (`e740ebb`..`d98e8b4`)
+- **Gemini-First Discovery (`app/idea_council.py`):** `generate_viral_ideas` (3 keys rotated) feeds primary fresh candidates; `r/soccer` & Wikimedia Trending excluded from `football`.
+- **Zero-Slop Visuals (`v3_3d_modules.py` + `v3_compiler.py` + `media_gen.py`):** Removed hardcoded 3-brown-cubes & non-jet Harrier fallbacks; added `fetch_subject_visual_uri` (Wikipedia REST -> Commons -> CF Flux fallback), continuous 6-stage `MatchMystery` stadiums, `MAPIT` `"CLAIM A"`/`"ORIGIN"` removal, and `ARCVO` shockwave guard.
+- **Tottenham 3D Stadium Slot Swap:** `#564` (`Why Tottenham Built a $1.3B Stadium With 2 Pitches`) scheduled on next `football` slot `2026-12-25T22:05:00Z` (YT + FB + Vault); displaced `#385` moved to `2027-01-01T19:05:00Z`.
+- **Latest Workflow Run:** `51799478134` — **all 6 channels + `merge-db` succeeded** (`#565`–`#575` rendered & synced to Vault).
+- **Desktop Batch Export:** `C:\Users\myous\Desktop\AutoShorts_V3_Final_Batch\` (10 verified MP4s across all 6 channels).
 
-## Desktop Sample Archive
-- `C:\Users\myous\Desktop\AutoShorts-Samples\`
-  - `Shorts_Samples_V2\` (official benchmark)
-  - `Shorts_Samples_V3_Upgraded\`
-  - `Shorts_Samples_4Ch\`
+## Reinstalling Windows Checklist (CRITICAL)
+1. **Back up `.env` BEFORE formatting** (`c:\Users\myous\Desktop\AutoShorts-Engine\.env` is gitignored and holds YT/FB OAuth tokens, Gemini/Cloudflare keys, and Vault PAT).
+2. Optional local MP4 archives to copy to USB/Drive if wanted: `C:\Users\myous\Desktop\AutoShorts_V3_Final_Batch\` and `C:\Users\myous\Desktop\autoshorts 3d\` (all production videos are already stored in `yousufafridi7/AutoShorts-Vault` release `storage-v1`).
+3. After Windows reinstall: `git clone https://github.com/yousufafridi7/AutoShorts-Engine.git`, restore `.env`, install Python 3.12 + `pip install -r requirements.txt` + `playwright install chromium`.
 
 ## Commands (Windows PowerShell 5.1)
-- Run tests: `.\.venv312\Scripts\python.exe -m pytest tests/test_phase9_multichannel.py tests/test_cloud_sync.py -q`
+- Run V3 QA tests: `.\.venv312\Scripts\python.exe -m pytest tests/test_foundation_v3.py tests/test_phase11_idea_council.py tests/test_calendar_analytics.py tests/test_phase5.py -q`
 - Never commit/print API keys or tokens.
