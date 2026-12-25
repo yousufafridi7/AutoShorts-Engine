@@ -102,6 +102,21 @@ EVERGREEN_WIKI_SEEDS: dict[str, list[str]] = {
         "Svalbard Treaty",
     ],
     "sarcastic_cartoon": [
+        "Dancing plague of 1518",
+        "Ten Cent Beer Night",
+        "Disco Demolition Night",
+        "War of the Bucket",
+        "Kettle War",
+        "Action Park",
+        "Vasa (ship)",
+        "Juicero",
+        "Max Headroom signal hijacking",
+        "Great Stink",
+        "Tarrare",
+        "Emperor Norton",
+        "Timothy Dexter",
+        "Toynbee tiles",
+        "Cottingley Fairies",
         "Emu War",
         "1904 Summer Olympics marathon",
         "Pepsi, Where's My Jet?",
@@ -327,16 +342,32 @@ def fetch_youtube_benchmark_signals(niche: str, limit: int = 4) -> list[dict[str
     return out
 
 
-def harvest_high_signal_candidates(niche: str, max_candidates: int = 18) -> list[dict[str, Any]]:
+def harvest_high_signal_candidates(
+    niche: str,
+    max_candidates: int = 18,
+    *,
+    exclude_titles: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Agent 1: Harvest clean evergreen rabbit holes + major timely spikes (zero uncle news)."""
     candidates: list[dict[str, Any]] = []
+    seen_existing = [t.lower() for t in (exclude_titles or [])]
 
-    # 1) Evergreen Wikipedia Rabbit-Hole Vaults
+    # 1) Evergreen Wikipedia Rabbit-Hole Vaults (skip already-used seeds so fresh topics rotate!)
     wiki_limit = max(4, int(max_candidates * 0.55))
-    for seed in EVERGREEN_WIKI_SEEDS.get(niche, [])[:wiki_limit]:
+    wiki_count = 0
+    for seed in EVERGREEN_WIKI_SEEDS.get(niche, []):
+        if wiki_count >= wiki_limit:
+            break
+        seed_toks = _title_tokens(seed)
+        if seen_existing and (
+            any(seed.lower() in ex for ex in seen_existing)
+            or (seed_toks and is_near_duplicate(seed, seen_existing, threshold=0.5))
+        ):
+            continue
         art = _fetch_wiki_article_summary(seed)
         if art:
             candidates.append(art)
+            wiki_count += 1
 
     # 2) Investigative RSS (OCCRP / Bellingcat / ProPublica)
     for src_name, rss_url in INVESTIGATIVE_RSS.get(niche, []):
@@ -698,8 +729,10 @@ def run_idea_council(
         rows = conn.execute("SELECT title FROM facts WHERE niche = ?", (niche,)).fetchall()
         existing_titles = [str(r["title"]) for r in rows]
 
-    harvest = harvester_fn or harvest_high_signal_candidates
-    raw = harvest(niche, max_candidates=max(14, count * 3))
+    if harvester_fn is not None:
+        raw = harvester_fn(niche, max_candidates=max(14, count * 3))
+    else:
+        raw = harvest_high_signal_candidates(niche, max_candidates=max(14, count * 3), exclude_titles=existing_titles)
     if not raw:
         return []
 
