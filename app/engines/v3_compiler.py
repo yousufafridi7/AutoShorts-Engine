@@ -1807,6 +1807,23 @@ def compile_v3_payload(
     payload_beats: list[dict[str, Any]] = []
     story_title = _safe_str(script_json.get("title"), "")
     stadium_variant = infer_stadium_variant(f"{story_title} {' '.join(_safe_str(b.get('narration')) for b in beats_in)}")
+    story_lon = 0.0
+    story_lat = 0.0
+    story_iso: list[str] = []
+    if niche == "geopolitics_jh":
+        for _gb in beats_in:
+            _glon = float(_gb.get("lon") or _gb.get("end_lon") or 0.0)
+            _glat = float(_gb.get("lat") or _gb.get("end_lat") or 0.0)
+            if (_glon != 0.0 or _glat != 0.0) and story_lon == 0.0 and story_lat == 0.0:
+                story_lon, story_lat = _glon, _glat
+            if _gb.get("highlight_iso") and not story_iso:
+                story_iso = list(_gb["highlight_iso"])
+        for _gb in beats_in:
+            if float(_gb.get("lon") or 0.0) == 0.0 and float(_gb.get("lat") or 0.0) == 0.0 and (story_lon != 0.0 or story_lat != 0.0):
+                _gb["lon"] = story_lon
+                _gb["lat"] = story_lat
+            if not _gb.get("highlight_iso") and story_iso:
+                _gb["highlight_iso"] = list(story_iso)
     for i, b in enumerate(beats_in):
         if i < len(seg_timings):
             st = float(seg_timings[i]["start"])
