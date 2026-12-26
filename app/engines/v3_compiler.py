@@ -1324,14 +1324,14 @@ def _js_for_clipd(beat: dict[str, Any], idx: int) -> str:
         "scene_type": beat.get("scene_type", "portrait_cutout_reveal"),
         "portrait_key": f"portrait_{idx}",
         "portrait_fallback": "portrait_0",
-        "metric_big": _safe_str(beat.get("metric_big"), "$9B"),
+        "metric_big": _safe_str(beat.get("metric_big"), ""),
         "metric_label": _safe_str(beat.get("metric_label"), beat.get("anchor", "")),
         "outlet": _safe_str(beat.get("outlet"), "INVESTIGATION"),
         "headline": _safe_str(beat.get("headline"), beat.get("anchor", "")),
         "left_label": _safe_str(beat.get("left_label"), subj_fallback),
-        "start_val": _safe_str(beat.get("start_val"), "$100M"),
-        "end_val": _safe_str(beat.get("end_val"), "$0"),
-        "drop_badge": _safe_str(beat.get("drop_badge"), "-99%"),
+        "start_val": _safe_str(beat.get("start_val"), "100%"),
+        "end_val": _safe_str(beat.get("end_val"), "0%"),
+        "drop_badge": _safe_str(beat.get("drop_badge"), "-100%"),
         "stamp_text": _safe_str(beat.get("stamp_text"), "EXPOSED"),
     }
     st = p_obj["scene_type"]

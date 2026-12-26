@@ -533,10 +533,14 @@ const desk = HLP.glAdd(group, new THREE.BoxGeometry(16, 0.4, 12), HLP.glStd(0x09
 const cards = [];
 const nodes = [[-4.2, 2.8, -1.8], [0, 3.6, 0.2], [4.2, 2.4, -1.4], [-2.0, 1.4, 2.4], [2.4, 1.6, 2.2]];
 nodes.forEach(([nx, ny, nz], k) => {
-  const slab = HLP.glAdd(group, new THREE.BoxGeometry(2.6, 1.9, 0.22), HLP.glStd(k === 1 ? 0x1e293b : 0x111827, 0.4, 0.4));
+  const slab = HLP.glAdd(group, new THREE.BoxGeometry(2.6, 1.9, 0.22), HLP.glStd(k === 1 ? 0x1e293b : 0x111827, 0.4, 0.4), { outline: true });
   slab.position.set(nx, ny, nz); slab.lookAt(0, ny, 8); cards.push(slab);
-  const pin = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), new THREE.MeshBasicMaterial({ color: 0xff2e43 }));
-  pin.position.set(nx, ny + 0.72, nz + 0.14); group.add(pin);
+  const hdr = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 0.06), new THREE.MeshBasicMaterial({ color: k === 1 ? 0xfacc15 : 0xff2e43 }));
+  hdr.position.set(0, 0.62, 0.14); slab.add(hdr);
+  const line = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.05), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+  line.position.set(0, 0.12, 0.14); slab.add(line);
+  const pin = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), new THREE.MeshBasicMaterial({ color: 0xff2e43 }));
+  pin.position.set(nx, ny + 0.85, nz + 0.16); group.add(pin);
 });
 for (let i = 0; i < nodes.length - 1; i++) {
   const a = nodes[i], b = nodes[i + 1];
