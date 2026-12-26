@@ -32,7 +32,10 @@ WORK_DIR = ROOT_DIR / "output" / "work_yami_v3"
 
 YAMI_PREAMBLE = r"""
 function drawSeriesPill(svg, seriesName, partNum, totalParts) {
-  const txt = `${seriesName}  •  PART ${partNum}/${totalParts}`.toUpperCase();
+  const txt = (Number(totalParts) > 1
+    ? `${seriesName}  •  PART ${partNum}/${totalParts}`
+    : `${seriesName}  •  ANIME LORE`
+  ).toUpperCase();
   const w = Math.max(290, txt.length * 14.5 + 36);
   svg.appendChild(HLP.svgEl("rect", {
     x: 48, y: 126, width: w, height: 46, rx: 10,

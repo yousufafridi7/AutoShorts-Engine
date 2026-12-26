@@ -95,13 +95,14 @@ function drawPortraitCutout(c, uri, cx, cy, w, h, tag, enterP = 1, initials = "E
   }
 
   if (tag) {
+    const cleanTag = String(tag).trim().toUpperCase().slice(0, 18);
     c.fillStyle = "#ff2e43";
-    const tw = Math.min(w - 32, Math.max(160, tag.length * 16 + 38));
+    const tw = Math.min(w - 32, Math.max(150, cleanTag.length * 14 + 34));
     c.beginPath(); c.roundRect(-w / 2 + 16, h / 2 - 58, tw, 42, 10); c.fill();
     c.fillStyle = "#ffffff";
-    c.font = '900 21px "Segoe UI", sans-serif';
+    c.font = '900 19px "Segoe UI", sans-serif';
     c.textAlign = "left"; c.textBaseline = "middle";
-    c.fillText(tag.toUpperCase(), -w / 2 + 32, h / 2 - 36);
+    c.fillText(cleanTag, -w / 2 + 28, h / 2 - 36, tw - 24);
   }
   c.restore();
 }

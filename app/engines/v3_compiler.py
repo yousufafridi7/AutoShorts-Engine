@@ -478,17 +478,21 @@ def plan_v3_storyboard(
     if niche == "dark_anime":
         raw_sk = _safe_str(fact.get("series_key"))
         series_name = _safe_str(sb.series_name) or (raw_sk.replace("_", " ").title() if raw_sk else _safe_str(fact["title"]).split("—")[0].strip())
-        part_num = int(fact["part_num"]) if fact.get("part_num") is not None else 1
-        total_parts = int(fact["total_parts"]) if fact.get("total_parts") is not None else 4
+        is_serialized = bool(raw_sk and fact.get("part_num") is not None)
+        part_num = int(fact["part_num"]) if is_serialized else 1
+        total_parts = int(fact["total_parts"]) if (is_serialized and fact.get("total_parts")) else (4 if is_serialized else 1)
         beats_raw[-1]["scene_type"] = "cliffhanger_part_cta"
-        if part_num < total_parts:
+        if is_serialized and part_num < total_parts:
             beats_raw[-1]["stamp_text"] = f"PART {part_num + 1} NEXT"
             beats_raw[-1]["sub_label"] = f"FOLLOW FOR PART {part_num + 1}"
             if "part" not in beats_raw[-1]["narration"].lower():
                 beats_raw[-1]["narration"] = f"{beats_raw[-1]['narration'].rstrip('.!?')}. Follow for Part {part_num + 1}."
-        else:
+        elif is_serialized:
             beats_raw[-1]["stamp_text"] = "SERIES FINALE"
             beats_raw[-1]["sub_label"] = "FOLLOW FOR NEXT ANIME"
+        else:
+            beats_raw[-1]["stamp_text"] = "FULL ARC NEXT"
+            beats_raw[-1]["sub_label"] = "FOLLOW FOR MORE"
 
     hashtags = [re.sub(r"[^a-z0-9_]", "", h.lower().lstrip("#")) for h in (sb.hashtags or [])]
     hashtags = [h for h in hashtags if h][:5]
@@ -1890,7 +1894,13 @@ def compile_v3_payload(
                     hide_vignette = True
                 code = _js_for_mapit(b, i)
         elif niche == "internet_drama":
-            q = _safe_str(b.get("asset_query"), _safe_str(b.get("left_label"), _safe_str(b.get("headline"), story_title)))
+            raw_q = _safe_str(b.get("asset_query"))
+            # Avoid polling Wikimedia with long sentence headlines like "CUSTOMER FUNDS MISSING AT FTX"
+            lead_q = _safe_str(beats_in[0].get("asset_query")) if beats_in else ""
+            if raw_q and len(raw_q.split()) <= 4:
+                q = raw_q
+            else:
+                q = _safe_str(b.get("left_label")) if len(_safe_str(b.get("left_label")).split()) <= 3 else (lead_q if len(lead_q.split()) <= 4 else story_title)
             if st_type == "drama_evidence_stage_3d":
                 gl_code = build_clipd_gl(b, i, story_title=story_title)
                 if gl_code:
@@ -1905,7 +1915,7 @@ def compile_v3_payload(
                             assets[f"portrait_{i}"] = pu
                             preload_uris.append(pu)
                             used_uris.add(pu)
-                    code = _js_for_clipd({**b, "scene_type": "portrait_cutout_reveal"}, i)
+                    code = _js_for_clipd({**b, "scene_type": "portrait_cutout_reveal", "left_label": _safe_str(b.get("left_label"), q)[:18]}, i)
             else:
                 if q:
                     pu = fetch_subject_visual_uri(
@@ -1915,7 +1925,7 @@ def compile_v3_payload(
                         assets[f"portrait_{i}"] = pu
                         preload_uris.append(pu)
                         used_uris.add(pu)
-                code = _js_for_clipd(b, i)
+                code = _js_for_clipd({**b, "left_label": _safe_str(b.get("left_label"), q)[:18]}, i)
         elif niche == "dark_anime":
             if st_type == "shrine_domain_3d":
                 code = _js_for_yami(

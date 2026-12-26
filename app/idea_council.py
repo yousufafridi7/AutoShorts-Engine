@@ -219,7 +219,7 @@ NICHE_RELEVANCE_TERMS: dict[str, tuple[str, ...]] = {
 
 TRUSTED_NICHE_SOURCES: dict[str, tuple[str, ...]] = {
     "space": ("wikipedia vault", "reddit r/space", "nasa", "youtube benchmark"),
-    "football": ("wikipedia vault", "reddit r/soccer", "fifa", "uefa"),
+    "football": ("wikipedia vault", "fifa", "uefa", "stadiumdb", "real madrid"),
     "geopolitics_jh": ("wikipedia vault", "reddit r/geopolitics", "bellingcat", "occrp", "youtube benchmark"),
     "dark_anime": ("wikipedia vault", "reddit r/anime", "anime news network", "kodansha"),
     "internet_drama": ("wikipedia vault", "reddit r/youtubedrama", "reddit r/internetmysteries", "propublica", "hacker news"),
@@ -227,13 +227,21 @@ TRUSTED_NICHE_SOURCES: dict[str, tuple[str, ...]] = {
 }
 
 
+_CLIPD_NON_DRAMA_TECH_RE = re.compile(
+    r"\b(?:anacron|openssh|systemd|linux kernel|ubuntu|debian|cve-\d+|xz utils|upstream|firmware patch|buffer overflow|kernel vulnerability)\b",
+    re.IGNORECASE,
+)
+
+
 def is_on_niche_signal(niche: str, title: str, summary: str = "", source_name: str = "") -> bool:
     """Reject cross-topic viral spikes (celebrity actors/deaths/crypto) that don't match the channel."""
+    hay = f"{title} {summary}".lower()
+    if niche == "internet_drama" and _CLIPD_NON_DRAMA_TECH_RE.search(hay):
+        return False
     src_l = (source_name or "").strip().lower()
     if any(ts in src_l for ts in TRUSTED_NICHE_SOURCES.get(niche, ())):
-        if not (niche == "geopolitics_jh" and "crypto" in f"{title} {summary}".lower() and not any(w in f"{title} {summary}".lower() for w in ("border", "treaty", "sanction", "russia", "china", "iran"))):
+        if not (niche == "geopolitics_jh" and "crypto" in hay and not any(w in hay for w in ("border", "treaty", "sanction", "russia", "china", "iran"))):
             return True
-    hay = f"{title} {summary}".lower()
     terms = NICHE_RELEVANCE_TERMS.get(niche, ())
     if not terms:
         return True
@@ -484,11 +492,14 @@ def harvest_high_signal_candidates(
         clean.append({**c, "title": title, "summary": summary, "url": url, "source_name": src})
 
     clean.sort(
-        key=lambda x: score_idea_candidate(
-            x["title"],
-            x["summary"],
-            upvotes=int(x.get("upvotes") or 0),
-            is_timely=bool(x.get("is_timely")),
+        key=lambda x: (
+            score_idea_candidate(
+                x["title"],
+                x["summary"],
+                upvotes=int(x.get("upvotes") or 0),
+                is_timely=bool(x.get("is_timely")),
+            )
+            + (5000.0 if (niche == "football" and any(k in f"{x['title']} {x['summary']}".lower() for k in ("stadium", "arena", "dome", "retractable", "pitch", "turf"))) else 0.0)
         ),
         reverse=True,
     )

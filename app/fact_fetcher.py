@@ -367,6 +367,9 @@ def import_discovered_facts(
                 source_url=f["source_url"],
                 status=target_status,
                 verified_by=verified_by,
+                series_key=f.get("series_key"),
+                part_num=f.get("part_num"),
+                total_parts=f.get("total_parts"),
             )
             inserted += 1
         except Exception as exc:
