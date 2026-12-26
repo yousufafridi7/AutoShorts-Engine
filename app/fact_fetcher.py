@@ -253,27 +253,28 @@ def generate_viral_ideas(niche: str, count: int = 6) -> list[dict[str, Any]]:
             "heat death, cosmic voids), and paradoxical space facts. Ground every idea in real astrophysics numbers."
         ),
         "football": (
-            "FOOTBALL STADIUMS, HISTORY & MYSTERIES: Prioritize incredible stadium architecture and engineering "
-            "marvels (retractable split pitches, modular container stadiums, sliding pitch trays, subterranean "
-            "glowing vaults, hover-rotate domes like Tottenham, Stadium 974, Sapporo Dome, Veltins-Arena, Bernabéu), "
-            "rule-changing moments (1966 cards, 1992 back-pass, goal-line tech), and wild historical football stories. "
+            "FOOTBALL STADIUMS (80%) & MYSTERIES (20%): Prioritize awe-inspiring stadium architecture and "
+            "engineering marvels (Tottenham, Stadium 974, Sapporo Dome, Veltins-Arena, Santiago Bernabeu underground pitch, "
+            "Mercedes-Benz Stadium, Rungrado May Day), plus bizarre historical rules/World Cup mysteries. "
             "NEVER generate mundane current fixture/group draw news or scores."
         ),
         "dark_anime": (
-            "DARK ANIME & MANGA LORE: Focus on grim behind-the-scenes studio production truths, banned episodes, "
-            "psychological twists, and real historical events that inspired dark manga/anime worlds."
+            "DARK ANIME & MANGA ARCS / LORE: Focus on grim iconic anime story arcs (Berserk, Evangelion, Death Note, "
+            "Attack on Titan, Monster, Chainsaw Man, Jujutsu Kaisen, Lain), studio truths, and banned episodes."
         ),
         "geopolitics_jh": (
-            "GEOPOLITICS & ECONOMICS (JOHNNY HARRIS STYLE): Focus on strange borders, chokepoints, maritime straits, "
-            "treaties, and economic decisions that reshaped real maps. Ground every claim in verifiable history."
+            "GEOPOLITICS, WARS, CONFLICTS & BORDERS (JOHNNY HARRIS STYLE): Focus on famous wars, naval blockades, "
+            "military campaigns, tactical battles (Falklands War, Winter War, Six-Day War, Suez Crisis, Dien Bien Phu, "
+            "DMZ), strange enclaves/borders, maritime chokepoints, and resource conflicts backed by verifiable history."
         ),
         "sarcastic_cartoon": (
             "SARCASTIC CARTOON STORYTIME: Focus on absurd real-life historical blunders, ironic corporate fails, "
             "and bizarre everyday logic gaps told with sharp, deadpan sarcasm while staying factual."
         ),
         "internet_drama": (
-            "INTERNET & CREATOR DOWNFALLS (SUNNYV2 STYLE): Focus on documented rises and falls of internet platforms, "
-            "viral hoaxes, creator controversies, and gaming/tech scandals backed by public record."
+            "INTERNET ANARCHIST STYLE — CREATOR DOWNFALLS & SCANDALS: Focus on how famous YouTubers, Twitch/Kick "
+            "streamers, speedrunners, and internet empires destroyed themselves (peak fame -> fatal mistake/leak -> "
+            "community unraveling -> ruins). NO dry server/Linux security CVE stories."
         ),
     }
     niche_guide = niche_guides.get(niche, niche_guides["space"])

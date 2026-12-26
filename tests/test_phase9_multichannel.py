@@ -725,4 +725,59 @@ def test_health_auto_buffer_3_batches_buildup_and_replace_when_needed(
     assert len(triggers) == 0
 
 
+def test_scheduler_prevents_partial_retry_drift_live_fb_collisions_and_tz_pileups(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import datetime, timezone
+    from app.auto_publish import auto_schedule_video, find_next_available_slot_iso
+    import app.auto_publish as ap_mod
+
+    db_path = tmp_path / "anti_spam.db"
+    init_db(db_path)
+    monkeypatch.setenv("YT_CLIENT_ID", "cid")
+    monkeypatch.setenv("YT_CLIENT_SECRET", "csec")
+    monkeypatch.setenv("YT_REFRESH_TOKEN_SPACE", "rtok")
+    monkeypatch.setenv("FB_PAGE_ID_SPACE", "pid")
+    monkeypatch.setenv("FB_PAGE_TOKEN_SPACE", "ptok")
+    monkeypatch.setenv("SCHEDULE_TZ", "America/Los_Angeles")
+
+    mp4 = tmp_path / "v.mp4"
+    mp4.write_bytes(b"mp4")
+    monkeypatch.setattr(ap_mod, "_schedule_yt_short", lambda *a, **k: {"ok": True, "video_id": "yt_retry"})
+    monkeypatch.setattr(ap_mod, "_schedule_fb_reel", lambda *a, **k: {"ok": True, "video_id": "fb_new"})
+
+    # Suppose live FB already holds 2030-06-15T21:00:00Z (2:00 PM PDT) outside DB!
+    live_fb_dt = datetime(2030, 6, 15, 21, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(ap_mod, "_fetch_live_fb_scheduled_utc", lambda n: [live_fb_dt] if n == "space" else [])
+
+    with get_connection(db_path) as conn:
+        fid1 = insert_fact(conn, niche="space", title="F1", claim_text="c", key_numbers=[], named_entities=[], source_name="NASA", source_url="https://nasa.gov", status="verified")
+        fid2 = insert_fact(conn, niche="space", title="F2", claim_text="c", key_numbers=[], named_entities=[], source_name="NASA", source_url="https://nasa.gov", status="verified")
+        vid1 = create_video_job(conn, fid1, "space")
+        vid2 = create_video_job(conn, fid2, "space")
+        # 1) Partial retry: vid1 already scheduled on FB at 2030-06-16T03:00:00Z (June 15 8 PM PDT), yt=0
+        conn.execute(
+            "UPDATE videos SET status='approved', scheduled_facebook=1, scheduled_youtube=0, scheduled_publish_at='2030-06-16T03:00:00Z' WHERE id=?",
+            (vid1,),
+        )
+        conn.commit()
+
+        # Retrying vid1 MUST keep its exact existing FB slot 2030-06-16T03:00:00Z rather than drifting!
+        r_retry = auto_schedule_video(conn, vid1, mp4_override=mp4)
+        assert r_retry["ok"] is True
+        assert r_retry["publish_at"] == "2030-06-16T03:00:00Z"
+
+        # 2) Live FB (21:00Z = June 15 2 PM PDT) + vid1 (03:00Z = June 15 8 PM PDT) = 2/2 on June 15!
+        # Next video MUST roll to June 16 2 PM PDT (2030-06-16T21:00:00Z)!
+        fixed_now = datetime(2030, 6, 15, 10, 0, tzinfo=timezone.utc)
+        next_slot = find_next_available_slot_iso(conn, "space", now_utc=fixed_now, include_live_fb=True)
+        assert next_slot == "2030-06-16T21:00:00Z"
+
+        # 3) Explicit collision onto vid1's occupied slot MUST raise ValueError (fail-closed!)
+        with pytest.raises(ValueError, match="already occupied"):
+            auto_schedule_video(conn, vid2, publish_at="2030-06-16T03:00:00Z", mp4_override=mp4)
+
+
+
 

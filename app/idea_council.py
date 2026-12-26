@@ -92,6 +92,13 @@ EVERGREEN_WIKI_SEEDS: dict[str, list[str]] = {
         "Texhnolyze",
     ],
     "geopolitics_jh": [
+        "Falklands War",
+        "Winter War",
+        "Six-Day War",
+        "Suez Crisis",
+        "Battle of Dien Bien Phu",
+        "Operation Praying Mantis",
+        "Korean Demilitarized Zone",
         "Panama Canal",
         "Ferdinand Magellan",
         "Baarle-Hertog",
@@ -133,6 +140,11 @@ EVERGREEN_WIKI_SEEDS: dict[str, list[str]] = {
         "New Coke",
     ],
     "internet_drama": [
+        "Billy Mitchell (gamer)",
+        "Logan Paul",
+        "Twitch",
+        "Rooster Teeth",
+        "Dream (YouTuber)",
         "Cicada 3301",
         "Fyre Festival",
         "Bitconnect",
@@ -197,8 +209,10 @@ NICHE_RELEVANCE_TERMS: dict[str, tuple[str, ...]] = {
     "geopolitics_jh": (
         "border", "country", "countries", "nation", "treaty", "strait", "canal", "island",
         "enclave", "exclave", "territory", "sovereignty", "geopolitics", "map", "colony",
-        "shipping", "trade route", "expedition", "maritime", "sea", "ocean", "bridge",
-        "railway", "diplomacy", "sanction", "conflict", "egypt", "sudan", "panama",
+        "shipping", "trade route", "expedition", "maritime", "bridge", "railway", "diplomacy",
+        "sanction", "conflict", "war", "battle", "invasion", "siege", "blockade", "fleet",
+        "army", "frontline", "naval", "airstrike", "ceasefire", "military", "dmz",
+        "egypt", "sudan", "panama",
     ),
     "dark_anime": (
         "anime", "manga", "studio", "episode", "shonen", "seinen", "ghibli", "evangelion",
@@ -206,9 +220,10 @@ NICHE_RELEVANCE_TERMS: dict[str, tuple[str, ...]] = {
         "bleach", "chainsaw", "akira", "lain", "miyazaki", "otaku", "arc", "protagonist",
     ),
     "internet_drama": (
-        "youtube", "youtuber", "creator", "streamer", "twitch", "tiktok", "twitter", "crypto",
+        "youtube", "youtuber", "creator", "streamer", "twitch", "kick", "tiktok", "twitter", "crypto",
         "scam", "fraud", "festival", "startup", "ceo", "lawsuit", "exposed", "drama",
         "internet", "online", "platform", "ftx", "theranos", "ban", "hack", "minecraft",
+        "speedrun", "allegations", "downfall", "disgraced", "cancelled", "canceled",
     ),
     "sarcastic_cartoon": (
         "absurd", "ridiculous", "bizarre", "backfired", "war", "pepsi", "flood", "olympic",
@@ -537,6 +552,16 @@ def is_near_duplicate(title: str, existing_titles: list[str], threshold: float =
 # Agent 2: Packaging & Angle Strategist
 # ---------------------------------------------------------------------------
 
+CHANNEL_EDITORIAL_BRIEFS: dict[str, str] = {
+    "space": "Astrophysics & cosmic What-Ifs (black holes, rogue planets, time dilation, Fermi paradox, deep time).",
+    "football": "80% iconic STADIUM architecture/engineering marvels + 20% bizarre rule/World Cup mysteries. Reject mundane fixture news.",
+    "geopolitics_jh": "Wars, military battles, naval blockades & border conflicts + strange enclaves/straits/treaties with clear geographic stakes.",
+    "internet_drama": "Internet Anarchist style: how YouTubers, streamers, speedrunners, viral hoaxes, and online empires collapsed from peak fame to ruins. Reject dry server/CVE security news.",
+    "dark_anime": "Dark psychological anime arcs (Berserk, Evangelion, Death Note, Attack on Titan, Monster, Chainsaw Man, Jujutsu Kaisen) + banned episodes / studio truths.",
+    "sarcastic_cartoon": "Absurd real-life historical blunders, failed stunts, and ironic disasters told with deadpan sarcasm.",
+}
+
+
 def _fallback_package(candidates: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
     """Deterministic creator-grade packaging when Gemini API key is unavailable."""
     out: list[dict[str, Any]] = []
@@ -591,8 +616,10 @@ def package_candidates_with_llm(
         for c in candidates[:16]
     ], indent=2)
 
+    editorial = CHANNEL_EDITORIAL_BRIEFS.get(niche, "")
     prompt = f"""You are a senior YouTube Packaging Strategist for the '{niche}' vertical channel.
-Turn the BEST {count} raw verified signals below into sharp, clickable, ZERO-AI-SLOP video pitches.
+CHANNEL EDITORIAL BRIEF: {editorial}
+Turn the BEST {count} raw verified signals below into sharp, clickable, ZERO-AI-SLOP video pitches tailored to that exact brief.
 Target mix: ~70% evergreen rabbit holes, ~30% major timely spikes.
 
 RULES:
@@ -689,12 +716,14 @@ def critique_and_filter_ideas(
         for p in packaged
     ], indent=2)
 
+    editorial = CHANNEL_EDITORIAL_BRIEFS.get(niche, "")
     prompt = f"""You are a ruthless YouTube Virality Critic for '{niche}'. Be harsh — most ideas deserve 5-7.
+STRICT CHANNEL FIT BRIEF: {editorial}
 Score each idea 1.0-10.0 on:
 - ctr_curiosity: Would a stranger immediately click this?
-- visual_fit: Can our animated visual engine make this look incredible?
+- visual_fit: Can our animated visual engine (3D stadiums/maps/war tables/evidence boards) make this look incredible?
 - verifiability: Does it have real concrete facts, dates, or numbers?
-- not_uncle_news: 10 if fascinating rabbit hole or major global event; 1-4 if routine politics, gov press release, SEO clickbait, or sports score.
+- not_uncle_news: 10 if it matches the channel brief cleanly; 1-4 if off-tone, dry corporate/CVE news, routine politics, or boring match scores.
 
 Return verdicts matching each title verbatim.
 

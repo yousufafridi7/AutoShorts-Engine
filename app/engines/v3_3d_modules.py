@@ -381,13 +381,18 @@ Output raw JS only (no markdown fences, no prose)."""
 
 
 def build_mapit_gl(beat: dict[str, Any], idx: int, story_title: str = "") -> str:
-    """Tailored 3D terrain / canal / chokepoint for MAPIT (Gemini bespoke first, strict geographic fallback)."""
+    """Tailored 3D War Theater Diorama / terrain / canal / chokepoint for MAPIT (Gemini bespoke first)."""
     custom = str(beat.get("custom_gl_code") or "").strip() or generate_tailored_threejs_code("geopolitics_jh", beat, story_title)
     if custom:
         return custom
-    hay = f"{beat.get('anchor','')} {beat.get('narration','')} {beat.get('headline','')}".lower()
-    variant = "canal_locks" if any(k in hay for k in ("canal", "lock", "panama", "suez", "ship", "water")) else (
-        "chokepoint" if any(k in hay for k in ("strait", "sea", "hormuz", "malacca", "island", "ocean", "shipping")) else "mountain_cut"
+    hay = f"{beat.get('anchor','')} {beat.get('narration','')} {beat.get('headline','')} {story_title}".lower()
+    st_type = str(beat.get("scene_type") or "")
+    variant = (
+        "war_theater" if (st_type == "war_campaign_3d" or any(k in hay for k in ("war", "battle", "invasion", "siege", "troop", "army", "tank", "fleet", "missile", "airstrike", "attack", "frontline", "conflict"))) else (
+            "canal_locks" if any(k in hay for k in ("canal", "lock", "panama", "suez", "ship", "water")) else (
+                "chokepoint" if any(k in hay for k in ("strait", "sea", "hormuz", "malacca", "island", "ocean", "shipping")) else "mountain_cut"
+            )
+        )
     )
     cfg = _js_const({
         "variant": variant,
@@ -395,6 +400,43 @@ def build_mapit_gl(beat: dict[str, Any], idx: int, story_title: str = "") -> str
         "headline": str(beat.get("headline") or beat.get("anchor") or "")[:22],
     })
     return cfg + r"""
+if (P.variant === "war_theater") {
+  const board = HLP.glAdd(group, new THREE.BoxGeometry(16, 0.7, 14), HLP.glStd(0x1e293b, 0.7, 0.2)); board.position.set(0, -0.35, 0);
+  // Topographic tactical ridge & coastal river strip
+  const sea = HLP.glAdd(group, new THREE.BoxGeometry(15.6, 0.22, 4.4), HLP.glStd(0x0369a1, 0.2, 0.3)); sea.position.set(0, 0.08, 4.2);
+  [[-4.2, 1.5, -2.5, 4.5, 1.6, 4.5], [-1.0, 2.4, -3.2, 3.2, 2.6, 3.6], [3.6, 1.3, -1.8, 5.0, 1.4, 4.8]].forEach(([x,y,z,w,h,d]) => {
+    const hill = HLP.glAdd(group, new THREE.BoxGeometry(w, h, d), HLP.glStd(0x3f6212, 0.85, 0.05)); hill.position.set(x, h*0.5, z);
+  });
+  // Crimson attacking brigade blocks + Sapphire defending forces
+  const redUnits = [], blueUnits = [];
+  [[-5.2, 1.0], [-3.8, 2.2], [-2.4, 0.6]].forEach(([ux, uz], k) => {
+    const u = HLP.glAdd(group, new THREE.BoxGeometry(1.1, 0.7, 1.5), HLP.glStd(0xef4444, 0.35, 0.4, { emissive: 0x7f1d1d, emissiveIntensity: 0.4 }));
+    u.position.set(ux, 0.45, uz); u.userData = { sx: ux, sz: uz }; redUnits.push(u);
+  });
+  [[3.2, -1.0], [4.4, 0.4], [2.8, 1.6]].forEach(([ux, uz]) => {
+    const u = HLP.glAdd(group, new THREE.BoxGeometry(1.1, 0.7, 1.5), HLP.glStd(0x38bdf8, 0.35, 0.4));
+    u.position.set(ux, 0.45, uz); blueUnits.push(u);
+  });
+  // 3D glowing advance arrow bar + strike pulse ring
+  const adv = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.24, 0.48), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  adv.position.set(-0.5, 1.4, 0.6); group.add(adv);
+  const pulse = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.35, 28), new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }));
+  pulse.rotation.x = -Math.PI/2; pulse.position.set(3.4, 0.9, 0.2); group.add(pulse);
+  return {
+    update(lp, t) {
+      const p = HLP.easeInOutQuart(lp);
+      redUnits.forEach((u, k) => { u.position.x = u.userData.sx + p * 5.2; u.position.z = u.userData.sz + Math.sin(t * 2 + k) * 0.25; });
+      adv.scale.x = HLP.clamp(lp * 1.45, 0.08, 1.1);
+      const sc = 0.8 + ((t * 1.8) % 1.4); pulse.scale.set(sc, sc, 1);
+      camera.position.set(HLP.lerp(-14.5, 13.5, p), HLP.lerp(13.0, 9.5, p), HLP.lerp(16.0, 13.5, p));
+      camera.lookAt(0, 0.8, 0);
+    },
+    drawHud(ctx, lp) {
+      if (P.metric_big) HLP.glPill(ctx, 325, 290, P.metric_big, "#ef4444", "#ffffff", -2, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
+      if (P.headline) { const pt = HLP.glProject(3.4, 1.2, 0.2); HLP.glCallout(ctx, pt, 735, 420, P.headline, "#E9DFC8", "#0F2421", HLP.clamp((lp - 0.2) * 3, 0, 1)); }
+    }
+  };
+}
 if (P.variant === "canal_locks") {
   const conc = HLP.glStd(0x94a3b8, 0.72, 0.1), wMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, transparent: true, opacity: 0.78 });
   const wL = HLP.glAdd(group, new THREE.BoxGeometry(14, 4.2, 0.7), conc); wL.position.set(0, 1.4, -2.4);
@@ -454,11 +496,11 @@ return {
 
 
 def build_clipd_gl(beat: dict[str, Any], idx: int, story_title: str = "") -> str:
-    """Return tailored 3D evidence scene for CLIPD via Gemini, or '' so real subject photo renders cleanly."""
+    """Internet Anarchist 3D Dark Evidence Web / bespoke drama scene via Gemini, with 3D evidence web or photo fallback."""
     custom = str(beat.get("custom_gl_code") or "").strip() or generate_tailored_threejs_code("internet_drama", beat, story_title)
     if custom:
         return custom
-    # Only use explicit hand-built 3D for airplane crash (no generic 3-brown-cubes ever again!)
+    st_type = str(beat.get("scene_type") or "")
     hay = f"{beat.get('anchor','')} {beat.get('narration','')} {beat.get('headline','')}".lower()
     if any(k in hay for k in ("plane", "crash", "flight", "pilot", "aviation")):
         cfg = _js_const({"metric_big": str(beat.get("metric_big") or beat.get("anchor") or "")[:18], "headline": str(beat.get("headline") or "")[:22]})
@@ -480,6 +522,39 @@ return {
   drawHud(ctx, lp) {
     if (P.metric_big) HLP.glPill(ctx, 325, 290, P.metric_big, "#ff2e43", "#ffffff", -2.5, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
     if (P.headline) { const pt = HLP.glProject(0, 2.4, 0); HLP.glCallout(ctx, pt, 735, 420, P.headline, "#ffffff", "#090B10", HLP.clamp((lp - 0.2) * 3, 0, 1)); }
+  }
+};
+"""
+    if st_type == "drama_web_3d":
+        cfg = _js_const({"metric_big": str(beat.get("metric_big") or "EXPOSED")[:18], "headline": str(beat.get("headline") or beat.get("anchor") or "")[:22]})
+        return cfg + r"""
+// Dark 3D Evidence Investigation Web (Internet Anarchist style)
+const desk = HLP.glAdd(group, new THREE.BoxGeometry(16, 0.4, 12), HLP.glStd(0x090b10, 0.6, 0.3)); desk.position.y = -0.2;
+const cards = [];
+const nodes = [[-4.2, 2.8, -1.8], [0, 3.6, 0.2], [4.2, 2.4, -1.4], [-2.0, 1.4, 2.4], [2.4, 1.6, 2.2]];
+nodes.forEach(([nx, ny, nz], k) => {
+  const slab = HLP.glAdd(group, new THREE.BoxGeometry(2.6, 1.9, 0.22), HLP.glStd(k === 1 ? 0x1e293b : 0x111827, 0.4, 0.4));
+  slab.position.set(nx, ny, nz); slab.lookAt(0, ny, 8); cards.push(slab);
+  const pin = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), new THREE.MeshBasicMaterial({ color: 0xff2e43 }));
+  pin.position.set(nx, ny + 0.72, nz + 0.14); group.add(pin);
+});
+for (let i = 0; i < nodes.length - 1; i++) {
+  const a = nodes[i], b = nodes[i + 1];
+  const dist = Math.hypot(b[0]-a[0], b[1]-a[1], b[2]-a[2]);
+  const thr = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, dist, 8), new THREE.MeshBasicMaterial({ color: 0xff2e43 }));
+  thr.position.set((a[0]+b[0])*0.5, (a[1]+b[1])*0.5, (a[2]+b[2])*0.5);
+  thr.lookAt(b[0], b[1], b[2]); thr.rotateX(Math.PI/2); group.add(thr);
+}
+return {
+  update(lp, t) {
+    cards.forEach((c, k) => { c.position.y = nodes[k][1] + Math.sin(t * 2.2 + k) * 0.18; });
+    const p = HLP.easeInOutQuart(lp);
+    camera.position.set(HLP.lerp(-11.5, 11.5, p), HLP.lerp(6.8, 3.8, p), HLP.lerp(13.5, 10.5, p));
+    camera.lookAt(0, 2.2, 0);
+  },
+  drawHud(ctx, lp) {
+    if (P.metric_big) HLP.glPill(ctx, 325, 290, P.metric_big, "#ff2e43", "#ffffff", -2.5, HLP.easeOutBack(Math.min(1, lp * 3.5)), 0);
+    if (P.headline) { const pt = HLP.glProject(0, 3.6, 0.2); HLP.glCallout(ctx, pt, 735, 420, P.headline, "#facc15", "#090B10", HLP.clamp((lp - 0.2) * 3, 0, 1)); }
   }
 };
 """

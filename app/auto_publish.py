@@ -109,21 +109,47 @@ def compute_next_slot_iso(
     return dt_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _fetch_live_fb_scheduled_utc(niche: str) -> list[datetime]:
+    """Fetch live future scheduled_publish_time timestamps from the channel's Facebook Page (fail-open)."""
+    try:
+        pref = _prefix(niche)
+        page_id = (os.environ.get(f"FB_PAGE_ID_{pref}") or "").strip()
+        token = (os.environ.get(f"FB_PAGE_TOKEN_{pref}") or "").strip()
+        if not page_id or not token or len(token) < 20:
+            return []
+        url = f"{META_GRAPH_BASE}/{page_id}/scheduled_posts?fields=scheduled_publish_time&limit=60&access_token={token}"
+        with urlopen(url, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        out: list[datetime] = []
+        now = datetime.now(timezone.utc)
+        for item in data.get("data", []) or []:
+            ts_val = item.get("scheduled_publish_time")
+            if ts_val:
+                dt = datetime.fromtimestamp(int(ts_val), tz=timezone.utc)
+                if dt >= now - timedelta(hours=6):
+                    out.append(dt)
+        return out
+    except Exception:
+        return []
+
+
 def find_next_available_slot_iso(
     conn: sqlite3.Connection,
     niche: str,
     *,
     now_utc: datetime | None = None,
     tz_name: str | None = None,
+    include_live_fb: bool = True,
 ) -> str:
     """
-    Pick the earliest open slot out of this channel's 2 daily local Canadian slots
+    Pick the earliest open slot out of this channel's 2 daily local slots
     (2:00 PM & 8:00 PM in SCHEDULE_TZ, default America/Toronto EST/EDT, DST-safe).
 
-    Enforces ALL 3 strict invariants per channel:
+    Enforces ALL 4 strict anti-spam invariants per channel:
     1. Candidate slot is at least MIN_FUTURE_BUFFER_MIN (30 min) in the future.
-    2. Never double-books an occupied (local_date, local_hour) slot.
+    2. Never double-books an occupied (local_date, local_hour) slot in DB OR live Facebook Page.
     3. Never exceeds len(DAILY_SLOTS_LOCAL) == 2 videos on any single local calendar day.
+    4. Enforces >= 5 hours separation from any already-scheduled post (prevents EST/PST TZ shifts from piling up >2/day).
     """
     tz = get_schedule_tz(tz_name)
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -132,12 +158,15 @@ def find_next_available_slot_iso(
     offset_min = NICHE_MINUTE_OFFSET.get(niche, 0)
 
     occupied_slots: set[tuple[Any, int]] = set()
+    occupied_utc_times: list[datetime] = []
     day_counts: dict[Any, int] = {}
     rows = conn.execute(
         """
-        SELECT scheduled_publish_at, updated_at
+        SELECT scheduled_publish_at, updated_at, scheduled_youtube, scheduled_facebook
         FROM videos
-        WHERE niche = ? AND (scheduled_youtube = 1 OR scheduled_facebook = 1)
+        WHERE niche = ?
+          AND status NOT IN ('rejected', 'quarantined', 'failed')
+          AND (scheduled_publish_at IS NOT NULL OR scheduled_youtube = 1 OR scheduled_facebook = 1)
         """,
         (niche,),
     ).fetchall()
@@ -145,21 +174,34 @@ def find_next_available_slot_iso(
         raw_ts = (r["scheduled_publish_at"] or "").strip() if "scheduled_publish_at" in r.keys() else ""
         if raw_ts:
             try:
-                dt_local = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(tz)
+                dt_utc = datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).astimezone(timezone.utc)
+                dt_local = dt_utc.astimezone(tz)
                 ldate = dt_local.date()
                 occupied_slots.add((ldate, dt_local.hour))
+                occupied_utc_times.append(dt_utc)
                 day_counts[ldate] = day_counts.get(ldate, 0) + 1
                 continue
             except ValueError:
                 pass
-        raw_upd = (r["updated_at"] or "").strip()
-        if raw_upd:
-            try:
-                udt_local = datetime.fromisoformat(raw_upd.replace("Z", "+00:00")).astimezone(tz)
-                ldate = udt_local.date()
-                day_counts[ldate] = day_counts.get(ldate, 0) + 1
-            except ValueError:
-                pass
+        if r["scheduled_youtube"] or r["scheduled_facebook"]:
+            raw_upd = (r["updated_at"] or "").strip()
+            if raw_upd:
+                try:
+                    udt_local = datetime.fromisoformat(raw_upd.replace("Z", "+00:00")).astimezone(tz)
+                    ldate = udt_local.date()
+                    day_counts[ldate] = day_counts.get(ldate, 0) + 1
+                except ValueError:
+                    pass
+
+    if include_live_fb:
+        for fb_dt in _fetch_live_fb_scheduled_utc(niche):
+            # Only add if not already represented in DB within +-10 minutes
+            if any(abs((fb_dt - ex).total_seconds()) <= 600 for ex in occupied_utc_times):
+                continue
+            fb_local = fb_dt.astimezone(tz)
+            occupied_slots.add((fb_local.date(), fb_local.hour))
+            occupied_utc_times.append(fb_dt)
+            day_counts[fb_local.date()] = day_counts.get(fb_local.date(), 0) + 1
 
     max_per_day = len(DAILY_SLOTS_LOCAL)
     for day_offset in range(0, 366):
@@ -172,6 +214,8 @@ def find_next_available_slot_iso(
             if cand_utc < earliest_utc:
                 continue
             if (day, local_hour) in occupied_slots:
+                continue
+            if any(abs((cand_utc - ex).total_seconds()) < 5 * 3600 for ex in occupied_utc_times):
                 continue
             return cand_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     return compute_next_slot_iso(niche, slot_index=0, now_utc=now, tz_name=tz_name)
@@ -337,10 +381,30 @@ def auto_schedule_video(
     clean_body = strip_description_links(row["description"] or "")
     description = "\n\n".join(p for p in [clean_body, hashtags] if p)
     tags = [t.lstrip("#").strip() for t in hashtags.split() if t.strip()]
+    existing_slot = (row["scheduled_publish_at"] or "").strip() if "scheduled_publish_at" in row.keys() else ""
+    now_utc = datetime.now(timezone.utc)
     if publish_at:
         slot_iso = publish_at
+    elif existing_slot and (int(row["scheduled_youtube"] or 0) or int(row["scheduled_facebook"] or 0)):
+        # Partial-platform retry (e.g. FB succeeded earlier, retrying YT): keep original slot if still future & uncollided
+        try:
+            ex_dt = datetime.fromisoformat(existing_slot.replace("Z", "+00:00")).astimezone(timezone.utc)
+            dup = conn.execute(
+                """
+                SELECT id FROM videos
+                WHERE niche = ? AND id != ? AND scheduled_publish_at = ?
+                  AND status NOT IN ('rejected', 'quarantined', 'failed')
+                """,
+                (niche, video_id, existing_slot),
+            ).fetchone()
+            if ex_dt >= now_utc + timedelta(minutes=15) and dup is None:
+                slot_iso = existing_slot
+            else:
+                slot_iso = find_next_available_slot_iso(conn, niche, include_live_fb=(not dry_run))
+        except ValueError:
+            slot_iso = find_next_available_slot_iso(conn, niche, include_live_fb=(not dry_run))
     else:
-        slot_iso = find_next_available_slot_iso(conn, niche)
+        slot_iso = find_next_available_slot_iso(conn, niche, include_live_fb=(not dry_run))
     oauth = get_oauth_status(niche)
 
     if dry_run:
@@ -356,6 +420,28 @@ def auto_schedule_video(
                 for p in platforms
             },
         }
+
+    # Final pre-upload anti-spam guard: auto-picked slots must be >= 15 min in future (prevents FB instant publish) & never share exact slot
+    try:
+        slot_dt = datetime.fromisoformat(slot_iso.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except ValueError:
+        slot_iso = find_next_available_slot_iso(conn, niche, include_live_fb=True)
+        slot_dt = datetime.fromisoformat(slot_iso.replace("Z", "+00:00")).astimezone(timezone.utc)
+    if not publish_at and slot_dt < now_utc + timedelta(minutes=15):
+        slot_iso = find_next_available_slot_iso(conn, niche, include_live_fb=True)
+    dup_row = conn.execute(
+        """
+        SELECT id FROM videos
+        WHERE niche = ? AND id != ? AND scheduled_publish_at = ?
+          AND status NOT IN ('rejected', 'quarantined', 'failed')
+          AND (scheduled_youtube = 1 OR scheduled_facebook = 1)
+        """,
+        (niche, video_id, slot_iso),
+    ).fetchone()
+    if dup_row is not None:
+        if publish_at:
+            raise ValueError(f"Slot {slot_iso} is already occupied by video #{dup_row['id']} on {niche}")
+        slot_iso = find_next_available_slot_iso(conn, niche, include_live_fb=True)
 
     file_paths = json.loads(row["file_paths"] or "{}")
     mp4_path = mp4_override if (mp4_override and mp4_override.exists()) else Path(file_paths.get("mp4") or "")

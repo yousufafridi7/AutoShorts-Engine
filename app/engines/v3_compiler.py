@@ -88,6 +88,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "trophy_verdict_reveal",
     ),
     "geopolitics_jh": (
+        "war_campaign_3d",
         "parchment_journey_map",
         "terrain_relief_3d",
         "border_line_draw",
@@ -98,6 +99,7 @@ CHANNEL_SCENE_TYPES: dict[str, tuple[str, ...]] = {
         "enclave_micro_map",
     ),
     "internet_drama": (
+        "drama_web_3d",
         "drama_evidence_stage_3d",
         "hook_money_slam",
         "portrait_cutout_reveal",
@@ -275,23 +277,26 @@ def _channel_prompt_rules(niche: str, fact: dict[str, Any]) -> str:
         )
     if niche == "geopolitics_jh":
         return (
-            "Channel: MAPIT (Geopolitics, Expeditions & Borders — Parchment Map + Johnny Harris + Tailored 3D). "
+            "Channel: MAPIT (Wars, Conflicts, Geopolitics & Borders — Johnny Harris Map + 3D Tactical War Diorama). "
             "CRITICAL GEO-PRECISION: NEVER leave `lon`, `lat`, `start_lon`, `start_lat`, `end_lon`, or `end_lat` at 0.0 or default Bir Tawil! "
             "Always look up real world longitude & latitude matching the EXACT cities/regions in that beat "
-            "(e.g. Kyiv: start_lon=30.52, start_lat=50.45; Dubai: lon=55.27, lat=25.20, end_lon=55.27, end_lat=25.20; London: lon=-0.12, lat=51.50; Tokyo: lon=139.69, lat=35.68) "
-            "and valid ISO_A3 codes in `highlight_iso` (e.g. ['UKR','ARE']). "
-            "For `parchment_journey_map`, set `route_vehicle` to `'plane'` (flights/airlifts/extraditions), `'ship'` (sea/river trade/expeditions), or `'pin'` (land borders), "
+            "(e.g. Kyiv: start_lon=30.52, start_lat=50.45; Falklands: lon=-59.52, lat=-51.79; Strait of Hormuz: lon=56.25, lat=26.56) "
+            "and valid ISO_A3 codes in `highlight_iso` (e.g. ['ARG','GBR']). "
+            "Use `war_campaign_3d` for battles, invasions, naval clashes, artillery fronts, and military maneuvers! "
+            "For `parchment_journey_map`, set `route_vehicle` to `'plane'` (fighter jets/airstrikes/flights), `'ship'` (naval fleets/blockades/expeditions), or `'pin'` (land borders), "
             "set real `start_date`/`left_label` and `end_date`/`headline` (NEVER use 'CLAIM A' or 'ORIGIN'!). "
-            "CRITICAL PHOTO QUERY: `asset_query` MUST be an exact 2-3 word Wikipedia landmark/person/city article title "
-            "(e.g. 'Palm Jumeirah', 'Volodymyr Zelenskyy', 'Burj Khalifa', 'Strait of Hormuz') — NEVER vague phrases like 'Secret Dubai Villas'! "
-            "Use `terrain_relief_3d` for 1-2 beats when physical structures/routes/islands matter."
+            "CRITICAL PHOTO QUERY: `asset_query` MUST be an exact 2-3 word Wikipedia landmark/person/warship article title — NEVER vague phrases! "
+            "Use `terrain_relief_3d` where mountains, canals, or chokepoints drive the terrain."
         )
     if niche == "internet_drama":
         return (
-            "Channel: CLIPD (Internet Drama & Receipts — SunnyV2 kinetic + Real Subject Photos + Bespoke 3D). "
-            "Open Beat 0 immediately with action (`hook_money_slam`, `drama_evidence_stage_3d`, or `portrait_cutout_reveal`). "
-            "CRITICAL: On EVERY beat, set `asset_query` to the exact real main person/company/object name (e.g. 'Donald Trump portrait', 'Sam Bankman-Fried', 'Linux server terminal') so their REAL photo appears — never vague abstractions! "
-            "Set real `outlet`, `headline`, `left_label`, `start_val`, `end_val`, `drop_badge`, `stamp_text`."
+            "Channel: CLIPD (Internet Anarchist Investigative Style — Rise, Fatal Mistake, Domino Unraveling & Ruins). "
+            "Tell the story as a tense investigative narrative: Peak Empire -> Fatal Mistake/Leak -> Chain Reaction -> Ruins. "
+            "Open Beat 0 immediately (`hook_money_slam`, `drama_web_3d`, or `portrait_cutout_reveal`). "
+            "Use `drama_web_3d` on 1-2 beats to connect evidence nodes/suspects across dark 3D conspiracy threads, alongside "
+            "`crimson_crash_chart`, `receipt_document_slide`, `headline_flash_stack`, and `guilty_verdict_bars`. "
+            "CRITICAL: On EVERY beat, set `asset_query` to the exact real main creator/person/company Wikipedia name "
+            "(e.g. 'Logan Paul', 'Sam Bankman-Fried', 'Twitch') — NEVER put a long sentence or headline inside `asset_query`!"
         )
     if niche == "dark_anime":
         series_key = _safe_str(fact.get("series_key"))
@@ -1864,10 +1869,10 @@ def compile_v3_payload(
                             preload_uris.append(bg_uri)
                 code = _js_for_matchmystery(b, i)
         elif niche == "geopolitics_jh":
-            if st_type == "terrain_relief_3d":
+            if st_type in ("terrain_relief_3d", "war_campaign_3d"):
                 gl_code = build_mapit_gl(b, i, story_title=story_title)
                 if gl_code:
-                    code = "ctx.clearRect(0, 0, W, H); /* studio_3d terrain backdrop */"
+                    code = "ctx.clearRect(0, 0, W, H); /* studio_3d terrain/war backdrop */"
                     hide_anchor = True
                 else:
                     code = _js_for_mapit({**b, "scene_type": "border_line_draw"}, i)
@@ -1901,7 +1906,7 @@ def compile_v3_payload(
                 q = raw_q
             else:
                 q = _safe_str(b.get("left_label")) if len(_safe_str(b.get("left_label")).split()) <= 3 else (lead_q if len(lead_q.split()) <= 4 else story_title)
-            if st_type == "drama_evidence_stage_3d":
+            if st_type in ("drama_evidence_stage_3d", "drama_web_3d"):
                 gl_code = build_clipd_gl(b, i, story_title=story_title)
                 if gl_code:
                     code = f"{CLIPD_PREAMBLE}\nconst P = {{}};\ndrawNewsroomBg(ctx, t);"
